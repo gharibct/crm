@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sales Performance</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button,select{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+.rowlink:hover{background:#F8FAFB}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+
+  <!-- Top bar -->
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px; min-width: 220px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E; display: flex; align-items: center; justify-content: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+      </div>
+      <div>
+        <div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div>
+        <div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div>
+      </div>
+    </div>
+    <label style="flex: 1 1 260px; max-width: 480px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid #E2E8F0; border-radius: 8px; background: #F8FAFB; color: #5B6472">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+      <span style="position: absolute; left: -9999px">Search</span>
+      <input type="search" placeholder="Search opportunities, accounts, contacts" style="flex: 1; border: 0; background: transparent; font: inherit; color: #0F172A; outline: none; min-width: 0">
+    </label>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">
+      <button aria-label="Notifications, 3 unread" style="position: relative; width: 44px; height: 44px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; color: #334155">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8"></path><path d="M10 20a2 2 0 004 0"></path></svg>
+        <span style="position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #DC2626"></span>
+      </button>
+      <div style="text-align: right">
+        <div style="font-weight: 600">Arvind Rao</div>
+        <div style="font-size: 12px; color: #5B6472">Sales Head</div>
+      </div>
+      <div style="width: 40px; height: 40px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">AR</div>
+    </div>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: stretch">
+
+    <!-- Sidebar -->
+    <nav aria-label="Main" style="flex: 1 1 220px; max-width: 240px; min-width: 200px; background: #0B3B3C; color: #CFE3E1; padding: 20px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">DASHBOARDS</div>
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"></path></svg>Pipeline &amp; Forecast</a>
+      <a href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 18a8 8 0 1116 0"></path><path d="M12 18l4-5"></path></svg>Sales Performance</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">SALES</div>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Opportunities</a>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Sales Initiatives</a>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Activities</a>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Tasks</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">CUSTOMERS</div>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Accounts</a>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Contacts</a>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Customer Orders</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">PLAN &amp; REPORT</div>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Sales Targets</a>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Reports</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">SETUP</div>
+      <a href="#" style="padding: 9px 12px 9px 38px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Sales Structure</a>
+    </nav>
+
+    <main style="flex: 999 1 560px; min-width: 0; padding: 24px 32px 48px; box-sizing: border-box">
+      <div style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+        <!-- Page header -->
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
+          <div style="flex: 1 1 320px">
+            <div style="font-size: 13px; color: #5B6472"><a href="#" style="color: #5B6472; text-decoration: none">Dashboards</a> <span aria-hidden="true">›</span> Sales Performance</div>
+            <h1 style="margin: 4px 0 2px; font-size: 26px; line-height: 1.2; font-weight: 700">Sales Performance</h1>
+            <div style="color: #5B6472">Closed bookings vs target, win / loss · FY26-27 (Apr 2026 – Mar 2027) · USD</div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #5B6472; margin-right: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #16A34A"></span>Synced 3 Nov 2026, 15:50 IST</span>
+            <button style="height: 40px; padding: 0 14px; border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 8px; cursor: pointer; color: #0F172A; font-weight: 500">Save view</button>
+            <button style="height: 40px; padding: 0 14px; border: 0; background: #0F766E; border-radius: 8px; cursor: pointer; color: #FFFFFF; font-weight: 600; display: inline-flex; align-items: center; gap: 8px">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 10l5 5 5-5"></path><path d="M4 21h16"></path></svg>Export</button>
+          </div>
+        </div>
+
+        <!-- Filters -->
+        <section aria-label="Filters" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+            <label style="display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #5B6472; font-weight: 600; letter-spacing: .04em">FISCAL YEAR
+              <select style="height: 38px; min-width: 120px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 14px; color: #0F172A; font-weight: 500"><option>FY26-27</option><option>FY25-26</option><option>FY27-28</option></select>
+            </label>
+            <div style="display: flex; flex-direction: column; gap: 2px">
+              <span style="font-size: 11px; color: #5B6472; font-weight: 600; letter-spacing: .04em">PERIOD</span>
+              <div role="group" aria-label="Period" style="display: flex; border: 1px solid #CBD5E1; border-radius: 8px; overflow: hidden; height: 38px">
+                <sc-for list="{{ periodOpts }}" as="po" hint-placeholder-count="5">
+                  <button aria-pressed="{{ po.on }}" onClick="{{ po.pick }}" style="{{ po.style }}">{{ po.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <label style="display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #5B6472; font-weight: 600; letter-spacing: .04em">SALES TEAM
+              <select value="{{ team }}" onChange="{{ onTeam }}" style="height: 38px; min-width: 200px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 14px; color: #0F172A; font-weight: 500">
+                <option value="All">All teams</option><option>India Strategic Accounts</option><option>India Enterprise</option><option>Middle East Strategic Accounts</option><option>Middle East Enterprise</option><option>APAC Sales</option>
+              </select>
+            </label>
+            <label style="display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #5B6472; font-weight: 600; letter-spacing: .04em">GEOGRAPHY
+              <select style="height: 38px; min-width: 140px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 14px; color: #0F172A; font-weight: 500"><option>All</option><option>India</option><option>Middle East</option><option>APAC</option></select>
+            </label>
+            <div style="display: flex; gap: 8px; align-self: flex-end; margin-left: auto">
+              <button onClick="{{ toggleMore }}" aria-expanded="{{ showMore }}" style="height: 38px; padding: 0 14px; border: 1px solid #CBD5E1; background: #F8FAFB; border-radius: 8px; cursor: pointer; color: #0F172A; font-weight: 500; display: inline-flex; align-items: center; gap: 8px">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16"></path><path d="M7 12h10"></path><path d="M10 18h4"></path></svg>More filters <span style="font-size: 12px; color: #5B6472">(7)</span></button>
+              <button onClick="{{ reset }}" style="height: 38px; padding: 0 12px; border: 0; background: transparent; cursor: pointer; color: #0F766E; font-weight: 600">Reset</button>
+            </div>
+          </div>
+          <sc-if value="{{ showMore }}" hint-placeholder-val="{{ false }}">
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; padding-top: 10px; border-top: 1px solid #EEF2F5">
+              <sc-for list="{{ moreFilters }}" as="mf" hint-placeholder-count="7">
+                <label style="display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #5B6472; font-weight: 600; letter-spacing: .04em">{{ mf.label }}
+                  <select style="height: 36px; padding: 0 8px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 13px; color: #0F172A"><sc-for list="{{ mf.opts }}" as="op" hint-placeholder-count="3"><option>{{ op }}</option></sc-for></select>
+                </label>
+              </sc-for>
+            </div>
+          </sc-if>
+        </section>
+
+        <!-- Attainment hero + KPIs -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px">
+          <section aria-label="Target attainment" style="grid-column: span 2; min-width: 0; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px">
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start">
+              <div>
+                <div style="font-size: 12px; font-weight: 600; letter-spacing: .06em; color: #5B6472">{{ hero.title }}</div>
+                <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 4px">
+                  <span class="num" style="font-size: 34px; font-weight: 700; line-height: 1">{{ hero.booked }}</span>
+                  <span style="color: #5B6472">booked of <b class="num" style="color: #0F172A">{{ hero.target }}</b> target</span>
+                </div>
+              </div>
+              <div style="{{ hero.badgeStyle }}">{{ hero.badge }}</div>
+            </div>
+            <div>
+              <div style="position: relative; height: 28px; border-radius: 6px; background: #EEF2F5; display: flex">
+                <div style="width: {{ hero.wBooked }}%; background: #0F766E; border-radius: 6px 0 0 6px"></div>
+                <sc-if value="{{ hero.showPace }}" hint-placeholder-val="{{ true }}">
+                  <div aria-hidden="true" style="position: absolute; top: -6px; bottom: -6px; left: {{ hero.wPace }}%; width: 2px; background: #0F172A"></div>
+                </sc-if>
+              </div>
+              <div style="position: relative; height: 20px; font-size: 11px; font-weight: 600">
+                <sc-if value="{{ hero.showPace }}" hint-placeholder-val="{{ true }}">
+                  <span style="position: absolute; left: {{ hero.wPace }}%; transform: translateX(-50%); top: 6px; white-space: nowrap">Expected by today {{ hero.pace }}</span>
+                </sc-if>
+                <span style="position: absolute; right: 0; top: 6px; color: #5B6472">Target {{ hero.target }}</span>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+              <div><div style="font-size: 12px; color: #5B6472">Variance to target</div><div class="num" style="{{ hero.varStyle }}">{{ hero.variance }}</div></div>
+              <div><div style="font-size: 12px; color: #5B6472">Vs expected by today</div><div class="num" style="{{ hero.paceVarStyle }}">{{ hero.paceVar }}</div></div>
+              <div><div style="font-size: 12px; color: #5B6472">{{ hero.needLabel }}</div><div class="num" style="font-size: 18px; font-weight: 700">{{ hero.need }}</div></div>
+              <div><div style="font-size: 12px; color: #5B6472">Period elapsed</div><div class="num" style="font-size: 18px; font-weight: 700">{{ hero.elapsed }}</div></div>
+            </div>
+          </section>
+
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0">
+            <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="4">
+              <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 4px; min-height: 112px; box-sizing: border-box">
+                <span style="font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #5B6472">{{ k.label }}</span>
+                <span class="num" style="{{ k.valStyle }}">{{ k.value }}</span>
+                <span style="font-size: 12px; color: #5B6472">{{ k.sub }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+
+        <!-- Quarterly + YoY -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px">
+          <section aria-label="Quarterly bookings vs target" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 24px; min-width: 0">
+            <h2 style="margin: 0; font-size: 16px">Bookings vs target by quarter</h2>
+            <div style="font-size: 13px; color: #5B6472; margin-bottom: 14px">Closed won bookings · black line marks each quarter's target · select a quarter to focus</div>
+            <div style="display: flex; gap: 16px; align-items: flex-end; height: 230px; padding: 0 4px; border-bottom: 1px solid #CBD5E1">
+              <sc-for list="{{ qbars }}" as="b" hint-placeholder-count="4">
+                <button onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="{{ b.colStyle }}">
+                  <span class="num" style="font-size: 12px; font-weight: 600">{{ b.bookedLabel }}</span>
+                  <span style="position: relative; display: block; width: 100%; max-width: 72px; height: {{ b.plot }}px">
+                    <span style="position: absolute; left: 0; right: 0; bottom: 0; height: {{ b.h }}px; background: {{ b.color }}; border-radius: 3px 3px 0 0"></span>
+                    <span aria-hidden="true" style="position: absolute; left: -6px; right: -6px; bottom: {{ b.th }}px; height: 2px; background: #0F172A"></span>
+                  </span>
+                </button>
+              </sc-for>
+            </div>
+            <div style="display: flex; gap: 16px; padding: 8px 4px 0">
+              <sc-for list="{{ qbars }}" as="b" hint-placeholder-count="4">
+                <div style="flex: 1; text-align: center; min-width: 0">
+                  <div style="font-weight: 600; font-size: 13px">{{ b.label }}</div>
+                  <div class="num" style="font-size: 12px; color: #5B6472">Target {{ b.target }}</div>
+                  <div class="num" style="{{ b.attStyle }}">{{ b.att }}</div>
+                </div>
+              </sc-for>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #334155; margin-top: 14px">
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #0F766E"></span>Met target</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #E07B39"></span>Below target</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #7FC8BE"></span>In progress</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 14px; height: 2px; background: #0F172A"></span>Target</span>
+            </div>
+          </section>
+
+          <section aria-label="Bookings year over year" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 24px; min-width: 0">
+            <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+              <div>
+                <h2 style="margin: 0; font-size: 16px">Bookings vs last year</h2>
+                <div style="font-size: 13px; color: #5B6472; margin-bottom: 14px">Closed won by quarter, FY25-26 compared with FY26-27</div>
+              </div>
+              <div style="text-align: right">
+                <div class="num" style="font-size: 18px; font-weight: 700; color: #166534">{{ yoyGrowth }}</div>
+                <div style="font-size: 12px; color: #5B6472">{{ yoyLabel }}</div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 16px; align-items: flex-end; height: 230px; padding: 0 4px; border-bottom: 1px solid #CBD5E1">
+              <sc-for list="{{ yoy }}" as="y" hint-placeholder-count="4">
+                <div style="flex: 1; display: flex; gap: 6px; align-items: flex-end; justify-content: center; height: 100%; min-width: 0">
+                  <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; width: 40%; max-width: 34px">
+                    <span class="num" style="font-size: 11px; color: #5B6472; white-space: nowrap">{{ y.prevLabel }}</span>
+                    <div title="FY25-26 {{ y.prevLabel }}" style="width: 100%; height: {{ y.hPrev }}px; background: #B8C2CE; border-radius: 3px 3px 0 0"></div>
+                  </div>
+                  <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; width: 40%; max-width: 34px">
+                    <span class="num" style="font-size: 11px; font-weight: 600; white-space: nowrap">{{ y.curLabel }}</span>
+                    <div title="FY26-27 {{ y.curLabel }}" style="width: 100%; height: {{ y.hCur }}px; background: #0F766E; border-radius: 3px 3px 0 0"></div>
+                  </div>
+                </div>
+              </sc-for>
+            </div>
+            <div style="display: flex; gap: 16px; padding: 8px 4px 0">
+              <sc-for list="{{ yoy }}" as="y" hint-placeholder-count="4">
+                <div style="flex: 1; text-align: center; font-weight: 600; font-size: 13px">{{ y.q }}</div>
+              </sc-for>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #334155; margin-top: 14px">
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #B8C2CE"></span>FY25-26</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #0F766E"></span>FY26-27</span>
+            </div>
+          </section>
+        </div>
+
+        <!-- Leaderboard -->
+        <section aria-label="Attainment leaderboard" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 0 8px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 0 24px 12px">
+            <div>
+              <h2 style="margin: 0; font-size: 16px">Attainment by {{ lbNoun }}</h2>
+              <div style="font-size: 13px; color: #5B6472">Bookings against each {{ lbNoun }}'s own target · {{ periodName }}</div>
+            </div>
+            <div role="tablist" aria-label="Group by" style="display: flex; border: 1px solid #CBD5E1; border-radius: 8px; overflow: hidden; height: 36px">
+              <sc-for list="{{ lbTabs }}" as="lt" hint-placeholder-count="2">
+                <button role="tab" aria-selected="{{ lt.on }}" onClick="{{ lt.pick }}" style="{{ lt.style }}">{{ lt.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="overflow-x: auto">
+            <table style="width: 100%; min-width: 900px; border-collapse: collapse; font-size: 13px">
+              <thead>
+                <tr style="background: #F8FAFB; color: #5B6472; font-size: 11px; letter-spacing: .05em; text-align: left">
+                  <th style="padding: 10px 12px 10px 24px; font-weight: 600">{{ lbHead }}</th>
+                  <th style="padding: 10px 12px; font-weight: 600; text-align: right">TARGET</th>
+                  <th style="padding: 10px 12px; font-weight: 600; text-align: right">BOOKED</th>
+                  <th style="padding: 10px 12px; font-weight: 600; width: 32%">ATTAINMENT</th>
+                  <th style="padding: 10px 12px; font-weight: 600; text-align: right">WON / LOST</th>
+                  <th style="padding: 10px 12px; font-weight: 600; text-align: right">WIN RATE</th>
+                  <th style="padding: 10px 24px 10px 12px; font-weight: 600; text-align: right">AVG DEAL</th>
+                </tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{ leaders }}" as="l" hint-placeholder-count="5">
+                  <tr class="rowlink" style="border-top: 1px solid #EEF2F5">
+                    <td style="padding: 10px 12px 10px 24px"><span style="font-weight: 600">{{ l.name }}</span><div style="font-size: 12px; color: #5B6472">{{ l.sub }}</div></td>
+                    <td class="num" style="padding: 10px 12px; text-align: right">{{ l.target }}</td>
+                    <td class="num" style="padding: 10px 12px; text-align: right; font-weight: 600">{{ l.booked }}</td>
+                    <td style="padding: 10px 12px">
+                      <div style="display: flex; align-items: center; gap: 10px">
+                        <div style="position: relative; flex: 1; height: 10px; background: #EEF2F5; border-radius: 5px">
+                          <div style="height: 100%; width: {{ l.w }}%; background: {{ l.color }}; border-radius: 5px"></div>
+                          <div aria-hidden="true" style="position: absolute; top: -3px; bottom: -3px; left: {{ l.w100 }}%; width: 2px; background: #0F172A"></div>
+                        </div>
+                        <span class="num" style="{{ l.pctStyle }}">{{ l.pct }}</span>
+                      </div>
+                    </td>
+                    <td class="num" style="padding: 10px 12px; text-align: right">{{ l.wl }}</td>
+                    <td class="num" style="padding: 10px 12px; text-align: right">{{ l.winRate }}</td>
+                    <td class="num" style="padding: 10px 24px 10px 12px; text-align: right">{{ l.avg }}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Win / loss -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px">
+          <section aria-label="Won vs lost" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 24px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+            <div>
+              <h2 style="margin: 0; font-size: 16px">Won vs lost</h2>
+              <div style="font-size: 13px; color: #5B6472">Closed opportunities in {{ periodName }}, by count and by value</div>
+            </div>
+            <sc-for list="{{ wlBars }}" as="w" hint-placeholder-count="2">
+              <div>
+                <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px">
+                  <span style="font-weight: 600">{{ w.label }}</span>
+                  <span class="num" style="color: #5B6472">{{ w.rate }}</span>
+                </div>
+                <div style="display: flex; height: 30px; border-radius: 6px; overflow: hidden; background: #EEF2F5">
+                  <div style="width: {{ w.wWon }}%; background: #0F766E; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center; padding-left: 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden">{{ w.won }}</div>
+                  <div style="width: {{ w.wLost }}%; background: #E07B39; color: #2A1300; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: flex-end; padding-right: 10px; box-sizing: border-box; white-space: nowrap; overflow: hidden">{{ w.lost }}</div>
+                </div>
+              </div>
+            </sc-for>
+            <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #334155">
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #0F766E"></span>Won</span>
+              <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: #E07B39"></span>Lost</span>
+            </div>
+          </section>
+
+          <section aria-label="Loss reasons" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 24px; min-width: 0">
+            <h2 style="margin: 0; font-size: 16px">Why we lost</h2>
+            <div style="font-size: 13px; color: #5B6472; margin-bottom: 14px">Closed lost value by loss reason · {{ periodName }}</div>
+            <sc-if value="{{ hasLosses }}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; flex-direction: column; gap: 12px">
+                <sc-for list="{{ reasons }}" as="r" hint-placeholder-count="3">
+                  <div style="display: grid; grid-template-columns: 150px minmax(0, 1fr) 90px; gap: 12px; align-items: center">
+                    <span style="display: flex; flex-direction: column"><span style="font-weight: 600; font-size: 13px">{{ r.label }}</span><span style="font-size: 12px; color: #5B6472">{{ r.meta }}</span></span>
+                    <span style="height: 18px; background: #F1F5F7; border-radius: 4px; overflow: hidden"><span style="display: block; height: 100%; width: {{ r.w }}%; background: #E07B39"></span></span>
+                    <span class="num" style="text-align: right; font-weight: 600">{{ r.value }}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ noLosses }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 24px; text-align: center; color: #5B6472; background: #F8FAFB; border-radius: 8px">No lost opportunities in this period.</div>
+            </sc-if>
+          </section>
+        </div>
+
+        <!-- Closed deals -->
+        <section aria-label="Closed opportunities" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 0 8px; min-width: 0">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 0 24px 12px">
+            <div>
+              <h2 style="margin: 0; font-size: 16px">Closed opportunities <span class="num" style="font-weight: 500; color: #5B6472">({{ dealCount }})</span></h2>
+              <div style="font-size: 13px; color: #5B6472">The records behind every number above · {{ periodName }}</div>
+            </div>
+            <div role="group" aria-label="Show" style="display: flex; gap: 4px">
+              <sc-for list="{{ outcomeOpts }}" as="oo" hint-placeholder-count="3">
+                <button aria-pressed="{{ oo.on }}" onClick="{{ oo.pick }}" style="{{ oo.style }}">{{ oo.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="overflow-x: auto">
+            <table style="width: 100%; min-width: 860px; border-collapse: collapse; font-size: 13px">
+              <thead>
+                <tr style="background: #F8FAFB; color: #5B6472; font-size: 11px; letter-spacing: .05em; text-align: left">
+                  <th style="padding: 10px 12px 10px 24px; font-weight: 600">OPPORTUNITY</th>
+                  <th style="padding: 10px 12px; font-weight: 600">OWNER / TEAM</th>
+                  <th style="padding: 10px 12px; font-weight: 600">OUTCOME</th>
+                  <th style="padding: 10px 12px; font-weight: 600">LOSS REASON</th>
+                  <th style="padding: 10px 12px; font-weight: 600; text-align: right">VALUE</th>
+                  <th style="padding: 10px 24px 10px 12px; font-weight: 600">CLOSED</th>
+                </tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{ deals }}" as="d" hint-placeholder-count="8">
+                  <tr class="rowlink" style="border-top: 1px solid #EEF2F5">
+                    <td style="padding: 10px 12px 10px 24px"><a href="#" style="font-weight: 600; text-decoration: none">{{ d.name }}</a><div style="font-size: 12px; color: #5B6472">{{ d.offering }}</div></td>
+                    <td style="padding: 10px 12px">{{ d.owner }}<div style="font-size: 12px; color: #5B6472">{{ d.team }}</div></td>
+                    <td style="padding: 10px 12px"><span style="{{ d.outStyle }}">{{ d.outcome }}</span></td>
+                    <td style="padding: 10px 12px; color: #334155">{{ d.reason }}</td>
+                    <td class="num" style="padding: 10px 12px; text-align: right; font-weight: 600">{{ d.value }}</td>
+                    <td class="num" style="padding: 10px 24px 10px 12px">{{ d.date }}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div style="font-size: 12px; color: #5B6472">Target rolls up from team and salesperson targets when no target exists for the exact filter combination, so it never shows N/A. Win rate by count = won ÷ (won + lost). Totals match the live page (12 won, $6.19M; 4 lost, $1.35M); targets, salespeople, loss reasons and FY25-26 figures are sample data for design review.</div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2160}}'>
+var TODAY = new Date('2026-11-03T00:00:00');
+var TEAMS = ['India Strategic Accounts', 'India Enterprise', 'Middle East Strategic Accounts', 'Middle East Enterprise', 'APAC Sales'];
+var SHARE = { 'India Strategic Accounts': 0.30, 'India Enterprise': 0.25, 'Middle East Strategic Accounts': 0.20, 'Middle East Enterprise': 0.15, 'APAC Sales': 0.10 };
+var PEOPLE = { 'Vikram Iyer': 'India Strategic Accounts', 'Neha Sharma': 'India Enterprise', 'Priya Nair': 'India Enterprise', 'Faisal Al-Rashid': 'Middle East Strategic Accounts', 'Omar Haddad': 'Middle East Enterprise', 'Wei Ling Tan': 'APAC Sales' };
+var QT = { Q1: 2.4, Q2: 3.2, Q3: 3.4, Q4: 3.6 };
+var QSTART = { Q1: '2026-04-01', Q2: '2026-07-01', Q3: '2026-10-01', Q4: '2027-01-01' };
+var QEND = { Q1: '2026-06-30', Q2: '2026-09-30', Q3: '2026-12-31', Q4: '2027-03-31' };
+var PREV = { Q1: 0, Q2: 0, Q3: 0.18, Q4: 0.36 };
+var DEALS = [
+  ['Lotus Retail – ERP Upgrade', 'ERP Upgrade', 'Vikram Iyer', 'Won', 0.82, '2026-05-22', ''],
+  ['Crescent Bank – Data Platform', 'Data Platform Modernization', 'Neha Sharma', 'Won', 0.46, '2026-06-12', ''],
+  ['Gulf Energy – SOC-as-a-Service', 'SOC-as-a-Service', 'Omar Haddad', 'Won', 0.38, '2026-06-26', ''],
+  ['Straits Health – Customer Portal', 'Customer Portal', 'Wei Ling Tan', 'Won', 0.24, '2026-04-30', ''],
+  ['Najd Petro – Cloud Migration', 'Cloud Migration', 'Omar Haddad', 'Lost', 0.38, '2026-06-18', 'Price'],
+  ['Deccan Motors – GenAI Assistant', 'GenAI Assistant', 'Vikram Iyer', 'Won', 0.95, '2026-09-25', ''],
+  ['Al Noor Bank – IAM Programme', 'Identity & Access Management', 'Faisal Al-Rashid', 'Won', 0.78, '2026-08-14', ''],
+  ['Kaveri Retail – Infra Managed Services', 'Infrastructure Managed Services', 'Priya Nair', 'Won', 0.72, '2026-09-10', ''],
+  ['Riyadh Mfg – DR on Cloud', 'Disaster Recovery on Cloud', 'Faisal Al-Rashid', 'Won', 0.44, '2026-07-29', ''],
+  ['Sahyadri Pharma – App Support', 'Application Support', 'Neha Sharma', 'Won', 0.30, '2026-08-05', ''],
+  ['Merlion Retail – Data Platform', 'Data Platform Modernization', 'Wei Ling Tan', 'Won', 0.34, '2026-09-18', ''],
+  ['Muscat Ports – SOC-as-a-Service', 'SOC-as-a-Service', 'Omar Haddad', 'Won', 0.27, '2026-07-16', ''],
+  ['Indus Steel – Cloud Migration', 'Cloud Migration', 'Priya Nair', 'Lost', 0.31, '2026-08-21', 'Lost to competitor'],
+  ['Lion City Bank – GenAI Assistant', 'GenAI Assistant', 'Wei Ling Tan', 'Lost', 0.24, '2026-09-04', 'No decision'],
+  ['Konark Energy – ERP Upgrade', 'ERP Upgrade', 'Vikram Iyer', 'Won', 0.49, '2026-10-21', ''],
+  ['Vindhya Healthcare – Data Platform', 'Data Platform Modernization', 'Vikram Iyer', 'Lost', 0.42, '2026-10-14', 'Lost to competitor']
+].map(function (a) {
+  var d = new Date(a[5] + 'T00:00:00'), m = d.getMonth() + 1;
+  return { name: a[0], offering: a[1], owner: a[2], team: PEOPLE[a[2]], won: a[3] === 'Won', value: a[4], date: d, reason: a[6],
+    q: m >= 4 && m <= 6 ? 'Q1' : (m >= 7 && m <= 9 ? 'Q2' : (m >= 10 ? 'Q3' : 'Q4')) };
+});
+var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function money(v) { if (Math.abs(v) >= 0.995) return '$' + v.toFixed(2) + 'M'; return '$' + Math.round(v * 1000) + 'K'; }
+function sum(l, f) { return l.reduce(function (s, o) { return s + f(o); }, 0); }
+function pill(bg, fg) { return 'display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: ' + bg + '; color: ' + fg; }
+function frac(q) {
+  var s = new Date(QSTART[q] + 'T00:00:00'), e = new Date(QEND[q] + 'T23:59:59');
+  if (TODAY <= s) return 0; if (TODAY >= e) return 1; return (TODAY - s) / (e - s);
+}
+function attColor(p, done) { return p >= 1 ? '#166534' : (done ? '#B42318' : (p >= 0.85 ? '#92400E' : '#B42318')); }
+var SEG_ON = 'height: 100%; padding: 0 14px; border: 0; background: #0F766E; color: #FFFFFF; font-weight: 600; cursor: pointer; font-size: 13px';
+var SEG_OFF = 'height: 100%; padding: 0 14px; border: 0; background: #FFFFFF; color: #334155; font-weight: 500; cursor: pointer; font-size: 13px';
+var CHIP_ON = 'height: 32px; padding: 0 12px; border: 1px solid #0F766E; background: #E6F5F3; color: #115E59; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 12px';
+var CHIP_OFF = 'height: 32px; padding: 0 12px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #334155; border-radius: 6px; font-weight: 500; cursor: pointer; font-size: 12px';
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { p: 'FY', team: 'All', lb: 'team', showMore: false, outcome: 'All' };
+  }
+  renderVals() {
+    var self = this, s = this.state;
+    var set = function (o) { return function () { self.setState(o); }; };
+    var Qs = ['Q1', 'Q2', 'Q3', 'Q4'];
+    var inPeriod = function (o) { return s.p === 'FY' || o.q === s.p; };
+    var share = s.team === 'All' ? 1 : SHARE[s.team];
+    var byTeam = DEALS.filter(function (o) { return s.team === 'All' || o.team === s.team; });
+    var base = byTeam.filter(inPeriod);
+    var won = base.filter(function (o) { return o.won; }), lost = base.filter(function (o) { return !o.won; });
+    var booked = sum(won, function (o) { return o.value; }), lostV = sum(lost, function (o) { return o.value; });
+    var periodQs = s.p === 'FY' ? Qs : [s.p];
+    var target = sum(periodQs, function (q) { return QT[q]; }) * share;
+    var pace = sum(periodQs, function (q) { return QT[q] * frac(q); }) * share;
+    var elapsed = sum(periodQs, function (q) { return frac(q) * 91; }) / (periodQs.length * 91);
+    var periodName = s.p === 'FY' ? 'FY26-27 to date' : s.p + ' FY26-27';
+
+    // Hero
+    var pct = booked / target, scale = Math.max(target, booked) * 1.02;
+    var variance = booked - target, paceVar = booked - pace;
+    var endDate = new Date((s.p === 'FY' ? QEND.Q4 : QEND[s.p]) + 'T23:59:59');
+    var daysLeft = Math.max(0, Math.ceil((endDate - TODAY) / 86400000));
+    var done = elapsed >= 1, notStarted = elapsed <= 0;
+    var bc = pct >= 1 ? ['#DCFCE7', '#166534'] : (booked >= pace ? ['#E6F5F3', '#115E59'] : ['#FEF3C7', '#92400E']);
+    var hero = {
+      title: (s.p === 'FY' ? 'FY26-27 TARGET ATTAINMENT' : s.p + ' FY26-27 TARGET ATTAINMENT') + (s.team === 'All' ? ' · ALL TEAMS' : ' · ' + s.team.toUpperCase()),
+      booked: money(booked), target: money(target),
+      badge: Math.round(pct * 100) + '% of target' + (done || notStarted ? '' : (booked >= pace ? ' · on pace' : ' · behind pace')),
+      badgeStyle: 'padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; white-space: nowrap; background: ' + bc[0] + '; color: ' + bc[1],
+      wBooked: (booked / scale * 100).toFixed(1), wPace: (pace / scale * 100).toFixed(1), pace: money(pace),
+      showPace: !done && !notStarted,
+      variance: (variance >= 0 ? '+' : '−') + money(Math.abs(variance)),
+      varStyle: 'font-size: 18px; font-weight: 700; color: ' + (variance >= 0 ? '#166534' : '#B42318'),
+      paceVar: notStarted ? 'Not started' : (paceVar >= 0 ? '+' : '−') + money(Math.abs(paceVar)),
+      paceVarStyle: 'font-size: 18px; font-weight: 700; color: ' + (notStarted ? '#5B6472' : (paceVar >= 0 ? '#166534' : '#B42318')),
+      needLabel: done ? 'Period closed' : 'Needed in remaining ' + daysLeft + ' days',
+      need: done ? (pct >= 1 ? 'Target met' : 'Missed by ' + money(-variance)) : (variance >= 0 ? 'Target met' : money(-variance)),
+      elapsed: Math.round(elapsed * 100) + '%'
+    };
+
+    var nW = won.length, nL = lost.length;
+    var kv = 'font-size: 26px; font-weight: 700; line-height: 1.15';
+    var kpis = [
+      { label: 'WON', value: String(nW), sub: money(booked) + ' booked', valStyle: kv },
+      { label: 'LOST', value: String(nL), sub: money(lostV) + ' lost value', valStyle: kv + '; color: ' + (nL ? '#B42318' : '#0F172A') },
+      { label: 'WIN RATE', value: (nW + nL ? (nW / (nW + nL) * 100).toFixed(1) : '0.0') + '%', sub: 'By value ' + (booked + lostV ? (booked / (booked + lostV) * 100).toFixed(1) : '0.0') + '%', valStyle: kv },
+      { label: 'AVG DEAL SIZE', value: money(nW ? booked / nW : 0), sub: 'Largest win ' + money(Math.max.apply(null, won.map(function (o) { return o.value; }).concat([0]))), valStyle: kv }
+    ];
+
+    // Quarterly bars (follow team, not period)
+    var qd = Qs.map(function (q) {
+      var b = sum(byTeam.filter(function (o) { return o.q === q && o.won; }), function (o) { return o.value; });
+      return { q: q, b: b, t: QT[q] * share, f: frac(q) };
+    });
+    var maxQ = Math.max.apply(null, qd.map(function (d) { return Math.max(d.b, d.t); })) * 1.1, H = 190;
+    var qbars = qd.map(function (d) {
+      var on = s.p === d.q, closed = d.f >= 1, future = d.f <= 0;
+      var a = d.b / d.t;
+      var color = future ? '#E2E8F0' : (!closed ? '#7FC8BE' : (a >= 1 ? '#0F766E' : '#E07B39'));
+      return {
+        label: d.q + (d.f > 0 && d.f < 1 ? ' · now' : ''), bookedLabel: future ? '—' : money(d.b), target: money(d.t),
+        h: Math.round(d.b / maxQ * H), th: Math.round(d.t / maxQ * H), plot: H, color: color,
+        att: future ? 'Not started' : Math.round(a * 100) + '%' + (closed ? ' attained' : ' so far'),
+        attStyle: 'font-size: 12px; font-weight: 600; color: ' + (future ? '#5B6472' : attColor(a, closed)),
+        on: on, pick: set({ p: on ? 'FY' : d.q }),
+        colStyle: 'flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; min-width: 0; border: 0; padding: 0 4px; cursor: pointer; font: inherit; color: inherit; border-radius: 6px 6px 0 0; background: ' + (on ? '#F0FAF8' : 'transparent')
+      };
+    });
+
+    // YoY (follows team; prior year split by team share)
+    var yd = Qs.map(function (q) {
+      return { q: q, prev: PREV[q] * share, cur: sum(byTeam.filter(function (o) { return o.q === q && o.won; }), function (o) { return o.value; }), started: frac(q) > 0 };
+    });
+    var maxY = Math.max.apply(null, yd.map(function (d) { return Math.max(d.prev, d.cur); })) * 1.15 || 1;
+    var yoy = yd.map(function (d) {
+      return { q: d.q, prevLabel: d.prev ? money(d.prev) : '—', curLabel: d.started ? money(d.cur) : '—',
+        hPrev: Math.max(2, Math.round(d.prev / maxY * 180)), hCur: d.started ? Math.max(2, Math.round(d.cur / maxY * 180)) : 2 };
+    });
+    var ytdCur = sum(yd.filter(function (d) { return d.started; }), function (d) { return d.cur; });
+    var ytdPrev = sum(yd.filter(function (d) { return d.started; }), function (d) { return d.prev; });
+    var yoyGrowth = ytdPrev ? '+' + money(ytdCur - ytdPrev) : money(ytdCur);
+    var yoyLabel = ytdPrev ? 'vs same period last year (' + money(ytdPrev) + ')' : 'no bookings in same period last year';
+
+    // Leaderboard
+    var groups;
+    if (s.lb === 'team') {
+      groups = (s.team === 'All' ? TEAMS : [s.team]).map(function (t) {
+        var n = Object.keys(PEOPLE).filter(function (p) { return PEOPLE[p] === t; }).length;
+        return { name: t, sub: n + (n === 1 ? ' salesperson' : ' salespeople'), match: function (o) { return o.team === t; }, t: sum(periodQs, function (q) { return QT[q]; }) * SHARE[t] };
+      });
+    } else {
+      groups = Object.keys(PEOPLE).filter(function (p) { return s.team === 'All' || PEOPLE[p] === s.team; }).map(function (p) {
+        var tm = PEOPLE[p], n = Object.keys(PEOPLE).filter(function (x) { return PEOPLE[x] === tm; }).length;
+        return { name: p, sub: tm, match: function (o) { return o.owner === p; }, t: sum(periodQs, function (q) { return QT[q]; }) * SHARE[tm] / n };
+      });
+    }
+    var leaders = groups.map(function (g) {
+      var l = DEALS.filter(function (o) { return inPeriod(o) && g.match(o); });
+      var w = l.filter(function (o) { return o.won; }), ls = l.filter(function (o) { return !o.won; });
+      var b = sum(w, function (o) { return o.value; });
+      return { g: g, b: b, w: w.length, l: ls.length, p: b / g.t };
+    }).sort(function (a, b) { return b.p - a.p; });
+    var maxP = Math.max.apply(null, leaders.map(function (x) { return x.p; }).concat([1])) * 1.05;
+    var leadersOut = leaders.map(function (x) {
+      var c = x.p >= 1 ? '#0F766E' : (x.p >= pace / target * 0.999 ? '#7FC8BE' : '#E07B39');
+      return {
+        name: x.g.name, sub: x.g.sub, target: money(x.g.t), booked: money(x.b),
+        w: (x.p / maxP * 100).toFixed(1), w100: (1 / maxP * 100).toFixed(1), color: c,
+        pct: Math.round(x.p * 100) + '%', pctStyle: 'width: 44px; text-align: right; font-weight: 700; color: ' + (x.p >= 1 ? '#166534' : (c === '#E07B39' ? '#B42318' : '#115E59')),
+        wl: x.w + ' / ' + x.l, winRate: x.w + x.l ? Math.round(x.w / (x.w + x.l) * 100) + '%' : '—', avg: x.w ? money(x.b / x.w) : '—'
+      };
+    });
+
+    // Win/loss bars
+    var tc = nW + nL || 1, tv = booked + lostV || 1;
+    var wlBars = [
+      { label: 'By count', rate: Math.round(nW / tc * 100) + '% won', wWon: (nW / tc * 100).toFixed(1), wLost: (nL / tc * 100).toFixed(1), won: nW + ' won', lost: nL ? nL + ' lost' : '' },
+      { label: 'By value', rate: Math.round(booked / tv * 100) + '% won', wWon: (booked / tv * 100).toFixed(1), wLost: (lostV / tv * 100).toFixed(1), won: money(booked), lost: lostV ? money(lostV) : '' }
+    ];
+    var rmap = {};
+    lost.forEach(function (o) { rmap[o.reason] = rmap[o.reason] || { n: 0, v: 0 }; rmap[o.reason].n++; rmap[o.reason].v += o.value; });
+    var rkeys = Object.keys(rmap).sort(function (a, b) { return rmap[b].v - rmap[a].v; });
+    var maxR = Math.max.apply(null, rkeys.map(function (k) { return rmap[k].v; }).concat([0.01]));
+    var reasons = rkeys.map(function (k) {
+      return { label: k, meta: rmap[k].n + (rmap[k].n === 1 ? ' deal' : ' deals') + ' · ' + Math.round(rmap[k].v / (lostV || 1) * 100) + '% of lost value', value: money(rmap[k].v), w: (rmap[k].v / maxR * 100).toFixed(1) };
+    });
+
+    // Deals table
+    var shown = base.filter(function (o) { return s.outcome === 'All' || (s.outcome === 'Won' ? o.won : !o.won); }).sort(function (a, b) { return b.date - a.date; });
+    var deals = shown.map(function (o) {
+      return { name: o.name, offering: o.offering, owner: o.owner, team: o.team,
+        outcome: o.won ? 'Won' : 'Lost', outStyle: o.won ? pill('#CCFBF1', '#115E59') : pill('#FDE7D9', '#9A3412'),
+        reason: o.reason || '—', value: money(o.value), date: o.date.getDate() + ' ' + MONTHS[o.date.getMonth()] + ' ' + o.date.getFullYear() };
+    });
+
+    return {
+      team: s.team, showMore: s.showMore, periodName: periodName,
+      periodOpts: [['FY', 'Full year'], ['Q1', 'Q1'], ['Q2', 'Q2'], ['Q3', 'Q3'], ['Q4', 'Q4']].map(function (p) {
+        var on = s.p === p[0]; return { label: p[1], on: on, style: on ? SEG_ON : SEG_OFF, pick: set({ p: p[0] }) };
+      }),
+      onTeam: function (e) { self.setState({ team: e.target.value }); },
+      toggleMore: function () { self.setState({ showMore: !self.state.showMore }); },
+      reset: set({ p: 'FY', team: 'All', outcome: 'All' }),
+      moreFilters: [
+        ['REGION', ['All', 'India North', 'India South', 'Malaysia', 'Oman', 'Saudi Arabia', 'Singapore', 'UAE']],
+        ['SALESPERSON', ['All'].concat(Object.keys(PEOPLE))],
+        ['SBU', ['All', 'Digital', 'Infrastructure', 'Enterprise Applications']],
+        ['PRACTICE / SERVICE LINE', ['All', 'AI & Data', 'Cybersecurity', 'Cloud', 'Application Services', 'Managed Services']],
+        ['OFFERING', ['All', 'GenAI Assistant', 'Data Platform Modernization', 'SOC-as-a-Service', 'Identity & Access Management', 'Cloud Migration', 'Disaster Recovery on Cloud', 'Customer Portal', 'ERP Upgrade', 'Infrastructure Managed Services', 'Application Support']],
+        ['TECHNOLOGY', ['All', 'Microsoft Azure', 'AWS', 'SAP', 'OpenAI']],
+        ['VERTICAL', ['All', 'Banking', 'Energy', 'Manufacturing', 'Healthcare', 'Retail']]
+      ].map(function (f) { return { label: f[0], opts: f[1] }; }),
+      hero: hero, kpis: kpis, qbars: qbars, yoy: yoy, yoyGrowth: yoyGrowth, yoyLabel: yoyLabel,
+      lbNoun: s.lb === 'team' ? 'team' : 'salesperson', lbHead: s.lb === 'team' ? 'SALES TEAM' : 'SALESPERSON',
+      lbTabs: [['team', 'Teams'], ['person', 'Salespeople']].map(function (t) {
+        var on = s.lb === t[0]; return { label: t[1], on: on, style: (on ? SEG_ON : SEG_OFF), pick: set({ lb: t[0] }) };
+      }),
+      leaders: leadersOut, wlBars: wlBars, reasons: reasons, hasLosses: reasons.length > 0, noLosses: reasons.length === 0,
+      outcomeOpts: ['All', 'Won', 'Lost'].map(function (o) { var on = s.outcome === o; return { label: o, on: on, style: on ? CHIP_ON : CHIP_OFF, pick: set({ outcome: o }) }; }),
+      deals: deals, dealCount: String(deals.length)
+    };
+  }
+}
+</script>
+</body>
+</html>

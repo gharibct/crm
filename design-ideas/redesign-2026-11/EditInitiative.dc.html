@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edit Gulf – Customer Portal</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button,select,input,textarea{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#0F172A;min-width:0}
+.fld input,.fld select,.fld textarea{height:40px;padding:0 10px;border:1px solid #CBD5E1;border-radius:8px;background:#FFFFFF;font-size:14px;font-weight:400;color:#0F172A;box-sizing:border-box;width:100%}
+.fld textarea{height:auto;min-height:64px;padding:8px 10px;resize:vertical}
+.fld input:focus,.fld select:focus,.fld textarea:focus{outline:2px solid #14B8A6;outline-offset:0;border-color:#0F766E}
+.hint{font-size:12px;font-weight:400;color:#5B6472}
+.was{font-size:12px;font-weight:500;color:#92400E}
+.locked{height:40px;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid #E2E8F0;border-radius:8px;background:#F1F5F9;font-size:14px;font-weight:500;color:#334155;box-sizing:border-box}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px; min-width: 220px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E; display: flex; align-items: center; justify-content: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+      </div>
+      <div>
+        <div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div>
+        <div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div>
+      </div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">
+      <div style="text-align: right"><div style="font-weight: 600">Arvind Rao</div><div style="font-size: 12px; color: #5B6472">Sales Head</div></div>
+      <div style="width: 40px; height: 40px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">AR</div>
+    </div>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: stretch">
+    <nav aria-label="Main" style="flex: 1 1 220px; max-width: 240px; min-width: 200px; background: #0B3B3C; color: #CFE3E1; padding: 20px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">DASHBOARDS</div>
+      <a href="Main.dc.html" style="padding: 10px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Pipeline &amp; Forecast</a>
+      <a href="Performance.dc.html" style="padding: 10px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Sales Performance</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">SALES</div>
+      <a href="Initiatives.dc.html" aria-current="page" style="padding: 9px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">Sales Initiatives</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Activities</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Tasks</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">CUSTOMERS</div>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Accounts</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Contacts</a>
+    </nav>
+
+    <main style="flex: 999 1 560px; min-width: 0; padding: 20px 32px 96px; box-sizing: border-box">
+      <form aria-label="Edit sales initiative" style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px">
+
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+          <div style="flex: 1 1 320px">
+            <div style="font-size: 13px; color: #5B6472"><a href="Initiatives.dc.html" style="color: #5B6472; text-decoration: none">Sales Initiatives</a> <span aria-hidden="true">›</span> <a href="InitiativeDetail.dc.html" style="color: #5B6472; text-decoration: none; font-family: 'IBM Plex Mono', monospace; font-size: 12px">SI-2026-0029</a> <span aria-hidden="true">›</span> Edit</div>
+            <h1 style="margin: 2px 0 0; font-size: 24px">Edit {{ title }}</h1>
+            <div style="color: #5B6472; font-size: 13px">Gulf National Bank · Ahmed Al-Mansoori · Middle East Enterprise</div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+          <div style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+            <!-- 1 Stage (read-only) -->
+            <section aria-labelledby="e1" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+              <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center">
+                <h2 id="e1" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">1</span>Stage</h2>
+                <a href="InitiativeDetail.dc.html" style="display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid #0F766E; border-radius: 8px; font-weight: 600; font-size: 13px; text-decoration: none; box-sizing: border-box">Change stage
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg></a>
+              </div>
+              <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+                <span style="padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 12px; letter-spacing: .04em; background: #EDE9FE; color: #5B21B6">OPPORTUNITY</span>
+                <div style="flex: 1 1 480px; min-width: 0; overflow-x: auto">
+                  <ol aria-label="Opportunity stages" style="display: flex; list-style: none; margin: 0; padding: 0; min-width: 700px">
+                    <sc-for list="{{ steps }}" as="st" hint-placeholder-count="8">
+                      <li title="{{ st.full }}" aria-current="{{ st.current }}" style="{{ st.style }}">{{ st.name }}</li>
+                    </sc-for>
+                  </ol>
+                </div>
+              </div>
+              <div class="hint" style="display: flex; align-items: center; gap: 6px">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg>
+                Stage changes are logged in Stage history, so they're made with Change stage rather than here.</div>
+            </section>
+
+            <!-- 2 Account & ownership -->
+            <section aria-labelledby="e2" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+              <h2 id="e2" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">2</span>Account &amp; ownership</h2>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px">
+                <div class="fld">Account
+                  <div class="locked"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg>Gulf National Bank</div>
+                  <span class="hint">Locked for opportunities · use Split / duplicate to move it</span>
+                </div>
+                <label class="fld"><span>Sales owner <sc-if value="{{ ch.owner }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                  <select value="{{ owner }}" onChange="{{ onOwner }}">
+                    <sc-for list="{{ ownerOpts }}" as="oo" hint-placeholder-count="5"><option value="{{ oo }}">{{ oo }}</option></sc-for>
+                  </select>
+                  <sc-if value="{{ ch.owner }}" hint-placeholder-val="{{ false }}"><span class="was">Was Ahmed Al-Mansoori · team becomes {{ newTeam }}</span></sc-if>
+                  <sc-if value="{{ noOwnerChange }}" hint-placeholder-val="{{ true }}"><span class="hint">Team: Middle East Enterprise</span></sc-if>
+                </label>
+              </div>
+              <sc-if value="{{ ch.owner }}" hint-placeholder-val="{{ false }}">
+                <label class="fld" style="padding: 12px 14px; background: #FFF7E6; border: 1px solid #F5C77A; border-radius: 10px">Reason for changing owner <span class="hint" style="color: #78350F">Booking credit moves to the new owner and their team. The previous owner is notified.</span>
+                  <input type="text" value="{{ ownerReason }}" onInput="{{ onOwnerReason }}" placeholder="e.g. Account moved to new territory">
+                </label>
+              </sc-if>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px">
+                <div class="fld">Offering
+                  <div class="locked">Customer Portal</div>
+                  <span class="hint">Set by the line items</span>
+                </div>
+                <label class="fld"><span>Initiative name <sc-if value="{{ ch.name }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                  <input type="text" value="{{ name }}" onInput="{{ onName }}">
+                  <sc-if value="{{ ch.name }}" hint-placeholder-val="{{ false }}"><span class="was">Was Gulf – Customer Portal</span></sc-if>
+                </label>
+              </div>
+            </section>
+
+            <!-- 3 Value & forecast -->
+            <section aria-labelledby="e3" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+              <h2 id="e3" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">3</span>Value &amp; forecast</h2>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px">
+                <sc-if value="{{ hasLines }}" hint-placeholder-val="{{ true }}">
+                  <div class="fld">Estimated value
+                    <div class="locked num" style="justify-content: space-between"><span>SAR 675.0K</span><span class="hint">$180.0K</span></div>
+                    <span class="hint">Calculated from 2 line items · <a href="#">Edit line items</a></span>
+                  </div>
+                </sc-if>
+                <sc-if value="{{ noLines }}" hint-placeholder-val="{{ false }}">
+                  <div class="fld"><span>Estimated value <sc-if value="{{ ch.value }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                    <div style="display: flex">
+                      <span style="height: 40px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #CBD5E1; border-right: 0; border-radius: 8px 0 0 8px; background: #F8FAFB; font-weight: 500; box-sizing: border-box">SAR</span>
+                      <input type="number" value="{{ value }}" onInput="{{ onValue }}" style="border-radius: 0 8px 8px 0">
+                    </div>
+                    <sc-if value="{{ ch.value }}" hint-placeholder-val="{{ false }}"><span class="was">Was SAR 675,000</span></sc-if>
+                    <sc-if value="{{ noValueChange }}" hint-placeholder-val="{{ true }}"><span class="hint">Provisional until line items are added</span></sc-if>
+                  </div>
+                </sc-if>
+                <label class="fld"><span>Expected close date <sc-if value="{{ ch.close }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                  <input type="date" value="{{ close }}" onInput="{{ onClose }}">
+                  <span style="{{ closeHintStyle }}">{{ closeHint }}</span>
+                </label>
+                <label class="fld"><span>Probability <sc-if value="{{ ch.prob }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                  <div style="display: flex; align-items: center; gap: 8px">
+                    <input type="number" min="0" max="100" value="{{ prob }}" onInput="{{ onProb }}" style="width: 90px">
+                    <span style="font-weight: 400">%</span>
+                    <sc-if value="{{ ch.prob }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ resetProb }}" style="border: 0; background: transparent; color: #0F766E; font-weight: 600; cursor: pointer; font-size: 12px; padding: 0">Use default</button></sc-if>
+                  </div>
+                  <span style="{{ probHintStyle }}">{{ probHint }}</span>
+                </label>
+              </div>
+            </section>
+
+            <!-- 4 Next step -->
+            <section aria-labelledby="e4" style="background: #ECF8F6; border: 2px solid #0F766E; border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+              <h2 id="e4" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">4</span>Next step</h2>
+              <div style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); gap: 14px">
+                <label class="fld"><span>What happens next? <sc-if value="{{ ch.next }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                  <input type="text" value="{{ next }}" onInput="{{ onNext }}">
+                  <sc-if value="{{ ch.next }}" hint-placeholder-val="{{ false }}"><span class="was">Was "Proposal Q&amp;A with client"</span></sc-if>
+                </label>
+                <label class="fld"><span>Follow-up date <sc-if value="{{ ch.follow }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                  <input type="date" value="{{ follow }}" onInput="{{ onFollow }}">
+                  <sc-if value="{{ ch.follow }}" hint-placeholder-val="{{ false }}"><span class="was">Was 18 Nov 2026</span></sc-if>
+                </label>
+              </div>
+            </section>
+
+            <!-- 5 BANT -->
+            <section aria-labelledby="e5" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+              <h2 id="e5" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">5</span>Qualification (BANT)</h2>
+              <label class="fld"><span>Need / business requirement <sc-if value="{{ ch.need }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                <textarea value="{{ need }}" onInput="{{ onNeed }}"></textarea>
+                <sc-if value="{{ needEmpty }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #B42318; font-weight: 600">An opportunity needs a specific requirement</span></sc-if>
+              </label>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px">
+                <label class="fld"><span>Budget <sc-if value="{{ ch.budget }}" hint-placeholder-val="{{ false }}"><span style="color: #D97706" aria-label="changed">●</span></sc-if></span>
+                  <select value="{{ budget }}" onChange="{{ onBudget }}"><option>Unknown</option><option>Indicated</option><option>Approved</option></select>
+                  <sc-if value="{{ ch.budget }}" hint-placeholder-val="{{ false }}"><span class="was">Was Indicated</span></sc-if>
+                </label>
+                <label class="fld">Authority<input type="text" value="Head of Digital Channels"></label>
+                <label class="fld">Timeline<select><option>This FY</option><option>Unknown</option><option>This quarter</option><option>Next FY</option></select></label>
+              </div>
+            </section>
+
+            <!-- 6 More -->
+            <section aria-labelledby="e6" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px">
+              <button type="button" id="e6" onClick="{{ toggleMore }}" aria-expanded="{{ showMore }}" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 16px 20px; border: 0; background: transparent; cursor: pointer; font: inherit; color: inherit; text-align: left">
+                <span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600">6</span>
+                <span style="flex: 1"><span style="font-weight: 700; font-size: 16px">Classification, team &amp; notes</span><span style="display: block; font-size: 12px; color: #5B6472">Middle East › Saudi Arabia · Banking · Enterprise Applications · Application Services · Existing customer</span></span>
+                <span aria-hidden="true" style="font-size: 18px; color: #5B6472">{{ moreChevron }}</span>
+              </button>
+              <sc-if value="{{ showMore }}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 0 20px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px">
+                  <label class="fld">Lead type<select><option>Existing Account New Lead</option><option>Green Field Lead</option></select></label>
+                  <label class="fld">Lead source<select><option>Not set</option><option>Website</option><option>Referral</option><option>Partner</option></select></label>
+                  <label class="fld">Business category<select><option>Existing Customer – New Business</option><option>Existing Customer – Existing Business</option><option>New Customer – New Business</option></select></label>
+                  <label class="fld">Geography<select><option>Middle East</option><option>India</option><option>APAC</option></select></label>
+                  <label class="fld">Region<select><option>Saudi Arabia</option><option>UAE</option><option>Oman</option></select></label>
+                  <label class="fld">Vertical<select><option>Banking</option><option>Retail</option><option>Energy</option></select></label>
+                  <label class="fld">Description / remarks<textarea>Customer Portal for Gulf National Bank.</textarea></label>
+                </div>
+              </sc-if>
+            </section>
+          </div>
+
+          <!-- Rail -->
+          <aside aria-label="Review changes" style="flex: 1 1 300px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 14px">
+            <section style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline">
+                <div style="font-weight: 700">What you changed</div>
+                <span class="num" style="{{ countStyle }}">{{ changeCount }}</span>
+              </div>
+              <sc-if value="{{ noChanges }}" hint-placeholder-val="{{ false }}">
+                <div class="hint">Nothing yet. Changed fields are marked <span style="color: #D97706">●</span> in the form.</div>
+              </sc-if>
+              <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+                <sc-for list="{{ diffs }}" as="d" hint-placeholder-count="3">
+                  <li style="font-size: 13px; border-left: 3px solid #F5C77A; padding-left: 10px">
+                    <div style="font-weight: 600">{{ d.label }}</div>
+                    <div class="num"><span style="color: #5B6472; text-decoration: line-through">{{ d.from }}</span> <span aria-hidden="true">→</span> <span style="font-weight: 600">{{ d.to }}</span></div>
+                    <sc-if value="{{ d.hasNote }}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; color: #92400E">{{ d.note }}</div></sc-if>
+                  </li>
+                </sc-for>
+              </ul>
+            </section>
+
+            <section style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline">
+                <div style="font-weight: 700">Ready for Commercial Negotiation?</div>
+                <span class="num" style="font-size: 12px; font-weight: 700; color: {{ readyColor }}">{{ readyDone }}/{{ readyTotal }}</span>
+              </div>
+              <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+                <sc-for list="{{ ready }}" as="r" hint-placeholder-count="4">
+                  <li style="display: flex; gap: 8px; align-items: center"><span style="{{ r.dotStyle }}">{{ r.mark }}</span><span style="{{ r.textStyle }}">{{ r.label }}</span></li>
+                </sc-for>
+              </ul>
+              <div class="hint">The next stage is L1. These are checked when you use Change stage.</div>
+            </section>
+
+            <section style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 14px 18px">
+              <div style="font-size: 11px; font-weight: 600; letter-spacing: .06em; color: #5B6472; margin-bottom: 8px">AFTER SAVING</div>
+              <dl class="num" style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px">
+                <dt style="color: #5B6472">Value</dt><dd style="margin: 0; text-align: right; font-weight: 600">{{ pValue }}</dd>
+                <dt style="color: #5B6472">Weighted</dt><dd style="margin: 0; text-align: right; font-weight: 600; color: #0F766E">{{ pWeighted }}</dd>
+                <dt style="color: #5B6472">Forecast in</dt><dd style="margin: 0; text-align: right; font-weight: 600">{{ pQuarter }}</dd>
+                <dt style="color: #5B6472">Owner</dt><dd style="margin: 0; text-align: right">{{ owner }}</dd>
+              </dl>
+            </section>
+          </aside>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- Unsaved changes bar -->
+  <div style="position: sticky; bottom: 0; z-index: 4; background: #FFFFFF; border-top: 1px solid #E2E8F0; box-shadow: 0 -4px 16px rgba(15,23,42,.06)">
+    <div style="max-width: 1480px; margin: 0 auto; padding: 12px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600"><span style="{{ barDot }}"></span>{{ barText }}</span>
+      <span class="hint">{{ barHint }}</span>
+      <div style="margin-left: auto; display: flex; gap: 8px">
+        <a href="InitiativeDetail.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 14px; font-weight: 600; text-decoration: none; box-sizing: border-box">Cancel</a>
+        <button type="button" onClick="{{ discard }}" disabled="{{ noChanges }}" style="height: 40px; padding: 0 14px; border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 8px; cursor: pointer; color: #0F172A; font-weight: 500">Discard changes</button>
+        <button type="button" disabled="{{ cantSave }}" style="{{ saveStyle }}">Save changes</button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"hasLineItems":{"editor":"boolean","default":true,"section":"Preview"},"$preview":{"width":1440,"height":2000}}'>
+var TODAY = new Date('2026-11-03T00:00:00');
+var STAGES = ['Opportunity Identification', 'Client Meeting / Scope Discussion', 'Solution Development', 'Proposal Preparation', 'Proposal Submission', 'Commercial Negotiation', 'Contract Finalization', 'Closed Won'];
+var SHORT = { 'Opportunity Identification': 'Identification', 'Client Meeting / Scope Discussion': 'Scope discussion', 'Solution Development': 'Solution', 'Proposal Preparation': 'Proposal prep', 'Proposal Submission': 'Proposal Submission', 'Commercial Negotiation': 'Negotiation', 'Contract Finalization': 'Contract', 'Closed Won': 'Won' };
+var CODE = { 'Opportunity Identification': 'L3', 'Client Meeting / Scope Discussion': 'L3', 'Solution Development': 'L3', 'Proposal Preparation': 'L2', 'Proposal Submission': 'L2', 'Commercial Negotiation': 'L1', 'Contract Finalization': 'L1', 'Closed Won': 'L0' };
+var CUR = 4;
+var OWNERS = { 'Ahmed Al-Mansoori': 'Middle East Enterprise', 'Omar Haddad': 'Middle East Enterprise', 'Ananya Reddy': 'India Strategic Accounts', 'Daniel Tan': 'APAC Sales', 'Mei Lin Wong': 'APAC Sales', 'Priya Sharma': 'India Enterprise', 'Sneha Nair': 'India Enterprise', 'Vikram Iyer': 'India Strategic Accounts' };
+var ORIG = { name: 'Gulf – Customer Portal', owner: 'Ahmed Al-Mansoori', value: '675000', close: '2027-03-23', prob: 60, next: 'Proposal Q&A with client', follow: '2026-11-18', need: 'Customer Portal requirement', budget: 'Indicated' };
+var LABEL = { name: 'Name', owner: 'Sales owner', value: 'Estimated value', close: 'Expected close', prob: 'Probability', next: 'Next step', follow: 'Follow-up date', need: 'Need', budget: 'Budget' };
+var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmtD(iso) { if (!iso) return 'Not set'; var d = new Date(iso + 'T00:00:00'); return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+function quarter(iso) {
+  var d = new Date(iso + 'T00:00:00'), m = d.getMonth() + 1, y = d.getFullYear(), fy = m >= 4 ? y : y - 1;
+  var q = m >= 4 && m <= 6 ? 'Q1' : (m >= 7 && m <= 9 ? 'Q2' : (m >= 10 ? 'Q3' : 'Q4'));
+  return q + ' FY' + String(fy).slice(2) + '-' + String(fy + 1).slice(2);
+}
+function money(usd) { if (usd >= 1e6) return '$' + (usd / 1e6).toFixed(2) + 'M'; return '$' + (usd / 1000).toFixed(1) + 'K'; }
+function chev(first, bg, fg, w, cur) {
+  var n = 10;
+  var clip = first ? 'polygon(0 0, calc(100% - ' + n + 'px) 0, 100% 50%, calc(100% - ' + n + 'px) 100%, 0 100%)'
+    : 'polygon(0 0, calc(100% - ' + n + 'px) 0, 100% 50%, calc(100% - ' + n + 'px) 100%, 0 100%, ' + n + 'px 50%)';
+  return 'flex: ' + (cur ? '1.5 1 0' : '1 1 0') + '; min-width: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 14px 0 ' + (first ? '10px' : '18px') + '; margin-left: ' + (first ? '0' : '-6px') + '; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: ' + w + '; background: ' + bg + '; color: ' + fg + '; clip-path: ' + clip;
+}
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({}, ORIG, { ownerReason: '', showMore: false });
+  }
+  renderVals() {
+    var self = this, s = this.state;
+    var hasLines = this.props.hasLineItems ?? true;
+    var upd = function (k, num) { return function (e) { var o = {}; o[k] = num ? (e.target.value === '' ? 0 : Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0))) : e.target.value; self.setState(o); }; };
+    var keys = Object.keys(ORIG);
+    var ch = {};
+    keys.forEach(function (k) { ch[k] = String(s[k]) !== String(ORIG[k]); });
+    if (hasLines) ch.value = false;
+
+    var steps = STAGES.map(function (n, i) {
+      var cur = i === CUR, done = i < CUR;
+      return { name: cur ? n + ' · L2' : SHORT[n], full: n + ' · ' + CODE[n], current: cur ? 'step' : 'false',
+        style: chev(i === 0, cur ? '#0F766E' : (done ? '#CCEDE8' : '#EEF2F5'), cur ? '#FFFFFF' : (done ? '#115E59' : '#5B6472'), cur ? 700 : (done ? 600 : 500), cur) };
+    });
+
+    var fmtVal = function (k, v) {
+      if (k === 'close' || k === 'follow') return fmtD(v);
+      if (k === 'prob') return v + '%';
+      if (k === 'value') return 'SAR ' + Number(v || 0).toLocaleString('en-US');
+      return v === '' ? 'Empty' : String(v);
+    };
+    var diffs = keys.filter(function (k) { return ch[k]; }).map(function (k) {
+      var note = '';
+      if (k === 'owner') note = s.ownerReason ? 'Reason: ' + s.ownerReason : 'Reason required';
+      if (k === 'close' && s.close && quarter(s.close) !== quarter(ORIG.close)) note = 'Moves the forecast from ' + quarter(ORIG.close) + ' to ' + quarter(s.close);
+      if (k === 'prob') note = 'Stage default is 60%';
+      if (k === 'need' && !s.need.trim()) note = 'Required for an opportunity';
+      return { label: LABEL[k], from: fmtVal(k, ORIG[k]), to: fmtVal(k, s[k]), note: note, hasNote: !!note };
+    });
+    var n = diffs.length;
+    var blockers = [];
+    if (ch.owner && !s.ownerReason.trim()) blockers.push('Add a reason for the owner change');
+    if (!s.need.trim()) blockers.push('Need can’t be empty');
+    var cantSave = n === 0 || blockers.length > 0;
+
+    var closeD = s.close ? new Date(s.close + 'T00:00:00') : null;
+    var past = closeD && closeD < TODAY;
+    var ready = [
+      ['Proposal submitted to the client', true],
+      ['Budget approved', s.budget === 'Approved'],
+      ['Next step and follow-up set', !!s.next.trim() && !!s.follow],
+      ['Expected close in the future', !!closeD && !past]
+    ].map(function (r) {
+      return { label: r[0], mark: r[1] ? '✓' : '', dotStyle: 'flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; ' + (r[1] ? 'background: #0F766E; color: #FFFFFF' : 'border: 2px solid #CBD5E1'),
+        textStyle: r[1] ? 'color: #5B6472' : 'color: #0F172A; font-weight: 600', ok: r[1] };
+    });
+    var readyDone = ready.filter(function (r) { return r.ok; }).length;
+    var usd = (hasLines ? 675000 : (parseFloat(s.value) || 0)) / 3.75;
+
+    return {
+      title: s.name || 'Untitled initiative', steps: steps, ch: ch, hasLines: hasLines, noLines: !hasLines,
+      owner: s.owner, ownerOpts: Object.keys(OWNERS), onOwner: upd('owner'), newTeam: OWNERS[s.owner], noOwnerChange: !ch.owner,
+      ownerReason: s.ownerReason, onOwnerReason: upd('ownerReason'),
+      name: s.name, onName: upd('name'),
+      value: s.value, onValue: upd('value'), noValueChange: !ch.value,
+      close: s.close, onClose: upd('close'),
+      closeHint: past ? 'This date has passed. Pick a future date.' : (s.close ? 'Forecast in ' + quarter(s.close) + (ch.close ? ' · was ' + fmtD(ORIG.close) : '') : 'Needed for the forecast'),
+      closeHintStyle: 'font-size: 12px; font-weight: ' + (past || ch.close ? '600' : '400') + '; color: ' + (past ? '#B42318' : (ch.close ? '#92400E' : '#5B6472')),
+      prob: String(s.prob), onProb: upd('prob', true), resetProb: function () { self.setState({ prob: 60 }); },
+      probHint: ch.prob ? 'Was 60%, the default for Proposal Submission' : 'Default for Proposal Submission',
+      probHintStyle: 'font-size: 12px; font-weight: ' + (ch.prob ? '600' : '400') + '; color: ' + (ch.prob ? '#92400E' : '#5B6472'),
+      next: s.next, onNext: upd('next'), follow: s.follow, onFollow: upd('follow'),
+      need: s.need, onNeed: upd('need'), needEmpty: !s.need.trim(),
+      budget: s.budget, onBudget: upd('budget'),
+      showMore: s.showMore, toggleMore: function () { self.setState({ showMore: !self.state.showMore }); }, moreChevron: s.showMore ? '▴' : '▾',
+      diffs: diffs, noChanges: n === 0, changeCount: n ? n + ' change' + (n === 1 ? '' : 's') : 'None',
+      countStyle: 'font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: ' + (n ? '#FEF3C7' : '#F1F5F9') + '; color: ' + (n ? '#92400E' : '#5B6472'),
+      ready: ready, readyDone: String(readyDone), readyTotal: String(ready.length), readyColor: readyDone === ready.length ? '#166534' : '#92400E',
+      pValue: 'SAR ' + Math.round(usd * 3.75).toLocaleString('en-US') + ' · ' + money(usd), pWeighted: money(usd * s.prob / 100) + ' at ' + s.prob + '%',
+      pQuarter: s.close ? quarter(s.close) : 'No close date',
+      barText: n ? n + ' unsaved change' + (n === 1 ? '' : 's') : 'No changes',
+      barHint: blockers.length ? blockers.join(' · ') : (n ? 'Review them on the right before saving' : 'Last saved version shown'),
+      barDot: 'width: 10px; height: 10px; border-radius: 50%; background: ' + (blockers.length ? '#B42318' : (n ? '#D97706' : '#CBD5E1')),
+      discard: function () { self.setState(Object.assign({}, ORIG, { ownerReason: '' })); },
+      cantSave: cantSave,
+      saveStyle: 'height: 40px; padding: 0 18px; border: 0; border-radius: 8px; font-weight: 700; font-size: 14px; color: #FFFFFF; cursor: ' + (cantSave ? 'not-allowed' : 'pointer') + '; background: ' + (cantSave ? '#A7C4C0' : '#0F766E')
+    };
+  }
+}
+</script>
+</body>
+</html>

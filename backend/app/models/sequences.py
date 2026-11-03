@@ -6,7 +6,7 @@ from app.models.mixins import UUIDPrimaryKey
 
 
 class IdSequence(Base, UUIDPrimaryKey):
-    """Per (entity, year) counter behind human-readable codes (ITM-2026-0001)."""
+    """Per (entity, year) counter behind human-readable codes (SI-2026-0001)."""
 
     __tablename__ = "id_sequences"
     __table_args__ = (UniqueConstraint("entity_code", "period_key"),)

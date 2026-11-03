@@ -5,8 +5,9 @@
 \ir tables/03_notifications_audit.sql
 \ir tables/04_attachments.sql
 \ir tables/05_configuration.sql
-\ir tables/06_sales_org.sql
-\ir tables/07_customers_leads.sql
-\ir tables/08_opportunities.sql
-\ir tables/09_targets.sql
-\ir tables/10_activities_tasks.sql
+\ir tables/06_sales_structure.sql
+\ir tables/07_accounts_contacts.sql
+\ir tables/08_sales_initiatives.sql
+\ir tables/09_customer_orders.sql
+\ir tables/10_targets.sql
+\ir tables/11_activities_tasks.sql

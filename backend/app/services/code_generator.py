@@ -1,4 +1,4 @@
-"""Generates human-readable codes (OPP-2026-0042, ...) backed by the
+"""Generates human-readable codes (SI-2026-0042, ...) backed by the
 id_sequences table. Call inside the same DB transaction as the record being
 numbered; SELECT ... FOR UPDATE on the sequence row serializes concurrent
 generators for the same entity/year (a no-op on SQLite)."""
@@ -13,7 +13,13 @@ from app.models.sequences import IdSequence
 
 # Add one prefix per numbered entity.
 _PREFIXES = {
-    "OPPORTUNITY": "OPP",
+    "ACCOUNT": "ACC",
+    "CONTACT": "CON",
+    "INITIATIVE": "SI",
+    "ORDER": "ORD",
+    "ACTIVITY": "ACT",
+    "TASK": "TSK",
+    "TARGET": "TGT",
 }
 
 

@@ -1,6 +1,6 @@
 """Read-side helpers shared by the CRM services: a snapshot of the configuration
-(stages, currencies, financial years, dimensions), fiscal-period arithmetic and
-id -> display-name lookups for list responses."""
+(sub-stages, currencies, financial years, classifications, lookups, geographies,
+regions, teams), fiscal-period arithmetic, USD conversion and id -> name lookups."""
 
 import calendar
 from dataclasses import dataclass, field
@@ -11,11 +11,26 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.config import AppSettings, Currency, Dimension, DimensionValue, FinancialYear, LookupValue, Stage
-from app.models.customers import Account
-from app.models.org import OrgUnit
+from app.models.config import AppSettings, Currency, FinancialYear, LookupValue, SubStage
+from app.models.sales_structure import (
+    Classification,
+    ClassificationValue,
+    ClassificationValueLink,
+    Geography,
+    Region,
+    SalesTeam,
+)
 from app.models.users import User
-from app.schemas.enums import RoleCode, StageType
+from app.schemas.enums import LookupCategory, MainStatus, RoleCode, StageType
+
+# Every monetary figure in dashboards, reports, targets and Customer Value is in USD
+# (decision A1, docs/V1-GAP-ANALYSIS.md). Transactions keep their own currency.
+REPORTING_CURRENCY = "USD"
+
+
+def unprocessable(message: str, code: str | None = None, **extra) -> HTTPException:
+    detail: str | dict = {"code": code, "message": message, **extra} if code else message
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail)
 
 
 async def get_settings(db: AsyncSession) -> AppSettings:
@@ -25,10 +40,10 @@ async def get_settings(db: AsyncSession) -> AppSettings:
         row = AppSettings(
             id=uuid4(),
             company_name="My Company",
-            base_currency="INR",
-            probability_override_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER],
+            current_fy_id=None,
+            probability_override_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER, RoleCode.SALESPERSON],
             planning_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER],
-            org_level_names=[],
+            engagement_inactivity_months=6,
             updated_at=datetime.now(UTC),
         )
         db.add(row)
@@ -44,7 +59,7 @@ class Period:
     end: date
 
 
-def _add_months(d: date, months: int) -> date:
+def add_months(d: date, months: int) -> date:
     month_index = d.month - 1 + months
     year, month = d.year + month_index // 12, month_index % 12 + 1
     return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
@@ -54,8 +69,8 @@ def fy_quarters(fy: FinancialYear) -> list[Period]:
     """Four consecutive 3-month quarters from the FY start."""
     out = []
     for q in range(4):
-        start = _add_months(fy.start_date, 3 * q)
-        end = _add_months(fy.start_date, 3 * (q + 1)) - timedelta(days=1)
+        start = add_months(fy.start_date, 3 * q)
+        end = add_months(fy.start_date, 3 * (q + 1)) - timedelta(days=1)
         out.append(Period(key=f"{fy.id}|Q{q + 1}", label=f"Q{q + 1} {fy.label}", start=start, end=end))
     return out
 
@@ -63,28 +78,48 @@ def fy_quarters(fy: FinancialYear) -> list[Period]:
 @dataclass
 class ConfigSnapshot:
     settings: AppSettings
-    stages: dict[UUID, Stage]
+    sub_stages: dict[UUID, SubStage]
     rates: dict[str, float]
     financial_years: list[FinancialYear]
-    dimensions: list[Dimension]
-    values: dict[UUID, DimensionValue]
+    classifications: list[Classification]
+    values: dict[UUID, ClassificationValue]
+    value_links: dict[UUID, set[UUID]]  # value -> parent values it applies to
     lookups: dict[UUID, LookupValue] = field(default_factory=dict)
+    geographies: dict[UUID, Geography] = field(default_factory=dict)
+    regions: dict[UUID, Region] = field(default_factory=dict)
+    teams: dict[UUID, SalesTeam] = field(default_factory=dict)
 
-    def stage(self, stage_id: UUID) -> Stage:
-        return self.stages[stage_id]
+    # --- stages ---
+    def stage(self, stage_id: UUID) -> SubStage:
+        return self.sub_stages[stage_id]
+
+    def stages_of(self, main_status: MainStatus) -> list[SubStage]:
+        return sorted(
+            (s for s in self.sub_stages.values() if s.main_status == main_status.value), key=lambda s: s.sort_order
+        )
 
     def stage_ids(self, stage_type: StageType) -> list[UUID]:
-        return [s.id for s in self.stages.values() if s.stage_type == stage_type.value]
+        return [s.id for s in self.sub_stages.values() if s.stage_type == stage_type.value]
 
-    def to_base(self, value: float, currency: str) -> float:
-        return float(value) * self.rates.get(currency, 1.0)
+    # --- money ---
+    def to_usd(self, value: float | None, currency: str) -> float:
+        return float(value or 0) * self.rates.get(currency, 1.0)
 
+    # --- periods ---
     def fy(self, fy_id: UUID | None) -> FinancialYear | None:
         return next((f for f in self.financial_years if f.id == fy_id), None)
 
     @property
     def current_fy(self) -> FinancialYear | None:
-        return self.fy(self.settings.current_fy_id) or (self.financial_years[0] if self.financial_years else None)
+        today = date.today()
+        by_date = next((f for f in self.financial_years if f.start_date <= today <= f.end_date), None)
+        return self.fy(self.settings.current_fy_id) or by_date or (self.financial_years[-1] if self.financial_years else None)
+
+    def quarter_period(self, fy_id: UUID, quarter: int) -> Period:
+        fy = self.fy(fy_id)
+        if fy is None or quarter not in (1, 2, 3, 4):
+            raise unprocessable("Unknown financial year or quarter.")
+        return fy_quarters(fy)[quarter - 1]
 
     def resolve_period(self, key: str | None) -> Period | None:
         """'all'/None -> None; '<fy id>' -> the year; '<fy id>|Q2' -> that quarter."""
@@ -96,55 +131,60 @@ class ConfigSnapshot:
         except ValueError:
             fy = None
         if fy is None:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown period '{key}'")
+            raise unprocessable(f"Unknown period '{key}'")
         if not quarter:
             return Period(key=key, label=fy.label, start=fy.start_date, end=fy.end_date)
         quarters = {p.key: p for p in fy_quarters(fy)}
         if key not in quarters:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown period '{key}'")
+            raise unprocessable(f"Unknown period '{key}'")
         return quarters[key]
 
-    def quarter_of(self, d: date | None) -> tuple[str, str, str]:
-        """(key, label, sort) of the fiscal quarter containing d; calendar quarter
-        when no financial year covers it; ('none', ...) when there is no date."""
+    def quarter_of(self, d: date | None) -> Period | None:
+        """The fiscal quarter containing d (calendar quarter when no FY covers it)."""
         if d is None:
-            return "none", "No close date", "9999"
+            return None
         for fy in self.financial_years:
             if fy.start_date <= d <= fy.end_date:
                 for p in fy_quarters(fy):
                     if p.start <= d <= p.end:
-                        return p.key, p.label, p.start.isoformat()
+                        return p
         q = (d.month - 1) // 3 + 1
-        return f"cal-{d.year}-Q{q}", f"CY{d.year} Q{q}", f"{d.year}-{(q - 1) * 3 + 1:02d}"
+        start = date(d.year, (q - 1) * 3 + 1, 1)
+        return Period(key=f"cal-{d.year}-Q{q}", label=f"CY{d.year} Q{q}", start=start, end=add_months(start, 3) - timedelta(days=1))
 
-    def resolve_quarter(self, key: str) -> tuple[date, date] | None:
-        """Date range of a quarter_of() key; None for 'none'."""
-        if key == "none":
-            return None
-        if key.startswith("cal-"):
-            try:
-                _, year, q = key.split("-")
-                start = date(int(year), (int(q[1]) - 1) * 3 + 1, 1)
-            except (ValueError, IndexError) as exc:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown quarter '{key}'") from exc
-            return start, _add_months(start, 3) - timedelta(days=1)
-        period = self.resolve_period(key)
-        assert period is not None
-        return period.start, period.end
+    # --- classifications ---
+    def classification(self, cls_id: UUID) -> Classification | None:
+        return next((c for c in self.classifications if c.id == cls_id), None)
+
+    def classification_by_code(self, code: str) -> Classification | None:
+        return next((c for c in self.classifications if c.code == code), None)
+
+    def lookup_label(self, lookup_id: UUID | None) -> str:
+        row = self.lookups.get(lookup_id) if lookup_id else None
+        return row.label if row else ""
+
+    def lookups_of(self, category: LookupCategory) -> list[LookupValue]:
+        return sorted((lv for lv in self.lookups.values() if lv.category == category.value), key=lambda lv: lv.sort_order)
 
 
 async def load_config(db: AsyncSession) -> ConfigSnapshot:
     settings = await get_settings(db)
-    stages = {s.id: s for s in (await db.execute(select(Stage).order_by(Stage.sort_order))).scalars()}
-    rates = {c.code: c.rate_to_base for c in (await db.execute(select(Currency))).scalars()}
-    rates.setdefault(settings.base_currency, 1.0)
+    stages = {s.id: s for s in (await db.execute(select(SubStage).order_by(SubStage.sort_order))).scalars()}
+    rates = {c.code: c.rate_to_usd for c in (await db.execute(select(Currency))).scalars()}
+    rates.setdefault(REPORTING_CURRENCY, 1.0)
     fys = list((await db.execute(select(FinancialYear).order_by(FinancialYear.start_date))).scalars())
-    dims = list((await db.execute(select(Dimension).order_by(Dimension.sort_order))).scalars())
-    values = {v.id: v for v in (await db.execute(select(DimensionValue))).scalars()}
-    lookups = {lv.id: lv for lv in (await db.execute(select(LookupValue))).scalars()}
+    classes = list((await db.execute(select(Classification).order_by(Classification.sort_order))).scalars())
+    values = {v.id: v for v in (await db.execute(select(ClassificationValue))).scalars()}
+    links: dict[UUID, set[UUID]] = {}
+    for link in (await db.execute(select(ClassificationValueLink))).scalars():
+        links.setdefault(link.value_id, set()).add(link.parent_value_id)
     return ConfigSnapshot(
-        settings=settings, stages=stages, rates=rates, financial_years=fys, dimensions=dims, values=values,
-        lookups=lookups,
+        settings=settings, sub_stages=stages, rates=rates, financial_years=fys, classifications=classes,
+        values=values, value_links=links,
+        lookups={lv.id: lv for lv in (await db.execute(select(LookupValue))).scalars()},
+        geographies={g.id: g for g in (await db.execute(select(Geography))).scalars()},
+        regions={r.id: r for r in (await db.execute(select(Region))).scalars()},
+        teams={t.id: t for t in (await db.execute(select(SalesTeam))).scalars()},
     )
 
 
@@ -156,30 +196,80 @@ async def user_names(db: AsyncSession, ids) -> dict[UUID, str]:
     return dict(rows.tuples().all())
 
 
-async def account_names(db: AsyncSession, ids) -> dict[UUID, str]:
-    wanted = {i for i in ids if i}
-    if not wanted:
-        return {}
-    rows = await db.execute(select(Account.id, Account.name).where(Account.id.in_(wanted)))
-    return dict(rows.tuples().all())
-
-
-async def all_units(db: AsyncSession) -> list[OrgUnit]:
-    return list((await db.execute(select(OrgUnit))).scalars())
-
-
 async def require_active_user(db: AsyncSession, user_id: UUID, what: str = "Owner") -> User:
     user = await db.get(User, user_id)
     if user is None or not user.is_active:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{what} must be an active user.")
+        raise unprocessable(f"{what} must be an active user.")
     return user
 
 
-def require_lookup(snapshot: ConfigSnapshot, lookup_id: UUID | None, category, what: str, *, allow: UUID | None = None):
+def require_lookup(
+    snapshot: ConfigSnapshot, lookup_id: UUID | None, category: LookupCategory, what: str, *, allow: UUID | None = None
+) -> None:
     """Validates a lookup reference: right category and active (or the value the
     record already had, so deactivating a value never blocks unrelated edits)."""
     if lookup_id is None:
         return
     row = snapshot.lookups.get(lookup_id)
     if row is None or row.category != category.value or (not row.is_active and lookup_id != allow):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown or inactive {what}.")
+        raise unprocessable(f"Unknown or inactive {what}.")
+
+
+def check_geo(cfg: ConfigSnapshot, geography_id: UUID | None, region_id: UUID | None, *, existing: tuple = (None, None)) -> None:
+    """Geography / region must be active (unless already on the record) and the
+    region must belong to the geography."""
+    old_geo, old_region = existing
+    if geography_id is not None:
+        geo = cfg.geographies.get(geography_id)
+        if geo is None or (not geo.is_active and geography_id != old_geo):
+            raise unprocessable("Unknown or inactive geography.")
+    if region_id is not None:
+        region = cfg.regions.get(region_id)
+        if region is None or (not region.is_active and region_id != old_region):
+            raise unprocessable("Unknown or inactive region.")
+        if geography_id is None or region.geography_id != geography_id:
+            raise unprocessable("The region must belong to the selected geography.")
+
+
+async def check_currency(db: AsyncSession, currency: str, *, existing: str | None = None) -> None:
+    if currency == existing or currency == REPORTING_CURRENCY:
+        return
+    active = set((await db.execute(select(Currency.code).where(Currency.is_active.is_(True)))).scalars())
+    if currency not in active:
+        raise unprocessable(f"Unknown or inactive currency '{currency}'.")
+
+
+def check_classifications(
+    cfg: ConfigSnapshot,
+    chosen: dict[UUID, UUID | None],
+    existing: dict[UUID, UUID] | None = None,
+    *,
+    enforce_mandatory: bool = True,
+    check_links: bool = True,
+) -> dict[UUID, UUID]:
+    """Validates {classification: value} choices and returns the cleaned map.
+    An inactive value is allowed only if the record already had it; a dependent
+    value must apply to the chosen parent value. Targets pass enforce_mandatory=False and
+    check_links=False: any subset, and no validation of dimension combinations."""
+    existing = existing or {}
+    cleaned = {c: v for c, v in chosen.items() if v is not None}
+    classes = {c.id: c for c in cfg.classifications}
+    for cls_id, value_id in cleaned.items():
+        cls = classes.get(cls_id)
+        value = cfg.values.get(value_id)
+        if cls is None or value is None or value.classification_id != cls_id:
+            raise unprocessable("Unknown classification or classification value.")
+        if (not value.is_active or not cls.is_active) and existing.get(cls_id) != value_id:
+            raise unprocessable(f"'{value.name}' is no longer an active {cls.name} value.")
+        if check_links and cls.depends_on_id and cleaned.get(cls.depends_on_id) and existing.get(cls_id) != value_id:
+            parents = cfg.value_links.get(value_id)
+            if parents and cleaned[cls.depends_on_id] not in parents:
+                parent_cls = classes.get(cls.depends_on_id)
+                raise unprocessable(
+                    f"'{value.name}' does not apply to the selected {parent_cls.name if parent_cls else 'value'}."
+                )
+    if enforce_mandatory:
+        for cls in cfg.classifications:
+            if cls.is_active and cls.is_mandatory and cls.id not in cleaned:
+                raise unprocessable(f"{cls.name} is required.")
+    return cleaned

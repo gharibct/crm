@@ -1,10 +1,12 @@
-"""Activities (logged interactions, one primary context each) and tasks."""
+"""Sales Activities (primary context Account or Sales Initiative, optional contacts,
+seven-day edit / delete window) and Tasks (cross-functional, from anywhere,
+reassignable, overdue derived). Activities drive the Account's Last Interaction Date."""
 
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -13,20 +15,19 @@ from app.api.deps import (
     activity_scope_conditions,
     build_scope,
     get_scope,
-    interest_scope_conditions,
-    lead_scope_conditions,
-    opportunity_scope_conditions,
     pagination_params,
+    require_role,
     task_scope_conditions,
 )
 from app.core.db import get_db
-from app.crud.audit import record_audit
-from app.models.customers import Account, Lead, SalesInterest
-from app.models.engagement import Activity, Task
-from app.models.opportunity import Opportunity
+from app.crud.audit import diff, record_audit
+from app.models.accounts import Account, Contact
+from app.models.engagement import Activity, ActivityContact, Task
+from app.models.initiative import SalesInitiative
 from app.models.users import User
 from app.schemas.common import Page
 from app.schemas.engagement import (
+    ActivityContactRead,
     ActivityCreate,
     ActivityRead,
     ActivityUpdate,
@@ -34,78 +35,75 @@ from app.schemas.engagement import (
     TaskRead,
     TaskUpdate,
 )
-from app.schemas.enums import ContextType, LookupCategory, RoleCode, TaskStatus
+from app.schemas.enums import AccountStatus, ContactStatus, ContextType, LookupCategory, RoleCode, TaskStatus
+from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
+from app.services import initiatives as initiative_svc
 from app.services import notifications as notify_svc
-from app.services.reference import load_config, require_active_user, require_lookup, user_names
+from app.services.engagement import OPEN_TASK, task_filter_conditions
+from app.services.code_generator import generate_code
+from app.services.reference import ConfigSnapshot, load_config, require_active_user, require_lookup, unprocessable, user_names
 
-router = APIRouter(tags=["Activities & tasks"])
+router = APIRouter(tags=["Activities & Tasks"])
 
-# Creators may edit or delete an activity for this many days; Administrators always.
+# Creators may edit or delete an activity for this many days after logging it;
+# Administrators always (module inventory: seven-day edit / delete window).
 EDIT_WINDOW_DAYS = 7
-_OPEN_TASK = (TaskStatus.NOT_STARTED.value, TaskStatus.IN_PROGRESS.value)
-
-_CONTEXT_MODELS = {
-    ContextType.OPPORTUNITY: (Opportunity, opportunity_scope_conditions),
-    ContextType.ACCOUNT: (Account, lambda _scope: []),
-    ContextType.LEAD: (Lead, lead_scope_conditions),
-    ContextType.INTEREST: (SalesInterest, interest_scope_conditions),
+# Assignee moves: Not Started -> In Progress -> Completed. Completed / Cancelled are final.
+_ASSIGNEE_MOVES = {
+    TaskStatus.NOT_STARTED.value: {TaskStatus.IN_PROGRESS.value, TaskStatus.COMPLETED.value},
+    TaskStatus.IN_PROGRESS.value: {TaskStatus.COMPLETED.value, TaskStatus.NOT_STARTED.value},
 }
 
 
-async def _check_context(db: AsyncSession, scope: Scope, context_type: ContextType, context_id: UUID) -> None:
-    model, conditions = _CONTEXT_MODELS[context_type]
-    found = await db.scalar(select(model.id).where(model.id == context_id, *conditions(scope)))
-    if found is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown {context_type.value}.")
+async def _initiative_labels(db: AsyncSession, ids) -> dict[UUID, str]:
+    wanted = {i for i in ids if i}
+    if not wanted:
+        return {}
+    rows = await db.execute(select(SalesInitiative.id, SalesInitiative.code, SalesInitiative.name).where(SalesInitiative.id.in_(wanted)))
+    return {i: f"{code} · {name}" for i, code, name in rows.tuples()}
 
 
-async def context_labels(db: AsyncSession, pairs: list[tuple[str | None, UUID | None]]) -> dict[UUID, str]:
-    """Display label per context id: 'OPP-… · name', account name, lead, interest title."""
-    by_type: dict[str, set[UUID]] = {}
-    for kind, ident in pairs:
-        if kind and ident:
-            by_type.setdefault(kind, set()).add(ident)
-    labels: dict[UUID, str] = {}
-    if ids := by_type.get(ContextType.OPPORTUNITY.value):
-        for i, code, name in (await db.execute(select(Opportunity.id, Opportunity.code, Opportunity.name).where(Opportunity.id.in_(ids)))).tuples():
-            labels[i] = f"{code} · {name}"
-    if ids := by_type.get(ContextType.ACCOUNT.value):
-        labels.update((await db.execute(select(Account.id, Account.name).where(Account.id.in_(ids)))).tuples().all())
-    if ids := by_type.get(ContextType.LEAD.value):
-        for i, name, company in (await db.execute(select(Lead.id, Lead.name, Lead.company).where(Lead.id.in_(ids)))).tuples():
-            labels[i] = f"{name} · {company}"
-    if ids := by_type.get(ContextType.INTEREST.value):
-        labels.update((await db.execute(select(SalesInterest.id, SalesInterest.title).where(SalesInterest.id.in_(ids)))).tuples().all())
-    return labels
+async def _account_names(db: AsyncSession, ids) -> dict[UUID, str]:
+    wanted = {i for i in ids if i}
+    if not wanted:
+        return {}
+    return dict((await db.execute(select(Account.id, Account.name).where(Account.id.in_(wanted)))).tuples().all())
 
 
-# --- Activities ---------------------------------------------------------
+async def _approved_account(db: AsyncSession, account_id: UUID) -> Account:
+    account = await db.get(Account, account_id)
+    if account is None:
+        raise unprocessable("Unknown account.")
+    if account.account_status != AccountStatus.APPROVED.value:
+        raise unprocessable(f"Only Approved accounts can be used (this one is {account.account_status}).", "ACCOUNT_NOT_APPROVED")
+    return account
+
+
+# --- Activities ---------------------------------------------------------------------
+
+
+def _edit_deadline(activity: Activity) -> datetime:
+    created = activity.created_at if activity.created_at.tzinfo else activity.created_at.replace(tzinfo=UTC)
+    return created + timedelta(days=EDIT_WINDOW_DAYS)
 
 
 def _can_edit_activity(scope: Scope, activity: Activity, now: datetime | None = None) -> bool:
     if scope.role == RoleCode.ADMIN:
         return True
-    now = now or datetime.now(UTC)
-    created = activity.created_at if activity.created_at.tzinfo else activity.created_at.replace(tzinfo=UTC)
-    return activity.created_by == scope.user_id and now - created <= timedelta(days=EDIT_WINDOW_DAYS)
+    return activity.created_by == scope.user_id and (now or datetime.now(UTC)) <= _edit_deadline(activity)
 
 
 def _require_activity_edit(scope: Scope, activity: Activity) -> None:
     if not _can_edit_activity(scope, activity):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            {
-                "code": "ACTIVITY_LOCKED",
-                "message": f"Activities can be changed only by their creator, within {EDIT_WINDOW_DAYS} days of logging.",
-            },
+        raise unprocessable(
+            f"Activities can be changed or deleted only by their creator, within {EDIT_WINDOW_DAYS} days of logging.",
+            "ACTIVITY_LOCKED",
         )
 
 
 async def get_scoped_activity(db: AsyncSession, scope: Scope, activity_id: UUID) -> Activity:
-    obj = (
-        await db.execute(select(Activity).where(Activity.id == activity_id, *activity_scope_conditions(scope)))
-    ).scalar_one_or_none()
+    obj = (await db.execute(select(Activity).where(Activity.id == activity_id, *activity_scope_conditions(scope)))).scalar_one_or_none()
     if obj is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Activity not found")
     return obj
@@ -118,72 +116,96 @@ async def _load_activity(db: AsyncSession, user: User, activity_id: UUID) -> Act
 attachment_svc.register_target("activity", attachment_svc.AttachmentTarget(load=_load_activity))
 
 
-async def _activity_reads(db: AsyncSession, scope: Scope, rows: list[Activity]) -> list[ActivityRead]:
-    names = await user_names(db, [a.created_by for a in rows])
-    labels = await context_labels(db, [(a.context_type, a.context_id) for a in rows])
-    out = []
-    for a in rows:
-        read = ActivityRead.model_validate(a)
-        read.created_by_name = names.get(a.created_by, "")
-        read.context_label = labels.get(a.context_id, "")
-        read.can_edit = _can_edit_activity(scope, a)
-        out.append(read)
-    return out
+async def _activity_reads(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, rows: list[Activity]) -> list[ActivityRead]:
+    ids = [a.id for a in rows]
+    contacts: dict[UUID, list[ActivityContactRead]] = {i: [] for i in ids}
+    task_counts: dict[UUID, int] = {}
+    if ids:
+        for activity_id, contact in (await db.execute(
+            select(ActivityContact.activity_id, Contact).join(Contact, Contact.id == ActivityContact.contact_id)
+            .where(ActivityContact.activity_id.in_(ids))
+        )).tuples():
+            contacts[activity_id].append(ActivityContactRead(id=contact.id, name=contact.full_name, status=contact.status))
+        task_counts = dict((await db.execute(
+            select(Task.source_activity_id, func.count()).where(Task.source_activity_id.in_(ids)).group_by(Task.source_activity_id)
+        )).tuples().all())
+    names = await user_names(db, [a.owner_id for a in rows])
+    accounts = await _account_names(db, [a.account_id for a in rows])
+    initiatives = await _initiative_labels(db, [a.initiative_id for a in rows])
+    return [
+        ActivityRead.model_validate(a).model_copy(update={
+            "type_label": cfg.lookup_label(a.type_id), "purpose_label": cfg.lookup_label(a.purpose_id),
+            "account_name": accounts.get(a.account_id, ""), "initiative_label": initiatives.get(a.initiative_id, ""),
+            "owner_name": names.get(a.owner_id, ""), "contacts": sorted(contacts.get(a.id, []), key=lambda c: c.name),
+            "task_count": task_counts.get(a.id, 0), "can_edit": _can_edit_activity(scope, a),
+            "editable_until": _edit_deadline(a),
+        })
+        for a in rows
+    ]
 
 
-def _account_timeline(account_id: UUID):
-    """Every activity on the account or on its opportunities, interests and the
-    leads converted into it: one consolidated read-only timeline, no copies."""
-
-    def on(context: ContextType, ids):
-        return and_(Activity.context_type == context.value, Activity.context_id.in_(ids))
-
-    return or_(
-        on(ContextType.ACCOUNT, [account_id]),
-        on(ContextType.OPPORTUNITY, select(Opportunity.id).where(Opportunity.account_id == account_id)),
-        on(ContextType.INTEREST, select(SalesInterest.id).where(SalesInterest.account_id == account_id)),
-        on(ContextType.LEAD, select(Lead.id).where(Lead.converted_account_id == account_id)),
-    )
+async def _set_activity_contacts(db: AsyncSession, activity: Activity, contact_ids: list[UUID]) -> None:
+    """Contacts are optional, must belong to the activity's account, and new ones must
+    be Active. Existing references survive later contact changes."""
+    current = {r.contact_id: r for r in (await db.execute(select(ActivityContact).where(ActivityContact.activity_id == activity.id))).scalars()}
+    wanted = list(dict.fromkeys(contact_ids))
+    for contact_id in wanted:
+        if contact_id in current:
+            continue
+        contact = await db.get(Contact, contact_id)
+        if contact is None or contact.account_id != activity.account_id:
+            raise unprocessable("Selected contacts must belong to the activity's account.")
+        if contact.status != ContactStatus.ACTIVE.value:
+            raise unprocessable(f"{contact.full_name} is Inactive and cannot be selected.")
+        db.add(ActivityContact(id=uuid4(), activity_id=activity.id, contact_id=contact_id))
+    for contact_id, row in current.items():
+        if contact_id not in wanted:
+            await db.delete(row)
+    await db.flush()
 
 
 @router.get("/activities", response_model=Page[ActivityRead])
 async def list_activities(
-    context_type: ContextType | None = Query(default=None),
-    context_id: UUID | None = Query(default=None),
-    account_id: UUID | None = Query(default=None, description="Consolidated account timeline."),
-    type_id: UUID | None = Query(default=None),
-    created_by: UUID | None = Query(default=None),
-    when: str | None = Query(default=None, description="'upcoming' or 'past'."),
-    search: str | None = Query(default=None),
+    search: str | None = Query(default=None, description="Matches number or subject."),
+    account_id: UUID | None = Query(default=None, description="Consolidated account timeline (account and its initiatives)."),
+    initiative_id: UUID | None = None,
+    contact_id: UUID | None = Query(default=None, description="A contact's interaction history."),
+    context_type: ContextType | None = None,
+    type_id: UUID | None = None,
+    purpose_id: UUID | None = None,
+    owner_id: UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
     conditions = activity_scope_conditions(scope)
-    if context_type:
-        conditions.append(Activity.context_type == context_type.value)
-    if context_id:
-        conditions.append(Activity.context_id == context_id)
-    if account_id:
-        conditions.append(_account_timeline(account_id))
-    if type_id:
-        conditions.append(Activity.type_id == type_id)
-    if created_by:
-        conditions.append(Activity.created_by == created_by)
-    now = datetime.now(UTC)
-    if when == "upcoming":
-        conditions.append(Activity.activity_at > now)
-    elif when == "past":
-        conditions.append(Activity.activity_at <= now)
     if search and search.strip():
         pattern = f"%{search.strip()}%"
-        conditions.append(or_(Activity.subject.ilike(pattern), Activity.notes.ilike(pattern)))
-    order = Activity.activity_at.asc() if when == "upcoming" else Activity.activity_at.desc()
+        conditions.append(or_(Activity.subject.ilike(pattern), Activity.code.ilike(pattern)))
+    for column, value in ((Activity.account_id, account_id), (Activity.initiative_id, initiative_id),
+                          (Activity.type_id, type_id), (Activity.purpose_id, purpose_id), (Activity.owner_id, owner_id)):
+        if value is not None:
+            conditions.append(column == value)
+    if context_type:
+        conditions.append(Activity.context_type == context_type.value)
+    if contact_id:
+        conditions.append(Activity.id.in_(select(ActivityContact.activity_id).where(ActivityContact.contact_id == contact_id)))
+    if date_from:
+        conditions.append(Activity.activity_at >= datetime.combine(date_from, datetime.min.time(), UTC))
+    if date_to:
+        conditions.append(Activity.activity_at < datetime.combine(date_to + timedelta(days=1), datetime.min.time(), UTC))
     total = (await db.execute(select(func.count()).select_from(Activity).where(*conditions))).scalar_one()
-    rows = (
-        await db.execute(select(Activity).where(*conditions).order_by(order).offset(pagination.skip).limit(pagination.limit))
-    ).scalars().all()
-    return Page(items=await _activity_reads(db, scope, list(rows)), total=total, skip=pagination.skip, limit=pagination.limit)
+    rows = list((await db.execute(
+        select(Activity).where(*conditions).order_by(Activity.activity_at.desc()).offset(pagination.skip).limit(pagination.limit)
+    )).scalars())
+    return Page(items=await _activity_reads(db, await load_config(db), scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+@router.get("/activities/{activity_id}", response_model=ActivityRead)
+async def get_activity(activity_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    return (await _activity_reads(db, await load_config(db), scope, [await get_scoped_activity(db, scope, activity_id)]))[0]
 
 
 @router.post("/activities", response_model=ActivityRead, status_code=status.HTTP_201_CREATED)
@@ -191,55 +213,84 @@ async def create_activity(payload: ActivityCreate, scope: Scope = Depends(get_sc
     cfg = await load_config(db)
     require_lookup(cfg, payload.type_id, LookupCategory.ACTIVITY_TYPE, "activity type")
     require_lookup(cfg, payload.purpose_id, LookupCategory.ACTIVITY_PURPOSE, "activity purpose")
-    await _check_context(db, scope, payload.context_type, payload.context_id)
+    if payload.context_type == ContextType.INITIATIVE:
+        if payload.initiative_id is None:
+            raise unprocessable("Select the Sales Initiative.")
+        si = await initiative_svc.get_scoped(db, scope, payload.initiative_id)
+        if payload.account_id and payload.account_id != si.account_id:
+            raise unprocessable("The account must be the initiative's account.")
+        account = await _approved_account(db, si.account_id)
+    else:
+        if payload.account_id is None or payload.initiative_id is not None:
+            raise unprocessable("An account-level activity needs an account and no initiative.")
+        account = await _approved_account(db, payload.account_id)
     now = datetime.now(UTC)
     obj = Activity(
-        id=uuid4(), **payload.model_dump(exclude={"context_type"}), context_type=payload.context_type.value,
-        created_by=scope.user_id, created_at=now, updated_at=now,
+        id=uuid4(), code=await generate_code(db, "ACTIVITY"), type_id=payload.type_id, purpose_id=payload.purpose_id,
+        subject=payload.subject.strip(), context_type=payload.context_type.value, account_id=account.id,
+        initiative_id=payload.initiative_id if payload.context_type == ContextType.INITIATIVE else None,
+        activity_at=payload.activity_at, owner_id=scope.user_id, notes=payload.notes,
+        follow_up_required=payload.follow_up_required, created_by=scope.user_id, created_at=now, updated_at=now,
     )
     db.add(obj)
     await db.flush()
-    await record_audit(db, user_id=scope.user_id, action="activity.create", entity_type="activity", entity_id=obj.id)
-    return (await _activity_reads(db, scope, [obj]))[0]
+    await _set_activity_contacts(db, obj, payload.contact_ids)
+    await account_svc.refresh_last_interaction(db, account.id)
+    await record_audit(db, user_id=scope.user_id, action="activity.create", entity_type="activity", entity_id=obj.id,
+                       details={"code": obj.code, "context": obj.context_type})
+    return (await _activity_reads(db, cfg, scope, [obj]))[0]
 
 
 @router.patch("/activities/{activity_id}", response_model=ActivityRead)
 async def update_activity(
     activity_id: UUID, payload: ActivityUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
+    cfg = await load_config(db)
     obj = await get_scoped_activity(db, scope, activity_id)
     _require_activity_edit(scope, obj)
-    cfg = await load_config(db)
     changes = payload.model_dump(exclude_unset=True)
-    for required in ("type_id", "subject", "activity_at"):
-        if changes.get(required) is None:
-            changes.pop(required, None)
+    for required in ("type_id", "subject", "activity_at", "follow_up_required"):
+        if required in changes and changes[required] is None:
+            changes.pop(required)
     if "type_id" in changes:
         require_lookup(cfg, changes["type_id"], LookupCategory.ACTIVITY_TYPE, "activity type", allow=obj.type_id)
     if "purpose_id" in changes:
         require_lookup(cfg, changes["purpose_id"], LookupCategory.ACTIVITY_PURPOSE, "activity purpose", allow=obj.purpose_id)
+    contact_ids = changes.pop("contact_ids", None)
+    delta = diff(obj, changes)
     for name, value in changes.items():
-        setattr(obj, name, value)
+        setattr(obj, name, value.strip() if name == "subject" else value)
     obj.updated_at = datetime.now(UTC)
     await db.flush()
-    await record_audit(
-        db, user_id=scope.user_id, action="activity.update", entity_type="activity", entity_id=obj.id,
-        details={"fields": sorted(changes)},
-    )
-    return (await _activity_reads(db, scope, [obj]))[0]
+    if contact_ids is not None:
+        before = sorted(str(c) for c in (await db.execute(select(ActivityContact.contact_id).where(ActivityContact.activity_id == obj.id))).scalars())
+        await _set_activity_contacts(db, obj, contact_ids)
+        after = sorted(str(c) for c in dict.fromkeys(contact_ids))
+        if before != after:
+            delta["contact_ids"] = [before, after]
+    if {"activity_at", "type_id"} & set(delta):
+        await account_svc.refresh_last_interaction(db, obj.account_id)
+    if delta:
+        await record_audit(db, user_id=scope.user_id, action="activity.update", entity_type="activity", entity_id=obj.id, details={"changes": delta})
+    return (await _activity_reads(db, cfg, scope, [obj]))[0]
 
 
 @router.delete("/activities/{activity_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_activity(activity_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> None:
     obj = await get_scoped_activity(db, scope, activity_id)
     _require_activity_edit(scope, obj)
-    await record_audit(db, user_id=scope.user_id, action="activity.delete", entity_type="activity", entity_id=obj.id)
+    if await db.scalar(select(exists().where(Task.source_activity_id == obj.id))):
+        raise unprocessable("Follow-up tasks reference this activity; it cannot be deleted.", "ACTIVITY_IN_USE")
+    await record_audit(db, user_id=scope.user_id, action="activity.delete", entity_type="activity", entity_id=obj.id,
+                       details={"code": obj.code, "subject": obj.subject})
     await attachment_svc.delete_for_entity(db, "activity", obj.id)
+    account_id = obj.account_id
     await db.delete(obj)
     await db.flush()
+    await account_svc.refresh_last_interaction(db, account_id)
 
 
-# --- Tasks --------------------------------------------------------------
+# --- Tasks -----------------------------------------------------------------------------
 
 
 async def get_scoped_task(db: AsyncSession, scope: Scope, task_id: UUID) -> Task:
@@ -249,35 +300,58 @@ async def get_scoped_task(db: AsyncSession, scope: Scope, task_id: UUID) -> Task
     return obj
 
 
+async def _load_task(db: AsyncSession, user: User, task_id: UUID) -> Task:
+    return await get_scoped_task(db, await build_scope(db, user), task_id)
+
+
+attachment_svc.register_target("task", attachment_svc.AttachmentTarget(load=_load_task))
+
+
+def _can_manage_task(scope: Scope, task: Task) -> bool:
+    """Who assigned / created it, sales leadership, or the assignee's manager."""
+    return (
+        scope.is_oversight
+        or task.assigned_by == scope.user_id
+        or task.created_by == scope.user_id
+        or (scope.is_manager and task.assignee_id in scope.team_user_ids)
+    )
+
+
 def _is_overdue(task: Task, today: date) -> bool:
-    return task.status in _OPEN_TASK and task.due_date < today
-
-
-def _can_delete_task(scope: Scope, task: Task) -> bool:
-    return scope.is_oversight or task.created_by == scope.user_id
+    return task.status in OPEN_TASK and task.due_date < today
 
 
 async def _task_reads(db: AsyncSession, scope: Scope, rows: list[Task]) -> list[TaskRead]:
-    names = await user_names(db, [t.assignee_id for t in rows] + [t.created_by for t in rows])
-    labels = await context_labels(db, [(t.context_type, t.context_id) for t in rows])
+    names = await user_names(db, [x for t in rows for x in (t.assignee_id, t.assigned_by)])
+    accounts = await _account_names(db, [t.account_id for t in rows])
+    initiatives = await _initiative_labels(db, [t.initiative_id for t in rows])
+    act_ids = {t.source_activity_id for t in rows if t.source_activity_id}
+    activities = {i: f"{c} · {s}" for i, c, s in (await db.execute(
+        select(Activity.id, Activity.code, Activity.subject).where(Activity.id.in_(act_ids))
+    )).tuples()} if act_ids else {}
+    parent_ids = {t.parent_task_id for t in rows if t.parent_task_id}
+    parents = {i: f"{c} · {t}" for i, c, t in (await db.execute(
+        select(Task.id, Task.code, Task.title).where(Task.id.in_(parent_ids))
+    )).tuples()} if parent_ids else {}
     today = date.today()
-    out = []
-    for t in rows:
-        read = TaskRead.model_validate(t)
-        read.assignee_name = names.get(t.assignee_id, "")
-        read.created_by_name = names.get(t.created_by, "")
-        read.context_label = labels.get(t.context_id, "") if t.context_id else ""
-        read.is_overdue = _is_overdue(t, today)
-        read.can_delete = _can_delete_task(scope, t)
-        out.append(read)
-    return out
+    return [
+        TaskRead.model_validate(t).model_copy(update={
+            "account_name": accounts.get(t.account_id, ""), "initiative_label": initiatives.get(t.initiative_id, ""),
+            "source_activity_label": activities.get(t.source_activity_id, ""),
+            "parent_task_label": parents.get(t.parent_task_id, ""),
+            "assignee_name": names.get(t.assignee_id, ""), "assigned_by_name": names.get(t.assigned_by, ""),
+            "is_overdue": _is_overdue(t, today), "can_edit": _can_manage_task(scope, t),
+            "can_progress": t.assignee_id == scope.user_id or _can_manage_task(scope, t),
+        })
+        for t in rows
+    ]
 
 
 @router.get("/tasks/summary")
 async def task_summary(scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> dict[str, int]:
-    """The caller's own open / overdue counts (sidebar badge), and scoped totals."""
+    """The caller's own open / overdue counts (header badge), and scoped totals."""
     today = date.today()
-    mine = [Task.assignee_id == scope.user_id, Task.status.in_(_OPEN_TASK)]
+    mine = [Task.assignee_id == scope.user_id, Task.status.in_(OPEN_TASK)]
     visible = task_scope_conditions(scope)
 
     async def count(*conditions) -> int:
@@ -286,122 +360,139 @@ async def task_summary(scope: Scope = Depends(get_scope), db: AsyncSession = Dep
     return {
         "my_open": await count(*mine),
         "my_overdue": await count(*mine, Task.due_date < today),
-        "open": await count(*visible, Task.status.in_(_OPEN_TASK)),
+        "open": await count(*visible, Task.status.in_(OPEN_TASK)),
         "in_progress": await count(*visible, Task.status == TaskStatus.IN_PROGRESS.value),
-        "overdue": await count(*visible, Task.status.in_(_OPEN_TASK), Task.due_date < today),
-        "completed_30d": await count(
-            *visible, Task.status == TaskStatus.COMPLETED.value, Task.completed_at >= datetime.now(UTC) - timedelta(days=30)
-        ),
+        "overdue": await count(*visible, Task.status.in_(OPEN_TASK), Task.due_date < today),
+        "completed_30d": await count(*visible, Task.status == TaskStatus.COMPLETED.value,
+                                     Task.completed_at >= datetime.now(UTC) - timedelta(days=30)),
     }
 
 
 @router.get("/tasks", response_model=Page[TaskRead])
 async def list_tasks(
-    view: str | None = Query(default=None, description="mine | assigned | overdue | week | open | done"),
-    context_type: ContextType | None = Query(default=None),
-    context_id: UUID | None = Query(default=None),
-    assignee_id: UUID | None = Query(default=None),
-    search: str | None = Query(default=None),
+    view: str | None = Query(default=None, description="mine | assigned | open | overdue | done"),
+    search: str | None = None,
+    status_: TaskStatus | None = Query(default=None, alias="status"),
+    assignee_id: UUID | None = None,
+    account_id: UUID | None = None,
+    initiative_id: UUID | None = None,
+    source_activity_id: UUID | None = None,
+    overdue: bool | None = None,
+    due_from: date | None = None,
+    due_to: date | None = None,
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    conditions = task_scope_conditions(scope)
-    today = date.today()
-    if view == "mine":
-        conditions += [Task.assignee_id == scope.user_id, Task.status.in_(_OPEN_TASK)]
-    elif view == "assigned":
-        conditions += [Task.created_by == scope.user_id, Task.assignee_id != scope.user_id]
-    elif view == "overdue":
-        conditions += [Task.status.in_(_OPEN_TASK), Task.due_date < today]
-    elif view == "week":
-        conditions += [Task.status.in_(_OPEN_TASK), Task.due_date.between(today, today + timedelta(days=7))]
-    elif view == "open":
-        conditions.append(Task.status.in_(_OPEN_TASK))
-    elif view == "done":
-        conditions.append(Task.status == TaskStatus.COMPLETED.value)
-    if context_type:
-        conditions.append(Task.context_type == context_type.value)
-    if context_id:
-        conditions.append(Task.context_id == context_id)
-    if assignee_id:
-        conditions.append(Task.assignee_id == assignee_id)
-    if search and search.strip():
-        conditions.append(Task.title.ilike(f"%{search.strip()}%"))
+    conditions = task_filter_conditions(
+        scope, view=view, status_=status_, assignee_id=assignee_id, account_id=account_id, initiative_id=initiative_id,
+        source_activity_id=source_activity_id, overdue=overdue, due_from=due_from, due_to=due_to, search=search,
+    )
     total = (await db.execute(select(func.count()).select_from(Task).where(*conditions))).scalar_one()
-    order = Task.completed_at.desc() if view == "done" else Task.due_date.asc()
-    rows = (
-        await db.execute(select(Task).where(*conditions).order_by(order, Task.title).offset(pagination.skip).limit(pagination.limit))
-    ).scalars().all()
-    return Page(items=await _task_reads(db, scope, list(rows)), total=total, skip=pagination.skip, limit=pagination.limit)
+    rows = list((await db.execute(
+        select(Task).where(*conditions).order_by(Task.due_date, Task.code).offset(pagination.skip).limit(pagination.limit)
+    )).scalars())
+    return Page(items=await _task_reads(db, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+@router.get("/tasks/{task_id}", response_model=TaskRead)
+async def get_task(task_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    return (await _task_reads(db, scope, [await get_scoped_task(db, scope, task_id)]))[0]
+
+
+async def _notify_task(db: AsyncSession, scope: Scope, task: Task) -> None:
+    await notify_svc.notify(
+        db, recipient_id=task.assignee_id, actor_id=scope.user_id, type="task_assigned",
+        title=f"New task: {task.title}", body=f"{task.code} · due {task.due_date.isoformat()}",
+        link=f"/tasks?open={task.id}", entity_type="task", entity_id=task.id,
+    )
 
 
 @router.post("/tasks", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
 async def create_task(payload: TaskCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    """Anyone may create a task and assign it to any active user (sales, presales,
-    delivery, finance, legal...); no approvals or escalations in V1."""
-    assignee_id = payload.assignee_id or scope.user_id
-    await require_active_user(db, assignee_id, "Assignee")
-    if (payload.context_type is None) != (payload.context_id is None):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Give both context type and context, or neither.")
-    if payload.context_type and payload.context_id:
-        await _check_context(db, scope, payload.context_type, payload.context_id)
+    """Anyone may create tasks and assign them to any active user, in any function."""
+    await require_active_user(db, payload.assignee_id, "Assignee")
+    account_id, initiative_id = payload.account_id, payload.initiative_id
+    if payload.source_activity_id:
+        activity = await get_scoped_activity(db, scope, payload.source_activity_id)
+        account_id = account_id or activity.account_id
+        initiative_id = initiative_id or activity.initiative_id
+        if account_id != activity.account_id or (initiative_id and activity.initiative_id and initiative_id != activity.initiative_id):
+            raise unprocessable("The task must relate to the activity's account / initiative.")
+    if initiative_id:
+        si = await initiative_svc.get_scoped(db, scope, initiative_id)
+        if account_id and account_id != si.account_id:
+            raise unprocessable("The account must be the initiative's account.")
+        account_id = si.account_id
+    if account_id and await db.get(Account, account_id) is None:
+        raise unprocessable("Unknown account.")
+    if payload.parent_task_id:
+        await get_scoped_task(db, scope, payload.parent_task_id)
     now = datetime.now(UTC)
     obj = Task(
-        id=uuid4(), title=payload.title.strip(), description=payload.description, assignee_id=assignee_id,
-        department=payload.department.value, due_date=payload.due_date, priority=payload.priority.value,
-        status=payload.status.value, context_type=payload.context_type.value if payload.context_type else None,
-        context_id=payload.context_id, created_by=scope.user_id,
-        completed_at=now if payload.status == TaskStatus.COMPLETED else None, created_at=now, updated_at=now,
+        id=uuid4(), code=await generate_code(db, "TASK"), title=payload.title.strip(), description=payload.description,
+        account_id=account_id, initiative_id=initiative_id, source_activity_id=payload.source_activity_id,
+        parent_task_id=payload.parent_task_id, assignee_id=payload.assignee_id, assigned_by=scope.user_id,
+        due_date=payload.due_date, status=TaskStatus.NOT_STARTED.value, completed_at=None, remarks=payload.remarks,
+        created_by=scope.user_id, updated_by=scope.user_id, created_at=now, updated_at=now,
     )
     db.add(obj)
     await db.flush()
-    await record_audit(db, user_id=scope.user_id, action="task.create", entity_type="task", entity_id=obj.id)
-    await notify_svc.notify(
-        db, recipient_id=assignee_id, actor_id=scope.user_id, type="task_assigned",
-        title=f"New task: {obj.title}", body=f"Due {obj.due_date.isoformat()}", link=f"/tasks?open={obj.id}",
-        entity_type="task", entity_id=obj.id,
-    )
+    await record_audit(db, user_id=scope.user_id, action="task.create", entity_type="task", entity_id=obj.id,
+                       details={"code": obj.code, "assignee_id": str(obj.assignee_id)})
+    await _notify_task(db, scope, obj)
     return (await _task_reads(db, scope, [obj]))[0]
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskRead)
 async def update_task(task_id: UUID, payload: TaskUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """The assignee progresses the task (status, remarks); the assigner, their manager or
+    leadership may also edit, reassign and cancel. Never touches the source activity
+    or the initiative's stage."""
     obj = await get_scoped_task(db, scope, task_id)
+    manage = _can_manage_task(scope, obj)
+    is_assignee = obj.assignee_id == scope.user_id
     changes = payload.model_dump(exclude_unset=True)
-    for required in ("title", "assignee_id", "department", "due_date", "priority", "status"):
-        if changes.get(required) is None:
-            changes.pop(required, None)
-    reassigned = "assignee_id" in changes and changes["assignee_id"] != obj.assignee_id
-    if reassigned:
+    for required in ("title", "assignee_id", "due_date", "status"):
+        if required in changes and changes[required] is None:
+            changes.pop(required)
+    if "status" in changes:
+        changes["status"] = changes["status"].value
+    if not manage and not (is_assignee and set(changes) <= {"status", "remarks", "description"}):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the assignee (progress) or whoever assigned the task can change it.")
+    if obj.status not in OPEN_TASK and set(changes) - {"remarks"}:
+        raise unprocessable(f"This task is {obj.status}: only remarks can be edited.", "TASK_CLOSED")
+    new_status = changes.get("status", obj.status)
+    if new_status != obj.status:
+        if new_status == TaskStatus.CANCELLED.value and not manage:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only whoever assigned the task, their manager or leadership can cancel it.")
+        if new_status != TaskStatus.CANCELLED.value and new_status not in _ASSIGNEE_MOVES.get(obj.status, set()):
+            raise unprocessable(f"A {obj.status} task cannot move to {new_status}.")
+        changes["completed_at"] = datetime.now(UTC) if new_status == TaskStatus.COMPLETED.value else None
+    if changes.get("assignee_id") and changes["assignee_id"] != obj.assignee_id:
         await require_active_user(db, changes["assignee_id"], "Assignee")
-    for enum_field in ("department", "priority", "status"):
-        if enum_field in changes:
-            changes[enum_field] = changes[enum_field].value
-    if "status" in changes and changes["status"] != obj.status:
-        obj.completed_at = datetime.now(UTC) if changes["status"] == TaskStatus.COMPLETED.value else None
+    delta = diff(obj, changes)
+    reassigned = "assignee_id" in delta
     for name, value in changes.items():
-        setattr(obj, name, value)
-    obj.updated_at = datetime.now(UTC)
+        setattr(obj, name, value.strip() if name == "title" else value)
+    obj.updated_by, obj.updated_at = scope.user_id, datetime.now(UTC)
     await db.flush()
-    await record_audit(
-        db, user_id=scope.user_id, action="task.update", entity_type="task", entity_id=obj.id,
-        details={"fields": sorted(changes)},
-    )
+    if delta:
+        action = "task.reassign" if reassigned else ("task.status" if "status" in delta else "task.update")
+        await record_audit(db, user_id=scope.user_id, action=action, entity_type="task", entity_id=obj.id, details={"changes": delta})
     if reassigned:
-        await notify_svc.notify(
-            db, recipient_id=obj.assignee_id, actor_id=scope.user_id, type="task_assigned",
-            title=f"New task: {obj.title}", body=f"Due {obj.due_date.isoformat()}", link=f"/tasks?open={obj.id}",
-            entity_type="task", entity_id=obj.id,
-        )
+        await _notify_task(db, scope, obj)
     return (await _task_reads(db, scope, [obj]))[0]
 
 
-@router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_role(RoleCode.ADMIN))])
 async def delete_task(task_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> None:
+    """Administrators only, for tasks created by mistake; otherwise cancel (kept for history)."""
     obj = await get_scoped_task(db, scope, task_id)
-    if not _can_delete_task(scope, obj):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the task's creator or sales leadership can delete it.")
-    await record_audit(db, user_id=scope.user_id, action="task.delete", entity_type="task", entity_id=obj.id)
+    if await db.scalar(select(exists().where(Task.parent_task_id == obj.id))):
+        raise unprocessable("Sub-tasks reference this task; cancel it instead.", "TASK_IN_USE")
+    await record_audit(db, user_id=scope.user_id, action="task.delete", entity_type="task", entity_id=obj.id,
+                       details={"code": obj.code, "title": obj.title})
+    await attachment_svc.delete_for_entity(db, "task", obj.id)
     await db.delete(obj)
     await db.flush()

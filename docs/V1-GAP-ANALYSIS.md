@@ -138,3 +138,98 @@ Items marked **(decided)** were confirmed by the product owner on 2026-11-03; th
 | A15 | Initiative on Inactive Account | Stays visible, cannot progress | Stage changes, line-item and value edits refused with `422 ACCOUNT_INACTIVE` |
 | A16 | Target "Currency" | Per-target currency | Entered in any active currency, compared in USD |
 | A17 | Order creation without Closed Won | Not allowed except historical | Current orders only from a Closed Won initiative (auto or "add order"); Historical type for everything else |
+
+Implementation note on A13: the column is `origin_initiative_id` with `origin_type` Split / Follow-on and `origin_at`.
+
+---
+
+## 7. Cleanup report (implementation, 2026-11-03)
+
+### Entities removed or merged
+
+| Pre-V1 | V1 |
+|---|---|
+| `Lead`, `SalesInterest`, `SalesInterestHistory`, `Opportunity` (+ dimension values, contributors, stage history) | **`SalesInitiative`** with `main_status` Prospect / Lead / Opportunity, plus `initiative_classification_values`, `initiative_contributors`, `initiative_contacts` + `initiative_contact_roles`, `initiative_line_items`, `initiative_history`. Lead conversion and interest linking are gone: an initiative moves Prospect → Lead → Opportunity |
+| `Stage` (open / won / lost) | `SubStage` per Main Status with funnel code and mandatory-from flags |
+| `OrgUnit` tree + `OrgUnitMember` | Flat `SalesTeam` + `SalesTeamMember`; new `Geography` and `Region` masters with Heads |
+| `Dimension` / `DimensionValue` (+ `opportunity_dimension_values`, `target_dimension_values`) | `Classification` / `ClassificationValue` + `ClassificationValueLink`; geography / region moved to their own masters |
+| `Target` (annual + q1..q4, Draft / Published, org unit) | `Target` per FY + quarter on any dimension combination + `target_classification_values` |
+| — | New `CustomerOrder`, `ActivityContact` |
+| Account `industry` / `geography` text, `email`, `city`; Contact `name`; Task `priority`, `department`, `context_type/context_id`; Activity `context_id`, `remarks` | Removed / replaced by the DOCX fields (`db/tables/07`, `11`) |
+| Settings `base_currency`, `close_date_required_from_stage_id`, `org_level_names`; currency `rate_to_base` | Removed; `rate_to_usd` and `engagement_inactivity_months` added |
+| Lookup categories | Added LEAD_TYPE, BUSINESS_CATEGORY, CONTACT_ROLE, ACCOUNT_TYPE, HOLD_REASON, SALES_ITEM_CATEGORY, REVENUE_STREAM; `is_interaction` flag |
+
+### Database objects
+
+- Fresh-install schema rewritten: `db/tables/05`–`11`, `db/run_all.sql`, `db/seed_deployment.sql` (generated from
+  `backend/scripts/baseline.py`). No views, functions, triggers or procedures existed.
+- Local SQLite `backend/dev.db` was **rebuilt and re-seeded** (approved). The pre-V1 file is kept as
+  `backend/dev.db.pre-v1.bak` (git-ignored); the pre-V1 code is commit `78887e8`.
+- **Pending, not executed:** `db/reset_v1.sql` drops every pre-V1 business table (`tasks`, `activities`,
+  `targets`, `target_dimension_values`, `opportunities` and its three child tables, `sales_interests`,
+  `sales_interest_history`, `leads`, `contacts`, `accounts`, `org_units`, `org_unit_members`, `dimensions`,
+  `dimension_values`, `lookup_values`, `app_settings`, `stages`, `financial_years`, `currencies`) on a pre-V1
+  **Postgres** development database and recreates the V1 schema. Take a `pg_dump` and confirm the target first;
+  then run `seed_deployment.sql`.
+
+### Screens and routes
+
+- Removed: `/dashboard`, `/pipeline`, `/opportunities`, `/opportunities/[id]`, `/leads`, `/leads/[id]`,
+  `/interests`, `/interests/[id]`, `/planning`, `/org`. No redirects or hidden pages remain.
+- Added: `/dashboards/pipeline` (home), `/dashboards/performance`, `/initiatives`, `/initiatives/[id]`, `/orders`,
+  `/targets`, `/reports/[id]`, `/sales-structure`. Rebuilt: `/accounts`, `/accounts/[id]`, `/contacts`,
+  `/contacts/[id]`, `/activities`, `/tasks`, `/reports`, `/admin`. Kept: `/notifications`, `/users`, `/login`.
+- Navigation (`lib/menu-config.ts`): Dashboards · Sales · Customers · Plan & report · Setup.
+
+### APIs
+
+- Removed (404, covered by `tests/test_removed_modules.py`): `/leads*`, `/interests*`, `/opportunities*`,
+  `/org*`, `/analytics/pipeline`, `/config/stages*`, `/config/dimensions*`; attachment types `lead`, `interest`,
+  `opportunity`.
+- Added: `/initiatives*` (list, export, history, line-items, contacts, transition, hold, resume, disposition,
+  split), `/orders*`, `/sales-structure*`, `/dashboards/pipeline`, `/dashboards/performance`,
+  `/reports/{id}/export`, `/history/{type}/{id}`, `/accounts/duplicates`, `/accounts/{id}/status`,
+  `/contacts/duplicates`, `/config/sub-stages*`, `/targets/annual`.
+- Modified: `/config` bundle, `/config/settings`, `/config/currencies`, `/config/lookups`, `/accounts`,
+  `/contacts`, `/activities`, `/tasks`, `/targets`, `/reports`.
+
+### Files deleted
+
+Backend: `endpoints/leads.py`, `endpoints/opportunities.py`, `endpoints/org.py`, `models/customers.py`,
+`models/opportunity.py`, `models/org.py`, `schemas/customers.py`, `schemas/opportunity.py`, `schemas/org.py`,
+`services/opportunities.py`, and the old `test_config_org`, `test_customers_leads`, `test_engagement_analytics`,
+`test_opportunities`, `test_targets`. DB: old `tables/05`–`10`. Frontend: the routes above; `components/leads`,
+`components/interests`, `components/opportunities`, `components/org`, `components/planning`, old dashboard views,
+`forms/context-picker.tsx`, `hooks/use-opp-filter.ts`, `lib/api/leads.ts`, `lib/api/opportunities.ts`,
+`lib/api/org.ts`.
+
+### Reusable components retained
+
+Auth (password / Entra), users and roles, session, API key, scope pattern (404 on out-of-scope), audit table,
+notifications + scheduler, attachments, code generator, CRUD base; frontend shell, page shell, form kit
+(`FilteredCombo`, `ResourcePicker`, `MultiSelectChecklist`, `PaginationBar`, `ConfirmationDialog`, `StatusBadge`,
+`Field`, `Segmented`), sheet / dialog primitives, attachments panel, notifications, users screen, `EditableList`.
+
+### Tests completed
+
+- Backend: **140 passed**, covering initiatives (creation, qualification, forward / backward transitions,
+  history, probability, line items, contacts, team attribution, closure, Draft order, hold, disposition, split,
+  follow-on, scope per role incl. Geography Head and contributors, inactive account), accounts and contacts
+  (status, lifecycle priority, verified customer, engagement and interaction date, duplicates, ownership history,
+  deletion rules, 360 figures, unique email, selectability), orders (confirmation, Customer Value in USD,
+  statuses, historical, independence from booking value, visibility), activities and tasks (context, contacts,
+  7-day window, follow-ups, lifecycle, reassignment audit, visibility), targets (dimensions, achievement, overlap,
+  N/A, annual, planner limits, revision audit and history), dashboards and reports (eligibility, KPIs, N/A,
+  applicable targets, scope, all 15 reports + Excel), configuration and structure (admin-only, sub-stage rules,
+  value links, history), removed APIs.
+- Frontend: `npx tsc --noEmit`, `npm run lint`, `npm run build` clean (22 routes).
+- Smoke run of both dashboards and all 15 reports against the re-seeded dev database.
+
+### Outstanding issues
+
+1. **The UI has not been exercised in a browser** (per CLAUDE.md the dev server is started by the user).
+2. The Postgres DDL (`db/tables`, `reset_v1.sql`, `seed_deployment.sql`) was not executed against Postgres;
+   tests and dev use SQLite built from the ORM models.
+3. No Playwright e2e suite yet (CLAUDE.md §7).
+4. Out of V1 scope by the DOCX and not built: salesperson transfer / exit, quotations, campaigns, commissions,
+   ERP sync, contract lifecycle, approval workflows, scheduled report distribution.

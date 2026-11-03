@@ -21,11 +21,11 @@ ROLE_LABELS: dict[RoleCode, str] = {
 
 ROLE_DESCRIPTIONS: dict[RoleCode, str] = {
     RoleCode.ADMIN: "Configuration and full access",
-    RoleCode.SALES_HEAD: "Sales leadership; sees the whole pipeline and plans any target",
-    RoleCode.SALES_MANAGER: "Manages sales org units; sees and plans for their teams",
-    RoleCode.SALESPERSON: "Owns leads, interests and opportunities",
-    RoleCode.PRESALES: "Contributes to opportunities; works on assigned tasks",
-    RoleCode.DELIVERY: "Contributes to opportunities; works on assigned tasks",
-    RoleCode.FINANCE: "Contributes to opportunities; works on assigned tasks",
-    RoleCode.LEGAL: "Contributes to opportunities; works on assigned tasks",
+    RoleCode.SALES_HEAD: "Sales leadership; sees every Sales Initiative and plans any target",
+    RoleCode.SALES_MANAGER: "Manages sales teams; sees and plans for their teams",
+    RoleCode.SALESPERSON: "Owns accounts and Sales Initiatives",
+    RoleCode.PRESALES: "Contributes to Sales Initiatives; works on assigned tasks",
+    RoleCode.DELIVERY: "Contributes to Sales Initiatives; works on assigned tasks",
+    RoleCode.FINANCE: "Maintains customer orders; contributes to Sales Initiatives; works on assigned tasks",
+    RoleCode.LEGAL: "Contributes to Sales Initiatives; works on assigned tasks",
 }

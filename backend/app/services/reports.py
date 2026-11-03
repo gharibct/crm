@@ -1,369 +1,340 @@
-"""Standard sales reports, each returned as a generic table (ReportResult) so the
-frontend renders them all the same way. Opportunity-based reports use the
-caller's scope; amounts are in the base currency. Rows carry `drill`: the
-/opportunities filter params that list the deals behind the row."""
+"""The predefined CRM V1 report catalogue. Every report reuses services/analytics.py
+(pipeline, forecast, bookings, applicable targets) so reports and dashboards agree.
+Rows may carry `_link` (the CRM record) and `_drill` (an initiative-list query)."""
 
-from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import Scope, activity_scope_conditions, lead_scope_conditions
-from app.models.customers import Lead
-from app.models.engagement import Activity
-from app.models.opportunity import Opportunity, OpportunityStageHistory
+from app.api.deps import Scope, activity_scope_conditions, order_scope_conditions
+from app.models.accounts import Account
+from app.models.engagement import Activity, Task
+from app.models.initiative import SalesInitiative
+from app.models.order import CustomerOrder
 from app.models.target import Target
-from app.schemas.analytics import ReportColumn, ReportKpi, ReportResult
-from app.schemas.enums import LeadStatus, LookupCategory, StageType
-from app.services.analytics import scoped_opportunities
-from app.services.opportunities import OppFilters, dimension_map
-from app.services.reference import ConfigSnapshot, all_units, fy_quarters, user_names
-from app.services.targets import achievement, load_opp_facts, scope_label, target_dimensions
+from app.schemas.analytics import Kpi, ReportColumn, ReportInfo, ReportResult
+from app.schemas.enums import InitiativeState, MainStatus, StageType
+from app.services import analytics as an
+from app.services import initiatives as si_svc
+from app.services import targets as target_svc
+from app.services.engagement import OPEN_TASK, task_filter_conditions
+from app.services.reference import REPORTING_CURRENCY, ConfigSnapshot, unprocessable, user_names
 
-REPORTS = {
-    "salespeople": "Salesperson performance",
-    "targets": "Target attainment",
-    "bookings": "Bookings by quarter",
-    "winrate": "Win rate by dimension",
-    "loss": "Loss analysis",
-    "aging": "Pipeline aging",
-    "leads": "Lead source conversion",
-    "activity": "Activity summary",
-}
+# Hard cap on rows a report returns / exports (filters narrow it down).
+MAX_ROWS = 5000
 
-_STALE_DAYS = 60
-
-
-def _money(cfg: ConfigSnapshot, value: float) -> str:
-    return f"{cfg.settings.base_currency} {value:,.0f}"
-
-
-def _pct(value: float) -> str:
-    return f"{value:.0f}%"
+CATALOGUE: list[ReportInfo] = [
+    ReportInfo(id="initiative-register", group="Sales Management", title="Sales Initiative Register",
+               description="Every Prospect, Lead and Opportunity with owner, team, status, value and expected close.", params=["main_status", "state"]),
+    ReportInfo(id="open-pipeline", group="Pipeline & Forecast", title="Open Opportunity Pipeline",
+               description="Open, active Opportunities with stage, value, probability and weighted value."),
+    ReportInfo(id="sales-funnel", group="Pipeline & Forecast", title="Sales Funnel Report",
+               description="Opportunity count, value and weighted value by stage and funnel classification."),
+    ReportInfo(id="pipeline-ageing", group="Pipeline & Forecast", title="Pipeline Ageing Report",
+               description="Open Opportunities grouped by days in their current stage."),
+    ReportInfo(id="quarterly-forecast", group="Pipeline & Forecast", title="Quarterly Sales Forecast",
+               description="Expected close quarter, opportunity count, gross and weighted value."),
+    ReportInfo(id="closed-won", group="Performance", title="Closed Won Bookings",
+               description="Won Opportunities with booking value, actual close date, owner and team."),
+    ReportInfo(id="closed-lost", group="Performance", title="Closed Lost Analysis",
+               description="Lost Opportunities with value, loss reason, owner and team."),
+    ReportInfo(id="target-achievement", group="Targets", title="Sales Target vs Achievement",
+               description="Each target with its achievement, variance and achievement % (targets are never summed)."),
+    ReportInfo(id="salesperson-performance", group="Performance", title="Salesperson Performance",
+               description="Bookings, salesperson targets, achievement % and won / lost counts per salesperson."),
+    ReportInfo(id="team-performance", group="Performance", title="Sales Team Performance",
+               description="Bookings and won / lost counts per sales team (targets are not set for teams)."),
+    ReportInfo(id="geo-performance", group="Performance", title="Geography / Region Performance",
+               description="Bookings and the applicable geography / region targets."),
+    ReportInfo(id="classification-performance", group="Performance", title="Sales Classification Performance",
+               description="Bookings and applicable targets per value of a classification (SBU, Practice, ...).", params=["classification_id"]),
+    ReportInfo(id="activities", group="Activities & Tasks", title="Sales Activities Report",
+               description="Activities by type, purpose, owner and date in the period."),
+    ReportInfo(id="task-status", group="Activities & Tasks", title="Task Status Report",
+               description="Tasks by owner, status, due date and overdue status."),
+    ReportInfo(id="order-register", group="Customer Orders", title="Customer Order Register Report",
+               description="Order details, status, value, account and linked Opportunity."),
+]
+_BY_ID = {r.id: r for r in CATALOGUE}
 
 
 def _cols(*spec: tuple[str, str, str]) -> list[ReportColumn]:
     return [ReportColumn(key=k, label=label, kind=kind) for k, label, kind in spec]
 
 
-def _dim_options(cfg: ConfigSnapshot) -> list[dict]:
-    return [{"value": str(d.id), "label": d.name} for d in cfg.dimensions if d.is_active]
+async def _account_names(db: AsyncSession, ids) -> dict[UUID, str]:
+    wanted = {i for i in ids if i}
+    if not wanted:
+        return {}
+    return dict((await db.execute(select(Account.id, Account.name).where(Account.id.in_(wanted)))).tuples().all())
 
 
-def _pick_dim(cfg: ConfigSnapshot, by: str | None) -> UUID:
-    active = [d for d in cfg.dimensions if d.is_active]
-    if by:
-        try:
-            wanted = UUID(by)
-        except ValueError as exc:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown dimension.") from exc
-        if any(d.id == wanted for d in active):
-            return wanted
-    if not active:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "No active dimensions are configured.")
-    return active[0].id
+def _team(cfg: ConfigSnapshot, team_id) -> str:
+    return cfg.teams[team_id].name if team_id in cfg.teams else ""
 
 
-async def run_report(
-    db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, report: str, fy_id: UUID | None, by: str | None
-) -> ReportResult:
-    if report not in REPORTS:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown report")
-    fy = cfg.fy(fy_id) if fy_id else cfg.current_fy
-    if fy is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Configure a financial year first.")
-    period = str(fy.id)
-
-    def kind(o: Opportunity) -> str:
-        return cfg.stage(o.stage_id).stage_type
-
-    def base(o: Opportunity) -> float:
-        return cfg.to_base(o.value, o.currency)
-
-    if report == "salespeople":
-        opps = await scoped_opportunities(db, cfg, scope, OppFilters())
-        rows: dict[UUID, dict] = defaultdict(lambda: {"open_count": 0, "open": 0.0, "weighted": 0.0, "won": 0.0, "won_n": 0, "lost_n": 0})
-        for o in opps:
-            r = rows[o.owner_id]
-            if kind(o) == StageType.OPEN.value:
-                r["open_count"] += 1
-                r["open"] += base(o)
-                r["weighted"] += base(o) * o.probability / 100
-            elif o.closed_date and fy.start_date <= o.closed_date <= fy.end_date:
-                if kind(o) == StageType.WON.value:
-                    r["won"] += base(o)
-                    r["won_n"] += 1
-                else:
-                    r["lost_n"] += 1
-        names = await user_names(db, rows.keys())
-        out = []
-        for owner_id, r in rows.items():
-            closed = r["won_n"] + r["lost_n"]
-            out.append({
-                "name": names.get(owner_id, "?"), "open_count": r["open_count"], "open": r["open"],
-                "weighted": r["weighted"], "won": r["won"], "win_rate": (r["won_n"] / closed * 100) if closed else 0,
-                "drill": {"owner_id": str(owner_id), "status": "open"},
-            })
-        out.sort(key=lambda r: -(r["open"] + r["won"]))
-        top = out[0] if out else None
-        return ReportResult(
-            title=REPORTS[report], description=f"Open pipeline (all periods) and {fy.label} closed deals per owner.",
-            kpis=[
-                ReportKpi(label="Salespeople with deals", value=str(len(out))),
-                ReportKpi(label="Largest pipeline", value=_money(cfg, top["open"]) if top else "—", sub=top["name"] if top else None),
-                ReportKpi(label=f"Won {fy.label}", value=_money(cfg, sum(r["won"] for r in out))),
-            ],
-            columns=_cols(("name", "Salesperson", "text"), ("open_count", "Open deals", "number"), ("open", "Open pipeline", "money"),
-                          ("weighted", "Weighted", "money"), ("won", f"Won {fy.label}", "money"), ("win_rate", "Win rate", "pct")),
-            rows=out, chart_keys=["open", "won"],
-        )
-
-    if report == "targets":
-        targets = list((await db.execute(select(Target).where(Target.fy_id == fy.id).order_by(Target.name))).scalars())
-        units = await all_units(db)
-        facts = await load_opp_facts(db, cfg)
-        dims = await target_dimensions(db, [t.id for t in targets])
-        people = await user_names(db, [t.salesperson_id for t in targets])
-        unit_names = {u.id: u.name for u in units}
-        out = []
-        for t in targets:
-            a = achievement(cfg, units, t, dims[t.id], facts)
-            quarters = [t.q1, t.q2, t.q3, t.q4]
-            row = {
-                "name": t.name, "scope": scope_label(cfg, unit_names, people, t, dims[t.id]), "status": t.status,
-                "annual": t.annual, "won": a.won, "pct": a.pct, "open": a.open,
-            }
-            for i in range(4):
-                row[f"q{i + 1}"] = (a.won_by_quarter[i] / quarters[i] * 100) if quarters[i] else 0
-            row["drill"] = {"period": period, "status": "won", **_target_drill(t, dims[t.id])}
-            out.append(row)
-        return ReportResult(
-            title=REPORTS[report], description=f"Achievement of every {fy.label} target against Closed Won bookings.",
-            kpis=[
-                ReportKpi(label="Targets", value=str(len(out)), sub=f"{sum(1 for r in out if r['status'] == 'Published')} published"),
-                ReportKpi(label="On track (≥ 60%)", value=str(sum(1 for r in out if r["pct"] >= 60))),
-                ReportKpi(label="At risk (< 40%)", value=str(sum(1 for r in out if r["pct"] < 40))),
-            ],
-            columns=_cols(("name", "Target", "text"), ("scope", "Scope", "text"), ("status", "Status", "text"),
-                          ("annual", "Annual", "money"), ("won", "Booked", "money"), ("pct", "Achieved", "pct"),
-                          ("q1", "Q1 %", "pct"), ("q2", "Q2 %", "pct"), ("q3", "Q3 %", "pct"), ("q4", "Q4 %", "pct"),
-                          ("open", "Open pipeline", "money")),
-            rows=out, chart_keys=["annual", "won"],
-        )
-
-    if report in ("bookings", "winrate", "loss"):
-        opps = await scoped_opportunities(db, cfg, scope, OppFilters(period=period))
-        dim_id = None if (report == "loss" and (by in (None, "reason"))) else _pick_dim(cfg, by)
-        dim_values = await dimension_map(db, [o.id for o in opps]) if dim_id else {}
-
-        def group(o: Opportunity) -> str:
-            if dim_id is None:
-                return str(o.loss_reason_id or "none")
-            return str(dim_values[o.id].get(dim_id) or "none")
-
-        def label(key: str) -> str:
-            if key == "none":
-                return "Not set"
-            item = cfg.lookups.get(UUID(key)) if dim_id is None else cfg.values.get(UUID(key))
-            return item.label if item else "?"
-
-        def drill(key: str, status_: str) -> dict:
-            d = {"period": period, "status": status_}
-            if dim_id is not None and key != "none":
-                d["dim"] = f"{dim_id}:{key}"
-            return d
-
-        dim_name = next((d.name for d in cfg.dimensions if d.id == dim_id), "Loss reason")
-        options = _dim_options(cfg)
-
-        if report == "bookings":
-            won = [o for o in opps if kind(o) == StageType.WON.value]
-            quarters = [(p.start, p.end, p.label.split(" ")[0]) for p in fy_quarters(fy)]
-            rows = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
-            for o in won:
-                for i, (start, end, _) in enumerate(quarters):
-                    if start <= o.closed_date <= end:
-                        rows[group(o)][i] += base(o)
-            out = [
-                {"name": label(k), **{f"q{i + 1}": v[i] for i in range(4)}, "total": sum(v), "drill": drill(k, "won")}
-                for k, v in rows.items()
-            ]
-            out.sort(key=lambda r: -r["total"])
-            totals = [sum(r[f"q{i + 1}"] for r in out) for i in range(4)]
-            best = max(range(4), key=lambda i: totals[i]) if any(totals) else None
-            return ReportResult(
-                title=REPORTS[report], description=f"{fy.label} Closed Won bookings by quarter of closure, per {dim_name}.",
-                kpis=[
-                    ReportKpi(label=f"Bookings {fy.label}", value=_money(cfg, sum(totals))),
-                    ReportKpi(label="Best quarter", value=quarters[best][2] if best is not None else "—"),
-                    ReportKpi(label=f"Top {dim_name}", value=out[0]["name"] if out else "—"),
-                ],
-                columns=_cols(("name", dim_name, "text"), *[(f"q{i + 1}", quarters[i][2], "money") for i in range(4)],
-                              ("total", "Total", "money")),
-                rows=out, chart_keys=["q1", "q2", "q3", "q4"], options=options,
-            )
-
-        closed = [o for o in opps if kind(o) != StageType.OPEN.value]
-        if report == "winrate":
-            rows = defaultdict(lambda: {"won_count": 0, "won": 0.0, "lost_count": 0, "lost": 0.0})
-            for o in closed:
-                r = rows[group(o)]
-                if kind(o) == StageType.WON.value:
-                    r["won_count"] += 1
-                    r["won"] += base(o)
-                else:
-                    r["lost_count"] += 1
-                    r["lost"] += base(o)
-            out = []
-            for k, r in rows.items():
-                n = r["won_count"] + r["lost_count"]
-                out.append({"name": label(k), **r, "win_rate": (r["won_count"] / n * 100) if n else 0, "drill": drill(k, "closed")})
-            out.sort(key=lambda r: -r["win_rate"])
-            won_n = sum(r["won_count"] for r in out)
-            return ReportResult(
-                title=REPORTS[report], description=f"Deals closed in {fy.label}, won vs lost, per {dim_name}.",
-                kpis=[
-                    ReportKpi(label="Closed deals", value=str(len(closed))),
-                    ReportKpi(label="Overall win rate", value=_pct(won_n / len(closed) * 100 if closed else 0)),
-                    ReportKpi(label="Best win rate", value=out[0]["name"] if out else "—"),
-                ],
-                columns=_cols(("name", dim_name, "text"), ("won_count", "Won", "number"), ("won", "Won value", "money"),
-                              ("lost_count", "Lost", "number"), ("lost", "Lost value", "money"), ("win_rate", "Win rate", "pct")),
-                rows=out, chart_keys=["won", "lost"], options=options,
-            )
-
-        lost = [o for o in closed if kind(o) == StageType.LOST.value]
-        rows = defaultdict(lambda: {"lost_count": 0, "lost": 0.0})
-        for o in lost:
-            rows[group(o)]["lost_count"] += 1
-            rows[group(o)]["lost"] += base(o)
-        out = [
-            {"name": label(k), **r, "share": (r["lost_count"] / len(lost) * 100) if lost else 0, "drill": drill(k, "lost")}
-            for k, r in rows.items()
-        ]
-        out.sort(key=lambda r: -r["lost_count"])
-        return ReportResult(
-            title=REPORTS[report], description=f"Deals lost in {fy.label}, by {dim_name.lower()}.",
-            kpis=[
-                ReportKpi(label="Lost deals", value=str(len(lost))),
-                ReportKpi(label="Lost value", value=_money(cfg, sum(base(o) for o in lost))),
-                ReportKpi(label=f"Top {dim_name.lower()}", value=out[0]["name"] if out else "—"),
-            ],
-            columns=_cols(("name", dim_name, "text"), ("lost_count", "Deals", "number"), ("lost", "Value lost", "money"),
-                          ("share", "Share of losses", "pct")),
-            rows=out, chart_keys=["lost"], options=[{"value": "reason", "label": "Loss reason"}, *options],
-        )
-
-    if report == "aging":
-        opps = await scoped_opportunities(db, cfg, scope, OppFilters())
-        open_opps = [o for o in opps if kind(o) == StageType.OPEN.value]
-        ids = [o.id for o in open_opps]
-        entered: dict[UUID, date] = {}
-        if ids:
-            for opp_id, last in (
-                await db.execute(
-                    select(OpportunityStageHistory.opportunity_id, func.max(OpportunityStageHistory.effective_date))
-                    .where(OpportunityStageHistory.opportunity_id.in_(ids))
-                    .group_by(OpportunityStageHistory.opportunity_id)
-                )
-            ).tuples():
-                entered[opp_id] = last
-        today = date.today()
-        rows = defaultdict(list)
-        for o in open_opps:
-            rows[o.stage_id].append((o, (today - entered.get(o.id, o.created_at.date())).days))
-        out = []
-        for stage in cfg.stages.values():
-            if stage.stage_type != StageType.OPEN.value or stage.id not in rows:
-                continue
-            items = rows[stage.id]
-            days = [d for _, d in items]
-            out.append({
-                "name": stage.name, "count": len(items), "value": sum(base(o) for o, _ in items),
-                "avg": round(sum(days) / len(days)), "max": max(days), "stale": sum(1 for d in days if d > _STALE_DAYS),
-                "drill": {"stage_id": str(stage.id)},
-            })
-        return ReportResult(
-            title=REPORTS[report], description="How long open deals have been in their current stage.",
-            kpis=[
-                ReportKpi(label="Open deals", value=str(len(open_opps))),
-                ReportKpi(label=f"Stale (> {_STALE_DAYS} days in stage)", value=str(sum(r["stale"] for r in out))),
-                ReportKpi(label="Slowest stage", value=max(out, key=lambda r: r["avg"])["name"] if out else "—"),
-            ],
-            columns=_cols(("name", "Stage", "text"), ("count", "Deals", "number"), ("value", "Value", "money"),
-                          ("avg", "Avg days in stage", "number"), ("max", "Oldest (days)", "number"),
-                          ("stale", f"> {_STALE_DAYS} days", "number")),
-            rows=out, chart_keys=["avg"],
-        )
-
-    if report == "leads":
-        leads = list((await db.execute(select(Lead).where(*lead_scope_conditions(scope)))).scalars())
-        rows = defaultdict(lambda: {"total": 0, "qualified": 0, "converted": 0})
-        for lead in leads:
-            r = rows[str(lead.source_id or "none")]
-            r["total"] += 1
-            if lead.status in (LeadStatus.QUALIFIED.value, LeadStatus.CONVERTED.value):
-                r["qualified"] += 1
-            if lead.status == LeadStatus.CONVERTED.value:
-                r["converted"] += 1
-        out = []
-        for k, r in rows.items():
-            source = cfg.lookups.get(UUID(k)) if k != "none" else None
-            out.append({"name": source.label if source else "Not set", **r, "rate": (r["converted"] / r["total"] * 100) if r["total"] else 0})
-        out.sort(key=lambda r: -r["total"])
-        converted = sum(r["converted"] for r in out)
-        return ReportResult(
-            title=REPORTS[report], description="Leads per source and how many were qualified and converted.",
-            kpis=[
-                ReportKpi(label="Leads", value=str(len(leads))),
-                ReportKpi(label="Converted", value=str(converted)),
-                ReportKpi(label="Conversion rate", value=_pct(converted / len(leads) * 100 if leads else 0)),
-            ],
-            columns=_cols(("name", "Source", "text"), ("total", "Leads", "number"), ("qualified", "Qualified+", "number"),
-                          ("converted", "Converted", "number"), ("rate", "Conversion", "pct")),
-            rows=out, chart_keys=["total", "converted"],
-        )
-
-    # activity
-    since = datetime.now(UTC) - timedelta(days=90)
-    acts = list(
-        (await db.execute(select(Activity).where(Activity.activity_at >= since, *activity_scope_conditions(scope)))).scalars()
-    )
-    types = sorted(
-        (lv for lv in cfg.lookups.values() if lv.category == LookupCategory.ACTIVITY_TYPE.value and lv.is_active),
-        key=lambda lv: lv.sort_order,
-    )
-    rows = defaultdict(lambda: defaultdict(int))
-    for a in acts:
-        rows[a.created_by][str(a.type_id)] += 1
-    names = await user_names(db, rows.keys())
+async def _initiative_rows(db, cfg, rows: list[an.Row], *extra_cols) -> list[dict]:
+    names = await user_names(db, [r.si.owner_id for r in rows])
+    accounts = await _account_names(db, [r.si.account_id for r in rows])
     out = []
-    for user_id, counts in rows.items():
-        out.append({"name": names.get(user_id, "?"), **{str(t.id): counts.get(str(t.id), 0) for t in types}, "total": sum(counts.values())})
-    out.sort(key=lambda r: -r["total"])
-    type_totals = {t.label: sum(1 for a in acts if a.type_id == t.id) for t in types}
-    common = max(type_totals, key=type_totals.get) if acts else "—"
-    return ReportResult(
-        title=REPORTS[report], description="Activities logged in the last 90 days, per person and type.",
-        kpis=[
-            ReportKpi(label="Activities (90 days)", value=str(len(acts))),
-            ReportKpi(label="Most active", value=out[0]["name"] if out else "—", sub=f"{out[0]['total']} activities" if out else None),
-            ReportKpi(label="Most common type", value=common),
-        ],
-        columns=_cols(("name", "Person", "text"), *[(str(t.id), t.label, "number") for t in types], ("total", "Total", "number")),
-        rows=out, chart_keys=["total"],
-    )
+    for r in rows:
+        row = {
+            "code": r.si.code, "name": r.si.name, "account": accounts.get(r.si.account_id, ""),
+            "owner": names.get(r.si.owner_id, ""), "team": _team(cfg, r.si.sales_team_id),
+            "main_status": r.si.main_status, "sub_stage": r.stage_name, "funnel": r.funnel or "",
+            "value": r.value, "probability": r.si.probability, "weighted": r.weighted,
+            "expected_close": r.si.expected_close_date, "actual_close": r.si.actual_close_date,
+            "days": r.days, "ageing": si_svc.ageing_bucket(r.days).value,
+            "loss_reason": cfg.lookup_label(r.si.loss_reason_id),
+            "_link": f"/initiatives/{r.si.id}",
+        }
+        out.append(row)
+    return out
 
 
-def _target_drill(target: Target, dims: dict[UUID, UUID]) -> dict:
-    d: dict = {}
-    if target.org_unit_id:
-        d["org_unit_id"] = str(target.org_unit_id)
-    if target.salesperson_id:
-        d["owner_id"] = str(target.salesperson_id)
-    if dims:
-        d["dim"] = [f"{k}:{v}" for k, v in dims.items()]
-    return d
+def _cap(rows: list) -> tuple[list, bool]:
+    return rows[:MAX_ROWS], len(rows) > MAX_ROWS
+
+
+def _perf_row(label: str, won: list[an.Row], lost: list[an.Row], target: float | None, drill: dict) -> dict:
+    booked = an._sum(won)
+    return {
+        "name": label, "bookings": booked, "target": target, "achievement_pct": an.pct(booked, target),
+        "variance": booked - target if target is not None else None, "won": len(won), "lost": len(lost),
+        "_drill": drill,
+    }
+
+
+_PERF_COLS = _cols(("name", "Name", "text"), ("bookings", "Bookings", "money"), ("target", "Target", "money"),
+                   ("achievement_pct", "Achievement %", "pct"), ("variance", "Variance", "money"),
+                   ("won", "Won", "count"), ("lost", "Lost", "count"))
+
+
+async def run(
+    db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, report_id: str, f: an.DashFilters, *,
+    main_status: MainStatus | None = None, state: InitiativeState | None = None, classification_id: UUID | None = None,
+) -> ReportResult:
+    info = _BY_ID.get(report_id)
+    if info is None:
+        raise unprocessable(f"Unknown report '{report_id}'.")
+    period, quarters = an.resolve_period(cfg, f)
+
+    def result(columns, rows, kpis=None, description=None, truncated=False) -> ReportResult:
+        return ReportResult(id=info.id, title=info.title, description=description or info.description,
+                            reporting_currency=REPORTING_CURRENCY, period_label=period.label, columns=columns,
+                            rows=rows, kpis=kpis or [], truncated=truncated)
+
+    base_cols = (("code", "Initiative ID", "text"), ("name", "Name", "text"), ("account", "Account", "text"),
+                 ("owner", "Owner", "text"), ("team", "Team", "text"))
+
+    match report_id:
+        case "initiative-register":
+            rows = await an.fetch(db, cfg, scope, f, main_status=main_status, state=state)
+            rows.sort(key=lambda r: r.si.code)
+            data, truncated = _cap(await _initiative_rows(db, cfg, rows))
+            return result(_cols(*base_cols, ("main_status", "Main Status", "text"), ("sub_stage", "Sub-Stage", "text"),
+                                ("value", "Value", "money"), ("expected_close", "Expected Close", "date")), data,
+                          [Kpi(key="count", label="Initiatives", value=len(rows), kind="count")], truncated=truncated,
+                          description="All periods: the register is not period-filtered.")
+
+        case "open-pipeline":
+            rows = sorted(await an.pipeline_rows(db, cfg, scope, f), key=lambda r: -r.value)
+            data, truncated = _cap(await _initiative_rows(db, cfg, rows))
+            return result(_cols(*base_cols, ("sub_stage", "Stage", "text"), ("funnel", "Funnel", "text"),
+                                ("value", "Value", "money"), ("probability", "Probability %", "count"),
+                                ("weighted", "Weighted Value", "money"), ("expected_close", "Expected Close", "date")), data,
+                          [Kpi(key="count", label="Open Opportunities", value=len(rows), kind="count"),
+                           Kpi(key="value", label="Pipeline Value", value=an._sum(rows)),
+                           Kpi(key="weighted", label="Weighted Pipeline", value=an._sum(rows, True))], truncated=truncated)
+
+        case "sales-funnel":
+            rows = await an.pipeline_rows(db, cfg, scope, f)
+            by_stage, by_code = an.funnel_buckets(cfg, rows, f)
+            data = [{"stage": b.label, "funnel": cfg.stage(UUID(b.key)).funnel_code or "", "count": b.count,
+                     "value": b.value, "weighted": b.weighted, "_drill": b.drill} for b in by_stage]
+            return result(_cols(("stage", "Stage", "text"), ("funnel", "Funnel", "text"), ("count", "Opportunities", "count"),
+                                ("value", "Pipeline Value", "money"), ("weighted", "Weighted Value", "money")), data,
+                          [Kpi(key=b.key, label=f"{b.label} ({b.count})", value=b.value, drill=b.drill) for b in by_code])
+
+        case "pipeline-ageing":
+            rows = sorted(await an.pipeline_rows(db, cfg, scope, f), key=lambda r: -r.days)
+            data, truncated = _cap(await _initiative_rows(db, cfg, rows))
+            buckets = an.ageing_buckets(rows, f)
+            return result(_cols(*base_cols, ("sub_stage", "Stage", "text"), ("days", "Days in Stage", "count"),
+                                ("ageing", "Ageing", "text"), ("value", "Value", "money")), data,
+                          [Kpi(key=b.key, label=f"{b.label}", value=b.count, kind="count", drill=b.drill) for b in buckets],
+                          truncated=truncated)
+
+        case "quarterly-forecast":
+            rows = await an.pipeline_rows(db, cfg, scope, f)
+            buckets = an.forecast_buckets(rows, quarters, f)
+            no_date = [r for r in rows if r.si.expected_close_date is None]
+            data = [{"quarter": b.label, "count": b.count, "gross": b.value, "weighted": b.weighted, "_drill": b.drill} for b in buckets]
+            return result(_cols(("quarter", "Expected Close Quarter", "text"), ("count", "Opportunities", "count"),
+                                ("gross", "Gross Value", "money"), ("weighted", "Weighted Value", "money")), data,
+                          [Kpi(key="none", label="No expected close date (excluded)", value=len(no_date), kind="count",
+                               drill=f.drill(main_status="Opportunity", state="active", no_close_date="true"))])
+
+        case "closed-won" | "closed-lost":
+            won = report_id == "closed-won"
+            rows = [r for r in await an.closed_rows(db, cfg, scope, f, period)
+                    if r.stage_type == (StageType.WON.value if won else StageType.LOST.value)]
+            rows.sort(key=lambda r: r.si.actual_close_date or date.min, reverse=True)
+            data, truncated = _cap(await _initiative_rows(db, cfg, rows))
+            cols = [*base_cols, ("value", "Booking Value" if won else "Value", "money"), ("actual_close", "Actual Close", "date")]
+            if not won:
+                cols.append(("loss_reason", "Loss Reason", "text"))
+            return result(_cols(*cols), data,
+                          [Kpi(key="count", label="Won" if won else "Lost", value=len(rows), kind="count"),
+                           Kpi(key="value", label="Booking Value" if won else "Lost Value", value=an._sum(rows))],
+                          truncated=truncated)
+
+        case "target-achievement":
+            stmt = select(Target).where(Target.fy_id == UUID(quarters[0].key.split("|")[0]))
+            if f.quarter:
+                stmt = stmt.where(Target.quarter == f.quarter)
+            # Targets are single-dimension: a filter narrows the list to that value's own targets.
+            for column, value in ((Target.salesperson_id, f.owner_id), (Target.geography_id, f.geography_id),
+                                  (Target.region_id, f.region_id)):
+                if value:
+                    stmt = stmt.where(column == value)
+            for cls_id, value_id in f.classifications.items():
+                stmt = stmt.where(Target.classification_id == cls_id, Target.classification_value_id == value_id)
+            targets = list((await db.execute(stmt.order_by(Target.quarter, Target.code))).scalars())
+            reads = await target_svc.serialize(db, cfg, scope, targets)
+            data = [{"code": r.code, "fy": r.fy_label, "quarter": f"Q{r.quarter}", "scope": r.value_label,
+                     "dimension": f"{r.classification_name or r.dimension.value.title()}",
+                     "target": r.target_usd, "achievement": r.achievement_usd, "variance": r.variance_usd,
+                     "achievement_pct": r.achievement_pct, "_link": f"/targets?open={r.id}"} for r in reads]
+            return result(_cols(("code", "Target ID", "text"), ("fy", "Financial Year", "text"), ("quarter", "Quarter", "text"),
+                                ("dimension", "Dimension", "text"), ("scope", "Value", "text"), ("target", "Target", "money"),
+                                ("achievement", "Achievement", "money"), ("variance", "Variance", "money"),
+                                ("achievement_pct", "Achievement %", "pct")), data,
+                          description="Each target is for one dimension value and is compared independently; targets are not totalled.")
+
+        case "salesperson-performance" | "team-performance" | "geo-performance" | "classification-performance":
+            closed = await an.closed_rows(db, cfg, scope, f, period)
+            index = await an.target_index(db, cfg, {UUID(quarters[0].key.split("|")[0])})
+            slots = an.period_slots(period, quarters)
+            won_type, lost_type = StageType.WON.value, StageType.LOST.value
+            data: list[dict] = []
+            if report_id == "salesperson-performance":
+                names = await user_names(db, [r.si.owner_id for r in closed])
+                for owner in sorted({r.si.owner_id for r in closed}, key=lambda u: names.get(u, "")):
+                    mine = [r for r in closed if r.si.owner_id == owner]
+                    data.append(_perf_row(names.get(owner, ""), [r for r in mine if r.stage_type == won_type],
+                                          [r for r in mine if r.stage_type == lost_type],
+                                          index.total(an.signature(salesperson_id=owner), slots),
+                                          f.drill(state="closed", closed_period=period.key, owner_id=owner)))
+            elif report_id == "team-performance":
+                for team_id in sorted({r.si.sales_team_id for r in closed}, key=lambda t: _team(cfg, t) or "~"):
+                    mine = [r for r in closed if r.si.sales_team_id == team_id]
+                    data.append(_perf_row(_team(cfg, team_id) or "No team", [r for r in mine if r.stage_type == won_type],
+                                          [r for r in mine if r.stage_type == lost_type],
+                                          None,  # there are no sales team targets
+                                          f.drill(state="closed", closed_period=period.key, sales_team_id=team_id)))
+            elif report_id == "geo-performance":
+                for geo in sorted(cfg.geographies.values(), key=lambda g: g.name):
+                    mine = [r for r in closed if r.si.geography_id == geo.id]
+                    target = index.total(an.signature(geography_id=geo.id), slots)
+                    if mine or target is not None:
+                        data.append(_perf_row(geo.name, [r for r in mine if r.stage_type == won_type],
+                                              [r for r in mine if r.stage_type == lost_type], target,
+                                              f.drill(state="closed", closed_period=period.key, geography_id=geo.id)))
+                    for region in sorted((r for r in cfg.regions.values() if r.geography_id == geo.id), key=lambda r: r.name):
+                        reg = [r for r in mine if r.si.region_id == region.id]
+                        r_target = index.total(an.signature(region_id=region.id), slots)
+                        if reg or r_target is not None:
+                            data.append(_perf_row(f"  {geo.name} › {region.name}", [r for r in reg if r.stage_type == won_type],
+                                                  [r for r in reg if r.stage_type == lost_type], r_target,
+                                                  f.drill(state="closed", closed_period=period.key, geography_id=geo.id, region_id=region.id)))
+            else:
+                cls = cfg.classification(classification_id) if classification_id else cfg.classification_by_code("SBU")
+                if cls is None:
+                    raise unprocessable("Select a classification.")
+                maps = await si_svc.classification_map(db, [r.si.id for r in closed])
+                values = sorted((v for v in cfg.values.values() if v.classification_id == cls.id), key=lambda v: v.sort_order)
+                for value in values:
+                    mine = [r for r in closed if maps[r.si.id].get(cls.id) == value.id]
+                    target = index.total(an.signature(classes={cls.id: value.id}), slots)
+                    if mine or target is not None:
+                        data.append(_perf_row(value.name, [r for r in mine if r.stage_type == won_type],
+                                              [r for r in mine if r.stage_type == lost_type], target,
+                                              {**f.drill(state="closed", closed_period=period.key), "cls": f"{cls.id}:{value.id}"}))
+                info_desc = f"Bookings and {cls.name}-only targets per {cls.name} value."
+                return result(_PERF_COLS, data, description=info_desc)
+            return result(_PERF_COLS, data, description=info.description + " Targets shown are those defined for that dimension alone.")
+
+        case "activities":
+            conditions = activity_scope_conditions(scope) + [
+                Activity.activity_at >= an_datetime(period.start), Activity.activity_at < an_datetime(period.end, end=True),
+            ]
+            if f.owner_id:
+                conditions.append(Activity.owner_id == f.owner_id)
+            acts = list((await db.execute(select(Activity).where(*conditions).order_by(Activity.activity_at.desc()))).scalars())
+            names = await user_names(db, [a.owner_id for a in acts])
+            accounts = await _account_names(db, [a.account_id for a in acts])
+            data = [{"code": a.code, "date": a.activity_at.date(), "type": cfg.lookup_label(a.type_id),
+                     "purpose": cfg.lookup_label(a.purpose_id), "subject": a.subject, "account": accounts.get(a.account_id, ""),
+                     "owner": names.get(a.owner_id, ""), "_link": f"/activities?open={a.id}"} for a in acts]
+            data, truncated = _cap(data)
+            by_type: dict[str, int] = {}
+            for a in acts:
+                by_type[cfg.lookup_label(a.type_id)] = by_type.get(cfg.lookup_label(a.type_id), 0) + 1
+            return result(_cols(("code", "Activity", "text"), ("date", "Date", "date"), ("type", "Type", "text"),
+                                ("purpose", "Purpose", "text"), ("subject", "Subject", "text"), ("account", "Account", "text"),
+                                ("owner", "Owner", "text")), data,
+                          [Kpi(key=k, label=k, value=v, kind="count") for k, v in sorted(by_type.items(), key=lambda kv: -kv[1])],
+                          truncated=truncated)
+
+        case "task-status":
+            conditions = task_filter_conditions(scope, assignee_id=f.owner_id, due_from=period.start, due_to=period.end)
+            tasks = list((await db.execute(select(Task).where(*conditions).order_by(Task.due_date))).scalars())
+            names = await user_names(db, [t.assignee_id for t in tasks])
+            today = date.today()
+            open_ = OPEN_TASK
+            data = [{"code": t.code, "title": t.title, "owner": names.get(t.assignee_id, ""), "status": t.status,
+                     "due": t.due_date, "overdue": "Overdue" if t.status in open_ and t.due_date < today else "",
+                     "_link": f"/tasks?open={t.id}"} for t in tasks]
+            data, truncated = _cap(data)
+            counts: dict[str, int] = {}
+            for t in tasks:
+                counts[t.status] = counts.get(t.status, 0) + 1
+            overdue = sum(1 for t in tasks if t.status in open_ and t.due_date < today)
+            return result(_cols(("code", "Task", "text"), ("title", "Title", "text"), ("owner", "Owner", "text"),
+                                ("status", "Status", "text"), ("due", "Due Date", "date"), ("overdue", "Overdue", "text")), data,
+                          [*[Kpi(key=k, label=k, value=v, kind="count") for k, v in counts.items()],
+                           Kpi(key="overdue", label="Overdue", value=overdue, kind="count")],
+                          description="Tasks due in the period.", truncated=truncated)
+
+        case "order-register":
+            conditions = order_scope_conditions(scope)
+            orders = list((await db.execute(select(CustomerOrder).where(*conditions).order_by(CustomerOrder.created_at.desc()))).scalars())
+            orders = [o for o in orders if o.order_date is None or an.in_period(o.order_date, period)]
+            if f.owner_id:
+                orders = [o for o in orders if o.salesperson_id == f.owner_id]
+            accounts = await _account_names(db, [o.account_id for o in orders])
+            si_codes = dict((await db.execute(select(SalesInitiative.id, SalesInitiative.code).where(
+                SalesInitiative.id.in_({o.initiative_id for o in orders if o.initiative_id})
+            ))).tuples().all()) if orders else {}
+            data = [{"code": o.code, "account": accounts.get(o.account_id, ""), "initiative": si_codes.get(o.initiative_id, ""),
+                     "reference": o.customer_reference or "", "order_date": o.order_date, "status": o.status,
+                     "type": o.order_type, "currency": o.currency, "order_value": o.order_value,
+                     "value": cfg.to_usd(o.order_value, o.currency), "_link": f"/orders?open={o.id}"} for o in orders]
+            data, truncated = _cap(data)
+            confirmed = sum(cfg.to_usd(o.order_value, o.currency) for o in orders if o.status in ("Open", "Completed"))
+            return result(_cols(("code", "Order", "text"), ("account", "Account", "text"), ("initiative", "Opportunity", "text"),
+                                ("reference", "PO / Contract", "text"), ("order_date", "Order Date", "date"),
+                                ("status", "Status", "text"), ("type", "Type", "text"), ("currency", "Currency", "text"),
+                                ("order_value", "Order Value", "number"), ("value", "Value", "money")), data,
+                          [Kpi(key="count", label="Orders", value=len(orders), kind="count"),
+                           Kpi(key="confirmed", label="Confirmed order value", value=confirmed)],
+                          description="Orders dated in the period, plus Draft orders not yet dated.", truncated=truncated)
+    raise unprocessable(f"Unknown report '{report_id}'.")
+
+
+def an_datetime(d: date, *, end: bool = False) -> datetime:
+    """Start of d (or of the day after d, for an exclusive upper bound), UTC."""
+    return datetime.combine(d + timedelta(days=1) if end else d, datetime.min.time(), UTC)

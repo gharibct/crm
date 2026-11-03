@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gulf – ERP Upgrade · Sales Initiative</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+dt{font-size:12px;color:#5B6472;margin:0}
+dd{margin:2px 0 0;font-weight:500}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px; min-width: 220px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E; display: flex; align-items: center; justify-content: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+      </div>
+      <div>
+        <div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div>
+        <div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div>
+      </div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">
+      <button aria-label="Notifications, 3 unread" style="position: relative; width: 44px; height: 44px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; color: #334155">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8"></path><path d="M10 20a2 2 0 004 0"></path></svg>
+        <span style="position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #DC2626"></span>
+      </button>
+      <div style="text-align: right"><div style="font-weight: 600">Arvind Rao</div><div style="font-size: 12px; color: #5B6472">Sales Head</div></div>
+      <div style="width: 40px; height: 40px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">AR</div>
+    </div>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: stretch">
+    <nav aria-label="Main" style="flex: 1 1 220px; max-width: 240px; min-width: 200px; background: #0B3B3C; color: #CFE3E1; padding: 20px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">DASHBOARDS</div>
+      <a href="Main.dc.html" style="padding: 10px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Pipeline &amp; Forecast</a>
+      <a href="Performance.dc.html" style="padding: 10px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Sales Performance</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">SALES</div>
+      <a href="Initiatives.dc.html" aria-current="page" style="padding: 9px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">Sales Initiatives</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Activities</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Tasks</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">CUSTOMERS</div>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Accounts</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Contacts</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Customer Orders</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">PLAN &amp; REPORT</div>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Sales Targets</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Reports</a>
+    </nav>
+
+    <main style="flex: 999 1 560px; min-width: 0; padding: 20px 32px 48px; box-sizing: border-box">
+      <div style="max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px">
+
+        <!-- Title block -->
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px">
+          <div style="flex: 1 1 380px; min-width: 0">
+            <div style="font-size: 13px; color: #5B6472"><a href="Initiatives.dc.html" style="color: #5B6472; text-decoration: none">Sales Initiatives</a> <span aria-hidden="true">›</span> <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px">SI-2026-0014</span></div>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px">
+              <h1 style="margin: 0; font-size: 24px; line-height: 1.2">Gulf – ERP Upgrade</h1>
+              <span style="{{ subPillStyle }}">{{ subLabel }}</span>
+            </div>
+            <div style="color: #5B6472; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px">
+              <a href="#" style="font-weight: 600">Gulf National Bank</a>
+              <span>Ahmed Al-Mansoori · Middle East Enterprise</span>
+              <span>Middle East › Saudi Arabia</span>
+            </div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <sc-if value="{{ isOpen }}" hint-placeholder-val="{{ false }}">
+              <a href="EditInitiative.dc.html" style="height: 38px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 8px; color: #0F172A; font-weight: 500; text-decoration: none; box-sizing: border-box">Edit</a>
+            </sc-if>
+            <button style="height: 38px; padding: 0 14px; border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 8px; cursor: pointer; color: #0F172A; font-weight: 500; display: inline-flex; align-items: center; gap: 8px">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>Follow-on initiative</button>
+            <div style="position: relative">
+              <button onClick="{{ toggleMenu }}" aria-expanded="{{ menuOpen }}" aria-label="More actions" style="width: 38px; height: 38px; border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 8px; cursor: pointer; color: #334155">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
+              </button>
+              <sc-if value="{{ menuOpen }}" hint-placeholder-val="{{ false }}">
+                <div role="menu" style="position: absolute; right: 0; top: 44px; width: 260px; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.12); padding: 6px; z-index: 5">
+                  <button role="menuitem" style="display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; background: transparent; border-radius: 6px; cursor: pointer; font-size: 14px; color: #0F172A">Split / duplicate</button>
+                  <button role="menuitem" style="display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; background: transparent; border-radius: 6px; cursor: pointer; font-size: 14px; color: #0F172A">Hold</button>
+                  <button role="menuitem" style="display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; background: transparent; border-radius: 6px; cursor: pointer; font-size: 14px; color: #0F172A">Copy link</button>
+                  <sc-if value="{{ locked }}" hint-placeholder-val="{{ true }}">
+                    <div style="height: 1px; background: #EEF2F5; margin: 4px 0"></div>
+                    <div style="padding: 8px 12px; font-size: 12px; color: #5B6472">Edit, Change stage and Hold are unavailable: closed initiatives are locked.</div>
+                  </sc-if>
+                </div>
+              </sc-if>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact status bar -->
+        <section aria-label="Stage" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+          <div style="display: flex; align-items: center; gap: 8px; flex: none">
+            <span title="Main status" style="{{ mainPillStyle }}">{{ mainStatus }}</span>
+            <span class="num" style="font-size: 12px; color: #5B6472; white-space: nowrap">{{ stageCount }}</span>
+          </div>
+          <div style="flex: 1 1 520px; min-width: 0; overflow-x: auto">
+            <ol aria-label="{{ mainStatus }} stages" style="display: flex; list-style: none; margin: 0; padding: 0; min-width: {{ stepsMinW }}px">
+              <sc-for list="{{ steps }}" as="st" hint-placeholder-count="8">
+                <li title="{{ st.full }}" aria-current="{{ st.current }}" style="{{ st.style }}">
+                  <sc-if value="{{ st.done }}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" aria-hidden="true" style="flex: none"><path d="M5 12l5 5 9-10"></path></svg></sc-if>
+                  <span style="overflow: hidden; text-overflow: ellipsis">{{ st.name }}</span>
+                </li>
+              </sc-for>
+            </ol>
+          </div>
+          <button onClick="{{ showHistory }}" style="flex: none; border: 0; background: transparent; color: #0F766E; font-weight: 600; cursor: pointer; font-size: 13px; padding: 0 4px">History</button>
+        </section>
+
+        <!-- Facts strip -->
+        <div class="num" style="display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; color: #5B6472; padding: 0 4px">
+          <span>Value <b style="color: #0F172A; font-size: 15px">SAR 937.0K</b> ($249.9K)</span>
+          <span>Probability <b style="color: #0F172A">{{ prob }}</b></span>
+          <span>Funnel code <b style="color: #0F172A">{{ code }}</b></span>
+          <span>{{ closeLabel }} <b style="color: #0F172A">30 Oct 2026</b></span>
+          <span>Created <b style="color: #0F172A">12 Aug 2026</b></span>
+          <span>{{ ageLabel }} <b style="color: #0F172A">79 days</b></span>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+
+          <!-- Main column: tabs first -->
+          <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+            <div role="tablist" aria-label="Record sections" style="display: flex; gap: 2px; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 4px; overflow-x: auto">
+              <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="9">
+                <button role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="{{ t.style }}">{{ t.label }}<sc-if value="{{ t.hasCount }}" hint-placeholder-val="{{ false }}"><span style="{{ t.countStyle }}">{{ t.count }}</span></sc-if></button>
+              </sc-for>
+            </div>
+
+            <sc-if value="{{ isOverview }}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; flex-direction: column; gap: 14px">
+                <section aria-label="Deal details" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px">
+                  <h2 style="margin: 0 0 12px; font-size: 15px">Deal details</h2>
+                  <dl style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 20px; margin: 0">
+                    <div><dt>Expected / actual close</dt><dd class="num">30 Oct 2026 / 30 Oct 2026</dd></div>
+                    <div><dt>Lead source</dt><dd>Website</dd></div>
+                    <div><dt>Business category</dt><dd>Existing customer – new business</dd></div>
+                    <div><dt>Created</dt><dd class="num">12 Aug 2026 · Ahmed Al-Mansoori</dd></div>
+                    <div><dt>Last modified</dt><dd class="num">30 Oct 2026 · Ahmed Al-Mansoori</dd></div>
+                    <div><dt>Line items</dt><dd><button onClick="{{ toLines }}" style="border: 0; background: transparent; padding: 0; color: #0F766E; font-weight: 600; cursor: pointer; font-size: 14px">2 items · view</button></dd></div>
+                  </dl>
+                </section>
+
+                <section aria-label="Qualification" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px">
+                  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px">
+                    <h2 style="margin: 0; font-size: 15px">Qualification (BANT)</h2>
+                    <span style="font-size: 12px; font-weight: 600; color: #166534; background: #DCFCE7; padding: 2px 8px; border-radius: 999px">4 of 4 confirmed</span>
+                  </div>
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px">
+                    <sc-for list="{{ bant }}" as="b" hint-placeholder-count="4">
+                      <div style="display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #E2E8F0; border-radius: 8px">
+                        <span style="flex: none; width: 22px; height: 22px; border-radius: 50%; background: #DCFCE7; color: #166534; display: flex; align-items: center; justify-content: center">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+                        </span>
+                        <span><span style="display: block; font-size: 12px; color: #5B6472">{{ b.k }}</span><span style="font-weight: 600">{{ b.v }}</span></span>
+                      </div>
+                    </sc-for>
+                  </div>
+                </section>
+
+                <section aria-label="Classification" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px">
+                  <h2 style="margin: 0 0 12px; font-size: 15px">What we're selling</h2>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                    <sc-for list="{{ classes }}" as="c" hint-placeholder-count="5">
+                      <span style="display: inline-flex; flex-direction: column; padding: 8px 12px; border-radius: 8px; background: #F8FAFB; border: 1px solid #E2E8F0"><span style="font-size: 11px; color: #5B6472; letter-spacing: .04em; font-weight: 600">{{ c.k }}</span><span style="font-weight: 600">{{ c.v }}</span></span>
+                    </sc-for>
+                  </div>
+                </section>
+
+                <section aria-label="Notes and outcome" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px">
+                  <h2 style="margin: 0 0 12px; font-size: 15px">Outcome &amp; notes</h2>
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+                    <div>
+                      <div style="font-size: 12px; color: #5B6472">Closure remarks</div>
+                      <div style="margin-top: 4px; color: #92400E; font-weight: 500">Not recorded</div>
+                    </div>
+                    <div>
+                      <div style="font-size: 12px; color: #5B6472">Description</div>
+                      <div style="margin-top: 4px">ERP Upgrade for Gulf National Bank.</div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </sc-if>
+            <!-- LINE ITEMS -->
+            <sc-if value="{{ on.lines }}" hint-placeholder-val="{{ false }}">
+              <section aria-label="Line items" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; overflow: hidden">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 20px">
+                  <div>
+                    <h2 style="margin: 0; font-size: 15px">Line items</h2>
+                    <div style="font-size: 12px; color: #5B6472">The initiative value is the sum of these items</div>
+                  </div>
+                  <sc-if value="{{ isOpen }}" hint-placeholder-val="{{ false }}">
+                    <button style="height: 36px; padding: 0 12px; border: 1px solid #0F766E; background: #FFFFFF; color: #0F766E; border-radius: 8px; font-weight: 600; cursor: pointer">+ Add item</button>
+                  </sc-if>
+                  <sc-if value="{{ locked }}" hint-placeholder-val="{{ true }}">
+                    <span style="font-size: 12px; color: #5B6472; display: inline-flex; align-items: center; gap: 6px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg>Locked after closing</span>
+                  </sc-if>
+                </div>
+                <div style="overflow-x: auto">
+                  <table style="width: 100%; min-width: 720px; border-collapse: collapse; font-size: 13px">
+                    <thead>
+                      <tr style="background: #F8FAFB; color: #5B6472; font-size: 11px; letter-spacing: .05em; text-align: left">
+                        <th style="padding: 10px 12px 10px 20px; font-weight: 600; width: 28px">#</th>
+                        <th style="padding: 10px 12px; font-weight: 600">ITEM</th>
+                        <th style="padding: 10px 12px; font-weight: 600">OFFERING · TECHNOLOGY</th>
+                        <th style="padding: 10px 12px; font-weight: 600; text-align: right">QTY</th>
+                        <th style="padding: 10px 12px; font-weight: 600; text-align: right">UNIT PRICE</th>
+                        <th style="padding: 10px 20px 10px 12px; font-weight: 600; text-align: right">AMOUNT</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr style="border-top: 1px solid #EEF2F5">
+                        <td class="num" style="padding: 12px 12px 12px 20px; color: #5B6472">1</td>
+                        <td style="padding: 12px"><div style="font-weight: 600">SAP S/4HANA upgrade – implementation</div><div style="font-size: 12px; color: #5B6472">Fixed price · assessment, upgrade, testing and cut-over</div></td>
+                        <td style="padding: 12px">ERP Upgrade<div style="font-size: 12px; color: #5B6472">SAP</div></td>
+                        <td class="num" style="padding: 12px; text-align: right">1 project</td>
+                        <td class="num" style="padding: 12px; text-align: right">SAR 712,000</td>
+                        <td class="num" style="padding: 12px 20px 12px 12px; text-align: right; font-weight: 600">SAR 712,000</td>
+                      </tr>
+                      <tr style="border-top: 1px solid #EEF2F5">
+                        <td class="num" style="padding: 12px 12px 12px 20px; color: #5B6472">2</td>
+                        <td style="padding: 12px"><div style="font-weight: 600">Hypercare &amp; post go-live support</div><div style="font-size: 12px; color: #5B6472">Monthly · after go-live</div></td>
+                        <td style="padding: 12px">ERP Upgrade<div style="font-size: 12px; color: #5B6472">SAP</div></td>
+                        <td class="num" style="padding: 12px; text-align: right">3 months</td>
+                        <td class="num" style="padding: 12px; text-align: right">SAR 75,000</td>
+                        <td class="num" style="padding: 12px 20px 12px 12px; text-align: right; font-weight: 600">SAR 225,000</td>
+                      </tr>
+                    </tbody>
+                    <tfoot>
+                      <tr style="border-top: 2px solid #E2E8F0; background: #F8FAFB">
+                        <td colspan="5" style="padding: 12px 12px 12px 20px; text-align: right; font-weight: 600">Total</td>
+                        <td class="num" style="padding: 12px 20px 12px 12px; text-align: right"><div style="font-weight: 700; font-size: 15px">SAR 937,000</div><div style="font-size: 12px; color: #5B6472">$249.9K USD</div></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </section>
+            </sc-if>
+
+            <!-- CONTACTS -->
+            <sc-if value="{{ on.contacts }}" hint-placeholder-val="{{ false }}">
+              <section aria-label="Contacts" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 16px">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px">
+                  <div>
+                    <h2 style="margin: 0; font-size: 15px">Buying committee</h2>
+                    <div style="font-size: 12px; color: #5B6472">Who decides, who supports us, and how warm each relationship is</div>
+                  </div>
+                  <button style="height: 36px; padding: 0 12px; border: 1px solid #0F766E; background: #FFFFFF; color: #0F766E; border-radius: 8px; font-weight: 600; cursor: pointer">+ Add contact</button>
+                </div>
+
+                <!-- Coverage strip -->
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px">
+                  <span style="color: #5B6472; font-weight: 600">Coverage</span>
+                  <sc-for list="{{ coverage }}" as="cv" hint-placeholder-count="5">
+                    <span style="{{ cv.style }}">{{ cv.mark }} {{ cv.label }}</span>
+                  </sc-for>
+                </div>
+
+                <!-- Decision maker -->
+                <div style="display: flex; flex-direction: column; align-items: center">
+                  <div style="{{ dm.cardStyle }}">
+                    <div style="display: flex; gap: 12px; align-items: center">
+                      <span style="{{ dm.avatarStyle }}">{{ dm.initials }}</span>
+                      <div style="min-width: 0; flex: 1">
+                        <div style="font-weight: 700">{{ dm.name }}</div>
+                        <div style="font-size: 12px; color: #5B6472">{{ dm.title }}</div>
+                      </div>
+                      <span style="{{ dm.roleStyle }}">{{ dm.role }}</span>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: #5B6472">
+                      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="{{ dm.sentDot }}"></span>{{ dm.sentiment }}</span>
+                      <span>{{ dm.last }}</span>
+                      <span>{{ dm.touches }}</span>
+                    </div>
+                    <div style="display: flex; gap: 6px">
+                      <a href="#" aria-label="Email {{ dm.name }}" style="{{ iconBtn }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg></a>
+                      <a href="#" aria-label="Call {{ dm.name }}" style="{{ iconBtn }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"></path></svg></a>
+                      <a href="#" style="font-size: 12px; font-weight: 600; align-self: center; margin-left: 4px">Log activity</a>
+                    </div>
+                  </div>
+                  <div aria-hidden="true" style="width: 2px; height: 22px; background: #CBD5E1"></div>
+                </div>
+
+                <!-- Others, connected -->
+                <div>
+                  <div aria-hidden="true" style="margin: 0 16.66%; height: 2px; background: #CBD5E1"></div>
+                  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+                    <sc-for list="{{ committee }}" as="c" hint-placeholder-count="3">
+                      <div style="display: flex; flex-direction: column; align-items: center; min-width: 0">
+                        <div aria-hidden="true" style="width: 2px; height: 18px; background: #CBD5E1"></div>
+                        <div style="{{ c.cardStyle }}">
+                          <div style="display: flex; gap: 10px; align-items: center">
+                            <span style="{{ c.avatarStyle }}">{{ c.initials }}</span>
+                            <div style="min-width: 0">
+                              <div style="font-weight: 700; font-size: 13px">{{ c.name }}</div>
+                              <div style="font-size: 12px; color: #5B6472">{{ c.title }}</div>
+                            </div>
+                          </div>
+                          <span style="{{ c.roleStyle }}">{{ c.role }}</span>
+                          <div style="display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #5B6472">
+                            <span style="display: inline-flex; align-items: center; gap: 6px"><span style="{{ c.sentDot }}"></span>{{ c.sentiment }}</span>
+                            <span>{{ c.last }}</span>
+                          </div>
+                          <div style="display: flex; gap: 6px">
+                            <a href="#" aria-label="Email {{ c.name }}" style="{{ iconBtn }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg></a>
+                            <a href="#" aria-label="Call {{ c.name }}" style="{{ iconBtn }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"></path></svg></a>
+                          </div>
+                        </div>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; color: #5B6472; border-top: 1px solid #EEF2F5; padding-top: 12px">
+                  <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #16A34A"></span>Supportive</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #94A3B8"></span>Neutral</span>
+                  <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #D97706"></span>Concerned</span>
+                  <span style="margin-left: auto">Contacts come from Gulf National Bank · <a href="#">All account contacts</a></span>
+                </div>
+              </section>
+            </sc-if>
+
+            <!-- ACTIVITIES -->
+            <sc-if value="{{ on.activities }}" hint-placeholder-val="{{ false }}">
+              <section aria-label="Activity timeline" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px">
+                  <div>
+                    <h2 style="margin: 0; font-size: 15px">Activity timeline</h2>
+                    <div style="font-size: 12px; color: #5B6472">Calls, emails, meetings and notes on this initiative</div>
+                  </div>
+                  <div style="position: relative; display: flex">
+                    <button style="height: 38px; padding: 0 14px; border: 0; background: #0F766E; color: #FFFFFF; border-radius: 8px 0 0 8px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>Log activity</button>
+                    <button onClick="{{ toggleLog }}" aria-expanded="{{ logOpen }}" aria-label="Choose activity type" style="height: 38px; width: 36px; border: 0; border-left: 1px solid #0B5B55; background: #0F766E; color: #FFFFFF; border-radius: 0 8px 8px 0; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+                    <sc-if value="{{ logOpen }}" hint-placeholder-val="{{ false }}">
+                      <div role="menu" style="position: absolute; right: 0; top: 44px; width: 200px; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.12); padding: 6px; z-index: 5">
+                        <sc-for list="{{ logTypes }}" as="lt" hint-placeholder-count="5">
+                          <button role="menuitem" style="display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; border: 0; background: transparent; border-radius: 6px; cursor: pointer; font-size: 14px; color: #0F172A"><span style="{{ lt.tile }}" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></span>{{ lt.label }}</button>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                  </div>
+                </div>
+
+                <div role="group" aria-label="Filter by type" style="display: flex; flex-wrap: wrap; gap: 6px">
+                  <sc-for list="{{ actFilters }}" as="af" hint-placeholder-count="5">
+                    <button aria-pressed="{{ af.on }}" onClick="{{ af.pick }}" style="{{ af.style }}">{{ af.label }} <span style="opacity: .7">{{ af.count }}</span></button>
+                  </sc-for>
+                </div>
+
+                <div style="display: flex; flex-direction: column">
+                  <sc-for list="{{ acts }}" as="a" hint-placeholder-count="6">
+                    <div>
+                      <sc-if value="{{ a.hasHeader }}" hint-placeholder-val="{{ false }}">
+                        <div style="{{ a.headerStyle }}">{{ a.header }}</div>
+                      </sc-if>
+                      <div style="display: grid; grid-template-columns: 76px 22px 48px minmax(0, 1fr); gap: 0 12px; align-items: stretch">
+                        <div class="num" style="text-align: right; padding-top: 12px">
+                          <div style="{{ a.timeStyle }}">{{ a.time }}</div>
+                          <div style="{{ a.dateStyle }}">{{ a.date }}</div>
+                        </div>
+                        <div aria-hidden="true" style="position: relative">
+                          <div style="position: absolute; left: 10px; top: 0; bottom: 0; width: 2px; background: #E2E8F0"></div>
+                          <div style="{{ a.dotStyle }}"></div>
+                        </div>
+                        <div style="padding-top: 6px"><span style="{{ a.tileStyle }}" aria-hidden="true">
+                          <sc-if value="{{ a.k.call }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"></path></svg></sc-if>
+                          <sc-if value="{{ a.k.email }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg></sc-if>
+                          <sc-if value="{{ a.k.meeting }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18"></path><path d="M8 3v4"></path><path d="M16 3v4"></path><path d="M8 15h.01"></path><path d="M12 15h.01"></path></svg></sc-if>
+                          <sc-if value="{{ a.k.note }}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"></path><path d="M9 12h7"></path><path d="M9 16h5"></path></svg></sc-if>
+                        </span></div>
+                        <div style="padding: 4px 0 10px; min-width: 0">
+                          <button onClick="{{ a.pick }}" aria-expanded="{{ a.open }}" style="{{ a.cardStyle }}">
+                            <span style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                              <span style="{{ a.titleStyle }}">{{ a.title }}</span>
+                              <span style="{{ a.chipStyle }}">{{ a.status }}</span>
+                            </span>
+                            <span style="display: block; font-size: 13px; color: #334155; margin-top: 2px">{{ a.summary }}</span>
+                            <sc-if value="{{ a.open }}" hint-placeholder-val="{{ false }}">
+                              <span style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #D7EAF0; margin-top: 10px; padding-top: 10px; font-size: 13px; color: #334155">
+                                <span style="display: flex; gap: 10px; align-items: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18"></path><path d="M8 3v4"></path><path d="M16 3v4"></path></svg>{{ a.when }}</span>
+                                <span style="display: flex; gap: 10px; align-items: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0113 0"></path><circle cx="17" cy="9" r="2.5"></circle><path d="M16 14.5a5 5 0 016 5"></path></svg>{{ a.people }}</span>
+                                <span style="display: flex; gap: 10px; align-items: flex-start"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M8 6h13"></path><path d="M8 12h13"></path><path d="M8 18h13"></path><path d="M3 6h.01"></path><path d="M3 12h.01"></path><path d="M3 18h.01"></path></svg>{{ a.notes }}</span>
+                                <span style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{ a.tags }}" as="tg" hint-placeholder-count="2"><span style="padding: 2px 10px; border-radius: 999px; background: #E6F5F3; color: #115E59; font-size: 12px; font-weight: 600">{{ tg }}</span></sc-for></span>
+                              </span>
+                            </sc-if>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </sc-for>
+                </div>
+              </section>
+            </sc-if>
+
+            <!-- TASKS -->
+            <sc-if value="{{ on.tasks }}" hint-placeholder-val="{{ false }}">
+              <section aria-label="Tasks" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 10px">
+                  <div>
+                    <h2 style="margin: 0; font-size: 15px">Tasks</h2>
+                    <div class="num" style="font-size: 12px; color: #5B6472">{{ taskSummary }}</div>
+                  </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: minmax(0, 1fr) 150px 170px auto; gap: 8px; align-items: center; padding: 10px; background: #F8FAFB; border: 1px dashed #CBD5E1; border-radius: 10px">
+                  <label style="position: relative"><span style="position: absolute; left: -9999px">New task</span><input type="text" placeholder="Add a task, e.g. Send kick-off invite" style="width: 100%; height: 38px; box-sizing: border-box; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 14px"></label>
+                  <label style="position: relative"><span style="position: absolute; left: -9999px">Due date</span><input type="date" style="width: 100%; height: 38px; box-sizing: border-box; padding: 0 8px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 13px"></label>
+                  <label style="position: relative"><span style="position: absolute; left: -9999px">Assignee</span><select style="width: 100%; height: 38px; padding: 0 8px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 13px; background: #FFFFFF"><option>Ahmed Al-Mansoori</option><option>Delivery PM</option><option>Pre-sales</option></select></label>
+                  <button style="height: 38px; padding: 0 14px; border: 0; background: #0F766E; color: #FFFFFF; border-radius: 8px; font-weight: 600; cursor: pointer">Add</button>
+                </div>
+
+                <sc-for list="{{ taskGroups }}" as="g" hint-placeholder-count="3">
+                  <div>
+                    <div style="{{ g.headStyle }}">{{ g.label }} <span class="num" style="font-weight: 600; opacity: .8">{{ g.count }}</span></div>
+                    <ul style="list-style: none; margin: 0; padding: 0; border: 1px solid #E2E8F0; border-radius: 10px; overflow: hidden">
+                      <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="2">
+                        <li style="{{ t.rowStyle }}">
+                          <label style="display: flex; gap: 10px; align-items: flex-start; flex: 1; min-width: 0; cursor: pointer">
+                            <input type="checkbox" checked="{{ t.done }}" onChange="{{ t.toggle }}" style="width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: #0F766E">
+                            <span style="min-width: 0">
+                              <span style="{{ t.titleStyle }}">{{ t.title }}</span>
+                              <span style="display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: #5B6472; margin-top: 2px">
+                                <span>{{ t.assignee }}</span>
+                                <sc-if value="{{ t.fromStep }}" hint-placeholder-val="{{ false }}"><span style="color: #0F766E; font-weight: 600">From Next steps</span></sc-if>
+                              </span>
+                            </span>
+                          </label>
+                          <span style="{{ t.prioStyle }}">{{ t.prio }}</span>
+                          <span class="num" style="{{ t.dueStyle }}">{{ t.due }}</span>
+                        </li>
+                      </sc-for>
+                    </ul>
+                  </div>
+                </sc-for>
+              </section>
+            </sc-if>
+
+            <!-- STAGE HISTORY -->
+            <sc-if value="{{ on.history }}" hint-placeholder-val="{{ false }}">
+              <section aria-label="Stage history" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 16px">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 10px">
+                  <div>
+                    <h2 style="margin: 0; font-size: 15px">The journey so far</h2>
+                    <div style="font-size: 12px; color: #5B6472">Every stage this initiative passed through, and how long it stayed</div>
+                  </div>
+                  <div role="group" aria-label="View" style="display: flex; border: 1px solid #CBD5E1; border-radius: 8px; overflow: hidden; height: 32px">
+                    <sc-for list="{{ histViews }}" as="hv" hint-placeholder-count="2"><button aria-pressed="{{ hv.on }}" onClick="{{ hv.pick }}" style="{{ hv.style }}">{{ hv.label }}</button></sc-for>
+                  </div>
+                </div>
+
+                <!-- Summary -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px">
+                  <sc-for list="{{ histStats }}" as="hs" hint-placeholder-count="4">
+                    <div style="padding: 10px 12px; border: 1px solid #E2E8F0; border-radius: 10px"><div style="font-size: 12px; color: #5B6472">{{ hs.label }}</div><div class="num" style="{{ hs.valStyle }}">{{ hs.value }}</div><div style="font-size: 12px; color: #5B6472">{{ hs.sub }}</div></div>
+                  </sc-for>
+                </div>
+
+                <sc-if value="{{ histRoad }}" hint-placeholder-val="{{ true }}">
+                  <div style="overflow-x: auto">
+                    <div role="img" aria-label="{{ roadAria }}" style="position: relative; min-width: 780px; height: 420px; background: #F3F7F4; border-radius: 12px">
+                      <!-- row 1 road -->
+                      <div style="position: absolute; left: 3%; right: 9%; top: 128px; height: 22px; background: #3F4A56; border-radius: 11px 0 0 11px">
+                        <div style="position: absolute; left: 14px; right: 0; top: 10px; height: 2px; background: repeating-linear-gradient(90deg, #F8FAFC 0 14px, transparent 14px 26px)"></div>
+                      </div>
+                      <!-- U-turn -->
+                      <div style="position: absolute; left: calc(91% - 1px); top: 128px; width: 58px; height: 188px; box-sizing: border-box; border: 22px solid #3F4A56; border-left: 0; border-radius: 0 94px 94px 0"></div>
+                      <!-- row 2 road -->
+                      <div style="position: absolute; left: 9%; right: 9%; top: 294px; height: 22px; background: #3F4A56">
+                        <div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: repeating-linear-gradient(90deg, #F8FAFC 0 14px, transparent 14px 26px)"></div>
+                      </div>
+                      <!-- finish -->
+                      <div style="position: absolute; left: calc(9% - 34px); top: 286px; width: 34px; height: 38px; background: repeating-conic-gradient(#0F172A 0 25%, #FFFFFF 0 50%) 0 0 / 12px 12px; border-radius: 4px 0 0 4px; border: 2px solid #0F172A; box-sizing: border-box"></div>
+                      <!-- start -->
+                      <div style="position: absolute; left: 3%; top: 158px; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #3F4A56">START · CREATED AS LEAD</div>
+
+                      <!-- segment durations -->
+                      <sc-for list="{{ segs }}" as="sd" hint-placeholder-count="10">
+                        <span title="{{ sd.title }}" style="{{ sd.style }}">{{ sd.label }}</span>
+                      </sc-for>
+
+                      <!-- stops -->
+                      <sc-for list="{{ stops }}" as="sp" hint-placeholder-count="11">
+                        <div style="{{ sp.wrapStyle }}">
+                          <sc-if value="{{ sp.labelAbove }}" hint-placeholder-val="{{ true }}">
+                            <span style="display: block; font-size: 12px; font-weight: 700; line-height: 1.2; color: #0F172A">{{ sp.name }}</span>
+                            <span class="num" style="display: block; font-size: 11px; color: #5B6472; margin-bottom: 6px">{{ sp.date }}</span>
+                          </sc-if>
+                          <span title="{{ sp.full }}" style="{{ sp.pinStyle }}">{{ sp.n }}</span>
+                          <sc-if value="{{ sp.labelBelow }}" hint-placeholder-val="{{ false }}">
+                            <span style="display: block; font-size: 12px; font-weight: 700; line-height: 1.2; color: #0F172A; margin-top: 6px">{{ sp.name }}</span>
+                            <span class="num" style="display: block; font-size: 11px; color: #5B6472">{{ sp.date }}</span>
+                          </sc-if>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; color: #5B6472">
+                    <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 50%; background: #0284C7"></span>Lead stage</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 50%; background: #0F766E"></span>Opportunity stage</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 50%; background: #16A34A"></span>Won</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px"><span style="padding: 0 6px; border-radius: 999px; background: #FDE68A; color: #78350F; font-weight: 700">14d</span>Longest stretch</span>
+                    <span>Prospect stages were skipped: it was created as a lead</span>
+                  </div>
+                </sc-if>
+
+                <sc-if value="{{ histList }}" hint-placeholder-val="{{ false }}">
+                  <div style="overflow-x: auto">
+                    <table style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 13px">
+                      <thead><tr style="background: #F8FAFB; color: #5B6472; font-size: 11px; letter-spacing: .05em; text-align: left">
+                        <th style="padding: 9px 12px; font-weight: 600">STAGE</th><th style="padding: 9px 12px; font-weight: 600">ENTERED</th><th style="padding: 9px 12px; font-weight: 600; text-align: right">DAYS IN STAGE</th><th style="padding: 9px 12px; font-weight: 600">PROBABILITY</th><th style="padding: 9px 12px; font-weight: 600">CHANGED BY</th>
+                      </tr></thead>
+                      <tbody>
+                        <sc-for list="{{ histRows }}" as="hr" hint-placeholder-count="11">
+                          <tr style="border-top: 1px solid #EEF2F5">
+                            <td style="padding: 9px 12px"><span style="{{ hr.dot }}"></span> <b>{{ hr.name }}</b> <span style="color: #5B6472">{{ hr.code }}</span></td>
+                            <td class="num" style="padding: 9px 12px">{{ hr.date }}</td>
+                            <td class="num" style="padding: 9px 12px; text-align: right">{{ hr.days }}</td>
+                            <td class="num" style="padding: 9px 12px">{{ hr.prob }}</td>
+                            <td style="padding: 9px 12px; color: #334155">Ahmed Al-Mansoori</td>
+                          </tr>
+                        </sc-for>
+                      </tbody>
+                    </table>
+                  </div>
+                </sc-if>
+              </section>
+            </sc-if>
+
+            <!-- ATTACHMENTS -->
+            <sc-if value="{{ on.files }}" hint-placeholder-val="{{ false }}">
+              <section aria-label="Attachments" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px">
+                  <div>
+                    <h2 style="margin: 0; font-size: 15px">Attachments</h2>
+                    <div style="font-size: 12px; color: #5B6472">Proposals, contracts and qualification documents</div>
+                  </div>
+                  <div role="group" aria-label="Filter by category" style="display: flex; flex-wrap: wrap; gap: 6px">
+                    <sc-for list="{{ fileFilters }}" as="ff" hint-placeholder-count="5">
+                      <button aria-pressed="{{ ff.on }}" onClick="{{ ff.pick }}" style="{{ ff.style }}">{{ ff.label }}</button>
+                    </sc-for>
+                  </div>
+                </div>
+
+                <label style="display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px; border: 2px dashed #99D6CF; border-radius: 10px; background: #F5FBFA; color: #115E59; font-size: 14px; cursor: pointer">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4"></path><path d="M7 9l5-5 5 5"></path><path d="M4 20h16"></path></svg>
+                  <span><b>Drop files here</b> or <span style="text-decoration: underline">browse</span> <span class="hint">· PDF, Word, Excel, PowerPoint up to 25 MB</span></span>
+                  <input type="file" style="position: absolute; left: -9999px">
+                </label>
+
+                <ul style="list-style: none; margin: 0; padding: 0; border: 1px solid #E2E8F0; border-radius: 10px; overflow: hidden">
+                  <sc-for list="{{ files }}" as="f" hint-placeholder-count="5">
+                    <li style="display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-top: 1px solid #EEF2F5">
+                      <span aria-hidden="true" style="{{ f.tileStyle }}">{{ f.ext }}</span>
+                      <span style="min-width: 0">
+                        <a href="#" style="display: block; font-weight: 600; text-decoration: none; color: #0F172A; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ f.name }}</a>
+                        <span class="num" style="display: block; font-size: 12px; color: #5B6472">{{ f.meta }}</span>
+                      </span>
+                      <span style="{{ f.catStyle }}">{{ f.cat }}</span>
+                      <span style="display: flex; gap: 4px">
+                        <a href="#" aria-label="Download {{ f.name }}" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid #E2E8F0; display: inline-flex; align-items: center; justify-content: center; color: #334155"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4v12"></path><path d="M7 11l5 5 5-5"></path><path d="M4 20h16"></path></svg></a>
+                        <button aria-label="More actions for {{ f.name }}" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid #E2E8F0; background: #FFFFFF; cursor: pointer; color: #334155"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg></button>
+                      </span>
+                    </li>
+                  </sc-for>
+                </ul>
+              </section>
+            </sc-if>
+          </div>
+
+          <!-- Right rail -->
+          <aside aria-label="Summary" style="flex: 1 1 300px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 14px">
+
+            <section aria-label="Next steps" style="background: #ECF8F6; border: 2px solid #0F766E; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span style="flex: none; width: 30px; height: 30px; border-radius: 8px; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg>
+                </span>
+                <h2 style="margin: 0; font-size: 16px; flex: 1">Next steps</h2>
+                <span class="num" style="font-size: 12px; font-weight: 700; color: #115E59; background: #FFFFFF; border: 1px solid #99D6CF; padding: 1px 8px; border-radius: 999px">{{ doneCount }}/{{ stepTotal }}</span>
+              </div>
+              <div style="font-size: 13px; color: #115E59">{{ nextIntro }}</div>
+              <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+                <sc-for list="{{ actions }}" as="a" hint-placeholder-count="3">
+                  <li>
+                    <label style="{{ a.cardStyle }}">
+                      <input type="checkbox" checked="{{ a.done }}" onChange="{{ a.toggle }}" style="width: 18px; height: 18px; margin: 1px 0 0; flex: none; accent-color: #0F766E">
+                      <span style="min-width: 0"><span style="{{ a.style }}">{{ a.label }}</span><span style="display: block; font-size: 12px; color: #5B6472">{{ a.hint }}</span></span>
+                    </label>
+                  </li>
+                </sc-for>
+              </ul>
+              <sc-if value="{{ isOpen }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid #B7E4DE; font-size: 13px">
+                  <div style="display: flex; justify-content: space-between"><span style="color: #5B6472">Next step on record</span><span style="font-weight: 600; color: #92400E">Not set</span></div>
+                  <div style="display: flex; justify-content: space-between"><span style="color: #5B6472">Next follow-up</span><span style="font-weight: 600; color: #92400E">Not set</span></div>
+                  <button style="margin-top: 4px; height: 34px; border: 1px solid #0F766E; background: #FFFFFF; color: #0F766E; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 13px">Set next step &amp; follow-up</button>
+                </div>
+              </sc-if>
+              <button style="height: 40px; border: 0; background: #0F766E; border-radius: 8px; cursor: pointer; color: #FFFFFF; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px">{{ primaryLabel }}
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg></button>
+            </section>
+
+            <section aria-label="Account" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 14px 16px">
+              <h2 style="margin: 0 0 10px; font-size: 15px">Account</h2>
+              <div style="display: flex; gap: 12px; align-items: center">
+                <div style="width: 38px; height: 38px; border-radius: 8px; background: #E6F5F3; color: #115E59; font-weight: 700; display: flex; align-items: center; justify-content: center">GN</div>
+                <div><a href="#" style="font-weight: 600">Gulf National Bank</a><div style="font-size: 12px; color: #5B6472">Banking · Saudi Arabia · Existing customer</div></div>
+              </div>
+              <div style="display: flex; gap: 8px; margin-top: 10px">
+                <a href="#" style="font-size: 13px; font-weight: 600">Other initiatives</a><span style="color: #CBD5E1">·</span><a href="#" style="font-size: 13px; font-weight: 600">Contacts</a>
+              </div>
+            </section>
+
+            <section aria-label="Team" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 14px 16px">
+              <h2 style="margin: 0 0 10px; font-size: 15px">Team</h2>
+              <div style="display: flex; gap: 10px; align-items: center">
+                <div style="width: 34px; height: 34px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-weight: 600; font-size: 13px; display: flex; align-items: center; justify-content: center">AA</div>
+                <div><div style="font-weight: 600">Ahmed Al-Mansoori</div><div style="font-size: 12px; color: #5B6472">Sales owner · Middle East Enterprise</div></div>
+              </div>
+              <button style="margin-top: 10px; height: 32px; padding: 0 10px; border: 1px dashed #CBD5E1; background: #FFFFFF; border-radius: 6px; cursor: pointer; color: #334155; font-size: 13px">+ Add contributor</button>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"stage":{"editor":"enum","default":"Closed Won","options":["Identified","Initial Contact","Engaged","Active Dialogue","Qualification","Qualified","Opportunity Identification","Client Meeting / Scope Discussion","Solution Development","Proposal Preparation","Proposal Submission","Commercial Negotiation","Contract Finalization","Closed Won","Closed Lost"],"section":"Preview"},"$preview":{"width":1440,"height":1400}}'>
+var PH = [
+  ['Prospect', ['Identified', 'Initial Contact', 'Engaged']],
+  ['Lead', ['Active Dialogue', 'Qualification', 'Qualified']],
+  ['Opportunity', ['Opportunity Identification', 'Client Meeting / Scope Discussion', 'Solution Development', 'Proposal Preparation', 'Proposal Submission', 'Commercial Negotiation', 'Contract Finalization', 'Closed Won']]
+];
+var SHORT = { 'Opportunity Identification': 'Identification', 'Client Meeting / Scope Discussion': 'Scope discussion', 'Solution Development': 'Solution', 'Proposal Preparation': 'Proposal prep', 'Proposal Submission': 'Proposal sent', 'Commercial Negotiation': 'Negotiation', 'Contract Finalization': 'Contract', 'Closed Won': 'Won', 'Closed Lost': 'Lost' };
+var CODE = { 'Opportunity Identification': 'L3', 'Client Meeting / Scope Discussion': 'L3', 'Solution Development': 'L3', 'Proposal Preparation': 'L2', 'Proposal Submission': 'L2', 'Commercial Negotiation': 'L1', 'Contract Finalization': 'L1', 'Closed Won': 'L0', 'Closed Lost': 'Lost' };
+var PROB = { 'Identified': 5, 'Initial Contact': 5, 'Engaged': 10, 'Active Dialogue': 10, 'Qualification': 15, 'Qualified': 20, 'Opportunity Identification': 25, 'Client Meeting / Scope Discussion': 30, 'Solution Development': 35, 'Proposal Preparation': 50, 'Proposal Submission': 60, 'Commercial Negotiation': 75, 'Contract Finalization': 90, 'Closed Won': 100, 'Closed Lost': 0 };
+var MAINCOL = { Prospect: ['#F1F5F9', '#334155'], Lead: ['#E0F2FE', '#075985'], Opportunity: ['#EDE9FE', '#5B21B6'] };
+var NEXT = {
+  'Identified': [['Research the account', 'Map stakeholders and current vendors'], ['Make first contact', 'Log the outreach as an activity'], ['Set a follow-up date', 'So it shows in the owner’s tasks']],
+  'Initial Contact': [['Book a discovery call', 'Get a response from the client'], ['Add client contacts', 'At least one named contact'], ['Set a follow-up date', 'Keep the conversation warm']],
+  'Engaged': [['Capture the client’s need', 'What problem they want solved'], ['Identify the decision maker', 'Add them as a contact'], ['Convert to lead', 'Moves the record to Lead · Active Dialogue']],
+  'Active Dialogue': [['Confirm the requirement', 'Write it in Need / requirement'], ['Book a qualification meeting', 'With the budget holder'], ['Log the latest activity', 'Meeting or call notes']],
+  'Qualification': [['Complete BANT', 'Budget, Authority, Need and Timeline'], ['Estimate the value', 'Needed for the pipeline'], ['Set the expected close date', 'Drives the quarterly forecast']],
+  'Qualified': [['Convert to opportunity', 'Starts at Opportunity Identification · L3'], ['Add line items', 'Offering, quantity and price'], ['Assign contributors', 'Pre-sales and delivery support']],
+  'Opportunity Identification': [['Define the scope', 'What is in and out'], ['Schedule the client meeting', 'Scope discussion with stakeholders'], ['Add contributors', 'Pre-sales or solution architect']],
+  'Client Meeting / Scope Discussion': [['Document requirements', 'Attach meeting notes'], ['Agree the solution approach', 'With the client and pre-sales'], ['Book the next meeting', 'Keep momentum']],
+  'Solution Development': [['Build the solution and estimate', 'Effort, timeline and cost'], ['Hold an internal review', 'Delivery and pre-sales sign-off'], ['Confirm the pricing approach', 'Fixed price, T and M, or managed']],
+  'Proposal Preparation': [['Prepare proposal and commercials', 'Attach the draft'], ['Get internal approval', 'Pricing and margin sign-off'], ['Set the submission date', 'Agree it with the client']],
+  'Proposal Submission': [['Submit the proposal', 'Attach the final version'], ['Schedule a walkthrough', 'Present it to the client'], ['Answer clarifications', 'Log questions and responses']],
+  'Commercial Negotiation': [['Agree final price and terms', 'Record the agreed value'], ['Get discount approvals', 'If below standard margin'], ['Confirm the decision date', 'Update expected close']],
+  'Contract Finalization': [['Complete legal review', 'MSA, SOW and redlines'], ['Get the contract signed', 'Attach the signed copy'], ['Prepare the delivery handover', 'Kick-off date and team']],
+  'Closed Won': [['Create the customer order', 'Hand over to delivery and billing'], ['Record why we won', 'Closure remarks are empty'], ['Plan a follow-on initiative', 'Support, extensions or next phase']],
+  'Closed Lost': [['Record the loss reason', 'Feeds Loss Reason Analysis'], ['Note the competitor and price', 'If lost to competitor'], ['Set a nurture follow-up', 'Revisit the account later']]
+};
+var CONTACTS = [
+  ['Faisal Al-Otaibi', 'Chief Information Officer', 'Decision maker', 'Supportive', 'Last met 28 Oct', '6 interactions'],
+  ['Noura Al-Qahtani', 'Head of ERP Applications', 'Champion', 'Supportive', 'Last call 29 Oct', '9 interactions'],
+  ['Khalid Al-Harbi', 'Procurement Manager', 'Influencer · Procurement', 'Neutral', 'Last email 27 Oct', '3 interactions'],
+  ['Sara Al-Dossary', 'SAP Basis Lead', 'Technical evaluator', 'Concerned', 'Last met 15 Sep', '4 interactions']
+];
+var ROLECOL = { 'Decision maker': ['#0F766E', '#FFFFFF'], 'Champion': ['#DCFCE7', '#166534'], 'Influencer · Procurement': ['#E0F2FE', '#075985'], 'Technical evaluator': ['#EDE9FE', '#5B21B6'] };
+var SENT = { Supportive: '#16A34A', Neutral: '#94A3B8', Concerned: '#D97706' };
+function person(c, top) {
+  var rc = ROLECOL[c[2]];
+  return { name: c[0], title: c[1], role: c[2], sentiment: c[3], last: c[4], touches: c[5],
+    initials: (function () { var w = c[0].split(' '), l = w[w.length - 1]; l = l.indexOf('-') >= 0 ? l.split('-')[1] : l; return (w[0][0] + l[0]).toUpperCase(); })(),
+    avatarStyle: 'flex: none; width: ' + (top ? 44 : 36) + 'px; height: ' + (top ? 44 : 36) + 'px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: ' + (top ? 15 : 13) + 'px; background: ' + (top ? '#0F766E' : '#E6F5F3') + '; color: ' + (top ? '#FFFFFF' : '#115E59'),
+    roleStyle: 'align-self: flex-start; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; background: ' + rc[0] + '; color: ' + rc[1],
+    sentDot: 'width: 8px; height: 8px; border-radius: 50%; background: ' + SENT[c[3]],
+    cardStyle: 'width: 100%; ' + (top ? 'max-width: 420px; ' : '') + 'box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: ' + (top ? '14px 16px' : '12px 14px') + '; border-radius: 12px; background: #FFFFFF; border: ' + (top ? '2px solid #0F766E' : '1px solid #E2E8F0') + '; box-shadow: 0 1px 3px rgba(15,23,42,.06)' };
+}
+var ATYPE = {
+  call: { label: 'Call', glyph: '☎', bg: '#DDF3EF', fg: '#0F766E' },
+  email: { label: 'Email', glyph: '✉', bg: '#E8E6FB', fg: '#5B4BD6' },
+  meeting: { label: 'Meeting', glyph: '▦', bg: '#FDEFD3', fg: '#B45309' },
+  note: { label: 'Note', glyph: '≡', bg: '#EEF2F5', fg: '#475569' },
+  reminder: { label: 'Reminder', glyph: '⏰', bg: '#FEF3C7', fg: '#B45309' }
+};
+var ACTS = [
+  { id: 'a8', type: 'meeting', upcoming: true, time: '10:00 AM', date: '6 Nov', title: 'Delivery kick-off', summary: 'Hand over to the delivery team and agree the upgrade plan', when: '6 Nov 2026 · 10:00 – 11:30 AM', people: 'Noura Al-Qahtani, Sara Al-Dossary + 3 from delivery', notes: 'Introduce the project manager, confirm the cut-over window and hypercare start date.', tags: ['Handover', 'Delivery'] },
+  { id: 'a7', type: 'note', upcoming: false, time: '4:00 PM', date: '30 Oct', title: 'Contract signed', summary: 'Signed SOW received. Marked Closed Won.', when: '30 Oct 2026 · 4:00 PM', people: 'Ahmed Al-Mansoori', notes: 'Signed copy uploaded to Attachments. Customer order to be raised.', tags: ['Closed Won'] },
+  { id: 'a6', type: 'meeting', upcoming: false, time: '1:30 PM', date: '28 Oct', title: 'Final negotiation', summary: 'Commercial close-out with the CIO and procurement', when: '28 Oct 2026 · 1:30 – 2:15 PM', people: 'Faisal Al-Otaibi, Khalid Al-Harbi + 1 other', notes: 'Agreed SAR 937,000 including 3 months of hypercare. Contract to follow this week.', tags: ['Negotiation', 'Pricing'] },
+  { id: 'a5', type: 'email', upcoming: false, time: '9:30 AM', date: '3 Oct', title: 'Proposal sent', summary: 'Sent proposal v2 and pricing to Noura and Khalid', when: '3 Oct 2026 · 9:30 AM', people: 'Noura Al-Qahtani, Khalid Al-Harbi', notes: 'Proposal_v2.pdf and Pricing_sheet.xlsx attached.', tags: ['Proposal'] },
+  { id: 'a4', type: 'note', upcoming: false, time: '5:10 PM', date: '24 Sep', title: 'Pricing approach agreed', summary: 'Fixed price for the upgrade plus monthly hypercare', when: '24 Sep 2026 · 5:10 PM', people: 'Internal · pre-sales and delivery', notes: 'Margin approved by the practice head.', tags: ['Internal', 'Pricing'] },
+  { id: 'a3', type: 'meeting', upcoming: false, time: '2:00 PM', date: '2 Sep', title: 'Scope discussion', summary: 'Workshop with the ERP and Basis teams', when: '2 Sep 2026 · 2:00 – 3:30 PM', people: 'Noura Al-Qahtani, Sara Al-Dossary + 2 others', notes: 'Current ECC landscape reviewed. Sara raised downtime concerns for the cut-over.', tags: ['Discovery', 'Scope'] },
+  { id: 'a2', type: 'call', upcoming: false, time: '11:00 AM', date: '18 Aug', title: 'Qualification call', summary: 'Spoke with Noura about budget, timeline and decision process', when: '18 Aug 2026 · 11:00 AM', people: 'Noura Al-Qahtani', notes: 'Budget approved this FY. CIO is the final approver.', tags: ['Qualification'] },
+  { id: 'a1', type: 'email', upcoming: false, time: '10:30 AM', date: '12 Aug', title: 'Website enquiry received', summary: 'Inbound request for an SAP upgrade assessment', when: '12 Aug 2026 · 10:30 AM', people: 'Noura Al-Qahtani', notes: 'Initiative created from this enquiry.', tags: ['Inbound'] }
+];
+var MONTHS_S = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var TASKS = [
+  { id: 't1', title: 'Send signed SOW to finance', assignee: 'Ahmed Al-Mansoori', prio: 'High', due: '2026-10-31', done: false, fromStep: false },
+  { id: 't2', title: 'Create the customer order', assignee: 'Ahmed Al-Mansoori', prio: 'High', due: '2026-11-04', done: false, fromStep: true },
+  { id: 't3', title: 'Record why we won', assignee: 'Ahmed Al-Mansoori', prio: 'Medium', due: '2026-11-05', done: false, fromStep: true },
+  { id: 't4', title: 'Prepare the kick-off deck', assignee: 'Delivery PM', prio: 'Medium', due: '2026-11-05', done: false, fromStep: false },
+  { id: 't5', title: 'Send proposal v2 to the client', assignee: 'Ahmed Al-Mansoori', prio: 'High', due: '2026-10-03', done: true, fromStep: false }
+];
+var HIST = [
+  ['Active Dialogue', '12 Aug', 'lead', 0], ['Qualification', '18 Aug', 'lead', 6], ['Qualified', '25 Aug', 'lead', 7],
+  ['Opportunity Identification', '28 Aug', 'opp', 3], ['Client Meeting / Scope Discussion', '2 Sep', 'opp', 5], ['Solution Development', '10 Sep', 'opp', 8],
+  ['Proposal Preparation', '24 Sep', 'opp', 14], ['Proposal Submission', '3 Oct', 'opp', 9], ['Commercial Negotiation', '12 Oct', 'opp', 9],
+  ['Contract Finalization', '22 Oct', 'opp', 10], ['Closed Won', '30 Oct', 'won', 8]
+];
+var SHORTH = { 'Opportunity Identification': 'Opportunity identified', 'Client Meeting / Scope Discussion': 'Scope discussion' };
+var X1 = [7, 23, 39, 55, 71, 87];
+var X2 = [87, 69, 51, 33, 15];
+var FILES = [
+  ['Signed_SOW_Gulf_ERP_Upgrade.pdf', 'Contract', '1.8 MB', 'Ahmed Al-Mansoori', '30 Oct 2026'],
+  ['Proposal_v2.pdf', 'Proposal', '4.2 MB', 'Ahmed Al-Mansoori', '3 Oct 2026'],
+  ['Pricing_sheet.xlsx', 'Proposal', '96 KB', 'Ahmed Al-Mansoori', '3 Oct 2026'],
+  ['Scope_workshop_notes.docx', 'Meeting notes', '210 KB', 'Ahmed Al-Mansoori', '2 Sep 2026'],
+  ['Requirement_brief_from_client.pdf', 'Qualification', '640 KB', 'Ahmed Al-Mansoori', '12 Aug 2026']
+];
+var EXTCOL = { PDF: ['#FDE7E4', '#B42318'], XLSX: ['#DCFCE7', '#166534'], DOCX: ['#E0F2FE', '#075985'], PPTX: ['#FFEDD5', '#9A3412'] };
+var CATCOL = { 'Contract': ['#CCFBF1', '#115E59'], 'Proposal': ['#EDE9FE', '#5B21B6'], 'Qualification': ['#E0F2FE', '#075985'], 'Meeting notes': ['#F1F5F9', '#334155'] };
+var TABS = [['overview', 'Overview', ''], ['lines', 'Line items', '2'], ['contacts', 'Contacts', '4'], ['activities', 'Activities', '8'], ['tasks', 'Tasks', '5'], ['history', 'Stage history', ''], ['files', 'Attachments', '5']];
+function chev(first, current, bg, fg, w) {
+  var n = 10;
+  var clip = first ? 'polygon(0 0, calc(100% - ' + n + 'px) 0, 100% 50%, calc(100% - ' + n + 'px) 100%, 0 100%)'
+    : 'polygon(0 0, calc(100% - ' + n + 'px) 0, 100% 50%, calc(100% - ' + n + 'px) 100%, 0 100%, ' + n + 'px 50%)';
+  return 'flex: ' + (current ? '1.4 1 0' : '1 1 0') + '; min-width: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 14px 0 ' + (first ? '10px' : '18px') + '; margin-left: ' + (first ? '0' : '-6px') + '; font-size: 12px; white-space: nowrap; font-weight: ' + w + '; background: ' + bg + '; color: ' + fg + '; clip-path: ' + clip;
+}
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'overview', menuOpen: false, done: {} };
+  }
+  renderVals() {
+    var self = this, s = this.state;
+    var set = function (o) { return function () { self.setState(o); }; };
+    var stage = this.props.stage ?? 'Closed Won';
+    var lost = stage === 'Closed Lost', won = stage === 'Closed Won', isOpen = !won && !lost;
+    var effective = lost ? 'Closed Won' : stage;
+    var mainIdx = PH.findIndex(function (p) { return p[1].indexOf(effective) >= 0; });
+    var main = PH[mainIdx][0], list = PH[mainIdx][1], curPos = list.indexOf(effective);
+
+    var steps = list.map(function (n, i) {
+      var isFinal = n === 'Closed Won';
+      var name = isFinal && lost ? 'Closed Lost' : n;
+      var current = i === curPos, done = i < curPos, bg, fg, w;
+      if (current && isFinal) { bg = lost ? '#C2410C' : '#16A34A'; fg = '#FFFFFF'; w = 700; }
+      else if (current) { bg = '#0F766E'; fg = '#FFFFFF'; w = 700; }
+      else if (done) { bg = '#CCEDE8'; fg = '#115E59'; w = 600; }
+      else { bg = '#EEF2F5'; fg = '#5B6472'; w = 500; }
+      return { name: current ? name : (SHORT[name] || name), full: name + (CODE[name] ? ' · ' + CODE[name] : '') + (current ? ' (current)' : (done ? ' (done)' : '')),
+        done: done, current: current ? 'step' : 'false', style: chev(i === 0, current, bg, fg, w) };
+    });
+
+    var tabs = TABS.map(function (t) {
+      var on = s.tab === t[0];
+      return { label: t[1], count: t[2], hasCount: !!t[2], on: on, pick: set({ tab: t[0] }),
+        countStyle: 'margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; background: ' + (on ? '#FFFFFF' : '#EEF2F5') + '; color: ' + (on ? '#0F766E' : '#334155'),
+        style: 'height: 36px; padding: 0 14px; border: 0; border-radius: 7px; cursor: pointer; white-space: nowrap; font-size: 14px; background: ' + (on ? '#0F766E' : 'transparent') + '; color: ' + (on ? '#FFFFFF' : '#334155') + '; font-weight: ' + (on ? '600' : '500') };
+    });
+    var cur = TABS.filter(function (t) { return t[0] === s.tab; })[0];
+
+    var defs = NEXT[stage] || [];
+    var actions = defs.map(function (d, i) {
+      var key = stage + ':' + i, dn = !!s.done[key];
+      return { label: d[0], hint: d[1], done: dn,
+        style: 'display: block; font-weight: 600; font-size: 13px; ' + (dn ? 'text-decoration: line-through; color: #5B6472' : 'color: #0F172A'),
+        cardStyle: 'display: flex; gap: 10px; align-items: flex-start; cursor: pointer; padding: 9px 10px; border-radius: 8px; background: #FFFFFF; border: 1px solid ' + (dn ? '#B7E4DE' : '#99D6CF') + '; opacity: ' + (dn ? '.75' : '1'),
+        toggle: function () { var n = Object.assign({}, self.state.done); n[key] = !n[key]; self.setState({ done: n }); } };
+    });
+    var flat = PH[0][1].concat(PH[1][1], PH[2][1]);
+    var nextStage = flat[flat.indexOf(stage) + 1];
+    var mc = MAINCOL[main];
+    return {
+      steps: steps, stepsMinW: String(list.length * 96),
+      mainStatus: main, stageCount: lost ? 'Closed lost' : (won ? 'Closed won' : 'Stage ' + (curPos + 1) + ' of ' + list.length),
+      mainPillStyle: 'padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; background: ' + mc[0] + '; color: ' + mc[1],
+      subLabel: won ? '✓ Closed won' : (lost ? 'Closed lost' : main + ' · ' + stage),
+      subPillStyle: 'padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; background: ' + (won ? '#DCFCE7' : (lost ? '#FDE7D9' : mc[0])) + '; color: ' + (won ? '#166534' : (lost ? '#9A3412' : mc[1])),
+      code: CODE[stage] || '—', prob: PROB[stage] + '%',
+      closeLabel: isOpen ? 'Expected close' : 'Closed', ageLabel: isOpen ? 'Open for' : 'Sales cycle',
+      locked: !isOpen, isOpen: isOpen,
+      tabs: tabs, isOverview: s.tab === 'overview', tabName: cur[1],
+      dm: person(CONTACTS[0], true), committee: CONTACTS.slice(1).map(function (c) { return person(c, false); }),
+      iconBtn: 'width: 30px; height: 30px; border-radius: 8px; border: 1px solid #E2E8F0; display: inline-flex; align-items: center; justify-content: center; color: #334155; background: #FFFFFF',
+      coverage: [['Decision maker', true], ['Champion', true], ['Procurement', true], ['Technical', true], ['Finance', false]].map(function (c) {
+        return { label: c[0], mark: c[1] ? '✓' : '+', style: 'padding: 3px 10px; border-radius: 999px; font-weight: 600; ' + (c[1] ? 'background: #E6F5F3; color: #115E59' : 'background: #FFF7E6; color: #92400E; border: 1px dashed #F5C77A') };
+      }),
+      logOpen: !!s.logOpen, toggleLog: function () { self.setState({ logOpen: !self.state.logOpen }); },
+      logTypes: ['call', 'email', 'meeting', 'note', 'reminder'].map(function (t) { return { label: ATYPE[t].label, glyph: ATYPE[t].glyph, tile: 'width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; background: ' + ATYPE[t].bg + '; color: ' + ATYPE[t].fg }; }),
+      actFilters: [['all', 'All'], ['call', 'Calls'], ['email', 'Emails'], ['meeting', 'Meetings'], ['note', 'Notes']].map(function (f) {
+        var on = (s.actType || 'all') === f[0];
+        return { label: f[1], count: String(f[0] === 'all' ? ACTS.length : ACTS.filter(function (a) { return a.type === f[0]; }).length), on: on, pick: set({ actType: f[0] }),
+          style: 'height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; border: 1px solid ' + (on ? '#0F766E' : '#E2E8F0') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') };
+      }),
+      acts: (function () {
+        var list = ACTS.filter(function (a) { return (s.actType || 'all') === 'all' || a.type === s.actType; });
+        var openId = s.actOpen === undefined ? 'a6' : s.actOpen, lastHeader = '';
+        return list.map(function (a) {
+          var t = ATYPE[a.type], open = openId === a.id, up = a.upcoming;
+          var header = up ? 'UPCOMING' : 'PAST';
+          var hasHeader = header !== lastHeader; lastHeader = header;
+          var accent = up ? '#D97706' : (open ? '#0F766E' : '#5B6472');
+          return {
+            hasHeader: hasHeader, header: header,
+            headerStyle: 'font-size: 11px; font-weight: 700; letter-spacing: .08em; color: ' + (up ? '#92400E' : '#5B6472') + '; padding: ' + (header === 'PAST' ? '10px' : '0') + ' 0 6px 98px',
+            time: a.time, date: a.date, open: open, pick: function () { self.setState({ actOpen: open ? null : a.id }); },
+            timeStyle: 'font-size: 14px; font-weight: 600; color: ' + accent,
+            dateStyle: 'font-size: 12px; color: ' + (up ? '#B45309' : (open ? '#0F766E' : '#5B6472')),
+            dotStyle: 'position: absolute; left: ' + (open ? 3 : 5) + 'px; top: ' + (open ? 15 : 17) + 'px; width: ' + (open ? 16 : 12) + 'px; height: ' + (open ? 16 : 12) + 'px; border-radius: 50%; box-sizing: border-box; background: ' + (up ? '#F59E0B' : (open ? '#0F766E' : '#FFFFFF')) + '; border: ' + (up || open ? '3px solid #FFFFFF' : '2px solid #CBD5E1') + '; box-shadow: ' + (up ? '0 0 0 2px #FCD34D' : (open ? '0 0 0 2px #99D6CF' : 'none')),
+            glyph: t.glyph,
+            tileStyle: 'width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 18px; background: ' + t.bg + '; color: ' + t.fg + '; box-shadow: 0 2px 6px rgba(15,23,42,.08)',
+            cardStyle: 'display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 12px 14px; border-radius: 12px; background: ' + (open ? '#F2FAFB' : '#FFFFFF') + '; border: ' + (open ? '2px solid #5DB8AC' : '1px solid #E2E8F0') + '; box-shadow: 0 1px 3px rgba(15,23,42,.06)',
+            title: a.title, titleStyle: 'font-weight: 700; font-size: ' + (open ? '15px' : '14px') + '; color: ' + (open ? '#0F766E' : '#0F172A'),
+            status: up ? 'Upcoming' : 'Completed',
+            chipStyle: 'padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; ' + (up ? 'background: #FEF3C7; color: #92400E; border: 1px solid #FCD34D' : 'background: #E6F5F3; color: #115E59; border: 1px solid #B7E4DE'),
+            summary: a.summary, when: a.when, people: a.people, notes: a.notes, tags: a.tags,
+            k: { call: a.type === 'call', email: a.type === 'email', meeting: a.type === 'meeting', note: a.type === 'note' }
+          };
+        });
+      })(),
+      taskGroups: (function () {
+        var td = s.taskDone || {};
+        var items = TASKS.map(function (t) { var done = td[t.id] !== undefined ? td[t.id] : t.done; return Object.assign({}, t, { isDone: done }); });
+        var grp = [
+          ['Overdue', function (t) { return !t.isDone && t.due < '2026-11-03'; }, '#B42318'],
+          ['Due this week', function (t) { return !t.isDone && t.due >= '2026-11-03' && t.due <= '2026-11-08'; }, '#0F172A'],
+          ['Later', function (t) { return !t.isDone && t.due > '2026-11-08'; }, '#0F172A'],
+          ['Completed', function (t) { return t.isDone; }, '#5B6472']
+        ];
+        return grp.map(function (g) {
+          var l = items.filter(g[1]);
+          return { label: g[0], count: String(l.length), has: l.length > 0,
+            headStyle: 'font-size: 12px; font-weight: 700; letter-spacing: .04em; margin: 4px 0 6px; color: ' + g[2],
+            items: l.map(function (t) {
+              var d = new Date(t.due + 'T00:00:00'), over = !t.isDone && t.due < '2026-11-03';
+              var pc = t.prio === 'High' ? ['#FEE4E2', '#B42318'] : (t.prio === 'Medium' ? ['#FEF3C7', '#92400E'] : ['#F1F5F9', '#334155']);
+              return { title: t.title, assignee: t.assignee, fromStep: t.fromStep, done: t.isDone, prio: t.prio,
+                toggle: function () { var n = Object.assign({}, self.state.taskDone || {}); n[t.id] = !t.isDone; self.setState({ taskDone: n }); },
+                rowStyle: 'display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-top: 1px solid #EEF2F5; background: ' + (over ? '#FFF8F7' : '#FFFFFF'),
+                titleStyle: 'display: block; font-weight: 600; font-size: 14px; ' + (t.isDone ? 'text-decoration: line-through; color: #5B6472' : 'color: #0F172A'),
+                prioStyle: 'flex: none; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: ' + pc[0] + '; color: ' + pc[1] + '; opacity: ' + (t.isDone ? '.5' : '1'),
+                due: (over ? 'Overdue · ' : (t.isDone ? 'Done · ' : '')) + d.getDate() + ' ' + MONTHS_S[d.getMonth()],
+                dueStyle: 'flex: none; width: 120px; text-align: right; font-size: 13px; font-weight: ' + (over ? '700' : '500') + '; color: ' + (over ? '#B42318' : '#334155') };
+            })
+          };
+        }).filter(function (g) { return g.has; });
+      })(),
+      taskSummary: (function () { var td = s.taskDone || {}; var open = TASKS.filter(function (t) { return !(td[t.id] !== undefined ? td[t.id] : t.done); }); var over = open.filter(function (t) { return t.due < '2026-11-03'; }).length; return open.length + ' open' + (over ? ' · ' + over + ' overdue' : '') + ' · tasks here also appear in each owner’s Tasks list'; })(),
+      histViews: [['road', 'Road'], ['list', 'List']].map(function (v) { var on = (s.histView || 'road') === v[0]; return { label: v[1], on: on, pick: set({ histView: v[0] }), style: 'height: 100%; padding: 0 12px; border: 0; font-size: 13px; cursor: pointer; font-weight: ' + (on ? '600' : '500') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') }; }),
+      histRoad: (s.histView || 'road') === 'road', histList: s.histView === 'list',
+      histStats: [
+        { label: 'Total journey', value: '79 days', sub: '12 Aug → 30 Oct 2026', valStyle: 'font-size: 18px; font-weight: 700' },
+        { label: 'As a lead', value: '16 days', sub: '3 stages', valStyle: 'font-size: 18px; font-weight: 700; color: #0369A1' },
+        { label: 'As an opportunity', value: '63 days', sub: '7 stages to won', valStyle: 'font-size: 18px; font-weight: 700; color: #0F766E' },
+        { label: 'Longest stage', value: '14 days', sub: 'Solution Development', valStyle: 'font-size: 18px; font-weight: 700; color: #92400E' }
+      ],
+      roadAria: 'Stage journey: ' + HIST.map(function (h) { return h[0] + ' on ' + h[1]; }).join(', '),
+      stops: HIST.map(function (h, i) {
+        var row1 = i < 6, x = row1 ? X1[i] : X2[i - 6];
+        var col = h[2] === 'won' ? '#16A34A' : (h[2] === 'lead' ? '#0284C7' : '#0F766E');
+        var last = i === HIST.length - 1;
+        return { name: SHORTH[h[0]] || h[0], full: h[0], date: h[1], n: last ? '✓' : String(i + 1), labelAbove: row1, labelBelow: !row1,
+          wrapStyle: 'position: absolute; left: ' + x + '%; transform: translateX(-50%); width: 104px; text-align: center; display: flex; flex-direction: column; align-items: center; ' + (row1 ? 'top: 0; height: 152px; justify-content: flex-end' : 'top: ' + (last ? 288 : 292) + 'px'),
+          pinStyle: 'display: inline-flex; align-items: center; justify-content: center; width: ' + (last ? 34 : 26) + 'px; height: ' + (last ? 34 : 26) + 'px; border-radius: 50%; background: ' + col + '; color: #FFFFFF; font-weight: 700; font-size: 12px; border: 3px solid #FFFFFF; box-shadow: 0 2px 6px rgba(15,23,42,.25); box-sizing: border-box; flex: none' };
+      }),
+      segs: HIST.slice(1).map(function (h, j) {
+        var i = j + 1, a = i - 1, days = h[3];
+        var x, top;
+        if (i <= 5) { x = (X1[a] + X1[i]) / 2; top = 132; }
+        else if (i === 6) { x = 95.5; top = 214; }
+        else { x = (X2[a - 6] + X2[i - 6]) / 2; top = 298; }
+        var longest = days === 14;
+        return { label: days + 'd', title: days + ' days in ' + HIST[a][0],
+          style: 'position: absolute; left: ' + x + '%; top: ' + top + 'px; transform: translateX(-50%); padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 14px; ' + (longest ? 'background: #FDE68A; color: #78350F' : 'background: #FFFFFF; color: #334155') };
+      }),
+      signs: [
+        { label: 'LEAD', x: 3 }, { label: 'OPPORTUNITY', x: (X1[2] + X1[3]) / 2 }
+      ].map(function (g) { return { label: g.label, style: 'position: absolute; left: ' + g.x + '%; top: 92px; display: flex; flex-direction: column; align-items: ' + (g.x < 5 ? 'flex-start' : 'center') + '; transform: translateX(' + (g.x < 5 ? '0' : '-50%') + '); display: none', boardStyle: 'padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 800; letter-spacing: .08em; background: ' + (g.label === 'LEAD' ? '#0284C7' : '#0F766E') + '; color: #FFFFFF' }; }),
+      histRows: HIST.map(function (h, i) {
+        var next = HIST[i + 1];
+        return { name: h[0], code: CODE[h[0]] || '', date: h[1] + ' 2026', days: next ? String(next[3]) : '—', prob: (PROB[h[0]] !== undefined ? PROB[h[0]] : '') + '%',
+          dot: 'display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ' + (h[2] === 'won' ? '#16A34A' : (h[2] === 'lead' ? '#0284C7' : '#0F766E')) };
+      }),
+      fileFilters: ['All', 'Proposal', 'Contract', 'Qualification', 'Meeting notes'].map(function (c) { var on = (s.fileCat || 'All') === c; return { label: c, on: on, pick: set({ fileCat: c }), style: 'height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; border: 1px solid ' + (on ? '#0F766E' : '#E2E8F0') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') }; }),
+      files: FILES.filter(function (f) { return (s.fileCat || 'All') === 'All' || f[1] === s.fileCat; }).map(function (f) {
+        var ext = f[0].split('.').pop().toUpperCase(), ec = EXTCOL[ext] || ['#F1F5F9', '#334155'], cc = CATCOL[f[1]];
+        return { name: f[0], cat: f[1], ext: ext, meta: f[2] + ' · ' + f[3] + ' · ' + f[4],
+          tileStyle: 'width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; letter-spacing: .04em; background: ' + ec[0] + '; color: ' + ec[1],
+          catStyle: 'padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: ' + cc[0] + '; color: ' + cc[1] };
+      }),
+      on: { lines: s.tab === 'lines', contacts: s.tab === 'contacts', activities: s.tab === 'activities', tasks: s.tab === 'tasks', history: s.tab === 'history', files: s.tab === 'files' },
+      menuOpen: s.menuOpen, toggleMenu: function () { self.setState({ menuOpen: !self.state.menuOpen }); },
+      showHistory: set({ tab: 'history' }), toLines: set({ tab: 'lines' }),
+      bant: [{ k: 'Budget', v: 'Approved' }, { k: 'Authority', v: 'CIO' }, { k: 'Need', v: 'ERP Upgrade requirement' }, { k: 'Timeline', v: 'This FY' }],
+      classes: [{ k: 'SBU', v: 'Enterprise Applications' }, { k: 'PRACTICE', v: 'Application Services' }, { k: 'OFFERING', v: 'ERP Upgrade' }, { k: 'TECHNOLOGY', v: 'SAP' }, { k: 'VERTICAL', v: 'Banking' }],
+      actions: actions, doneCount: String(actions.filter(function (a) { return a.done; }).length), stepTotal: String(actions.length),
+      nextIntro: won ? 'Deal won. Finish the handover.' : (lost ? 'Deal lost. Capture what happened.' : 'To reach ' + nextStage + ':'),
+      primaryLabel: won ? 'Create customer order' : (lost ? 'Record loss reason' : (nextStage === 'Closed Won' ? 'Mark as won' : 'Move to ' + nextStage))
+    };
+  }
+}
+</script>
+</body>
+</html>

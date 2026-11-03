@@ -1,68 +1,103 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.enums import TargetStatus
+from app.schemas.enums import TargetDimension
 
 
 class TargetCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    """A target for exactly one dimension value: a geography, region, salesperson or classification value
+    (`classification_id` names the classification for the last)."""
+
     fy_id: UUID
-    status: TargetStatus = TargetStatus.DRAFT
-    annual: float = Field(gt=0)
-    quarters: list[float] = Field(min_length=4, max_length=4)
-    org_unit_id: UUID | None = None
-    include_sub_units: bool = True
-    salesperson_id: UUID | None = None
-    dimensions: dict[UUID, UUID | None] = {}
-    notes: str | None = None
+    quarter: int = Field(ge=1, le=4)
+    dimension: TargetDimension
+    value_id: UUID
+    classification_id: UUID | None = None
+    target_value: float = Field(ge=0)
+    currency: str = "USD"
+    remarks: str | None = None
 
 
 class TargetUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    fy_id: UUID | None = None
-    status: TargetStatus | None = None
-    annual: float | None = Field(default=None, gt=0)
-    quarters: list[float] | None = Field(default=None, min_length=4, max_length=4)
-    org_unit_id: UUID | None = None
-    include_sub_units: bool | None = None
-    salesperson_id: UUID | None = None
-    dimensions: dict[UUID, UUID | None] | None = None
-    notes: str | None = None
+    """A revision: value, currency and remarks. Period and dimension value are fixed once created."""
 
-
-class Achievement(BaseModel):
-    """Per-quarter arrays are index 0..3 = Q1..Q4 of the target's financial year."""
-
-    won_by_quarter: list[float]
-    open_by_quarter: list[float]
-    weighted_by_quarter: list[float]
-    won: float
-    open: float
-    weighted: float
-    pct: float
-    remaining: float
-    # Open pipeline / remaining target; null when nothing remains.
-    coverage: float | None = None
+    target_value: float | None = Field(default=None, ge=0)
+    currency: str | None = None
+    remarks: str | None = None
 
 
 class TargetRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: UUID
-    name: str
+    code: str
     fy_id: UUID
-    status: TargetStatus
-    annual: float
-    quarters: list[float]
-    org_unit_id: UUID | None = None
-    include_sub_units: bool
-    salesperson_id: UUID | None = None
-    dimensions: dict[UUID, UUID]
-    notes: str | None = None
-    scope_label: str
+    fy_label: str = ""
+    quarter: int
+    period_label: str = ""
+    period_start: date | None = None
+    period_end: date | None = None
+    dimension: TargetDimension
+    value_id: UUID
+    value_label: str = ""
+    classification_id: UUID | None = None
+    classification_name: str = ""
+    target_value: float
+    currency: str
+    remarks: str | None = None
+    # Target vs Achievement, USD. achievement_pct is None (shown "N/A") when the target is 0.
+    target_usd: float = 0
+    achievement_usd: float = 0
+    achievement_pct: float | None = None
+    variance_usd: float = 0
+    won_count: int = 0
+    can_edit: bool = False
     created_by: UUID
-    created_by_name: str = ""
+    updated_by: UUID
     created_at: datetime
     updated_at: datetime
-    achievement: Achievement
+
+
+class PlanCell(BaseModel):
+    """One quarter of a plan row: its target (if any) and that value's bookings in the quarter."""
+
+    quarter: int
+    target_id: UUID | None = None
+    code: str = ""
+    target_value: float | None = None  # in `currency`; None = no target
+    currency: str | None = None
+    remarks: str | None = None
+    target_usd: float | None = None
+    achievement_usd: float = 0
+    achievement_pct: float | None = None
+    won_count: int = 0
+
+
+class PlanRow(BaseModel):
+    """One dimension value across the four quarters of a financial year (annual = sum of quarter targets)."""
+
+    value_id: UUID
+    label: str
+    sub: str = ""
+    is_active: bool = True
+    quarters: list[PlanCell]
+    annual_target_usd: float | None = None
+    annual_achievement_usd: float = 0
+    achievement_pct: float | None = None
     can_edit: bool = False
+
+
+class PlanCellChange(BaseModel):
+    value_id: UUID
+    quarter: int = Field(ge=1, le=4)
+    target_value: float | None = Field(default=None, ge=0)  # None deletes the quarter's target
+    remarks: str | None = None  # applied only when sent
+
+
+class PlanSave(BaseModel):
+    fy_id: UUID
+    dimension: TargetDimension
+    classification_id: UUID | None = None
+    currency: str = "USD"  # for new targets; existing ones keep theirs
+    cells: list[PlanCellChange] = Field(min_length=1, max_length=2000)

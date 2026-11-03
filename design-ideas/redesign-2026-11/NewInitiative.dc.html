@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New Sales Initiative</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button,select,input,textarea{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#0F172A;min-width:0}
+.fld input,.fld select,.fld textarea{height:40px;padding:0 10px;border:1px solid #CBD5E1;border-radius:8px;background:#FFFFFF;font-size:14px;font-weight:400;color:#0F172A;box-sizing:border-box;width:100%}
+.fld textarea{height:auto;min-height:72px;padding:8px 10px;resize:vertical}
+.fld input:focus,.fld select:focus,.fld textarea:focus{outline:2px solid #14B8A6;outline-offset:0;border-color:#0F766E}
+.hint{font-size:12px;font-weight:400;color:#5B6472}
+.req{color:#B42318}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px; min-width: 220px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E; display: flex; align-items: center; justify-content: center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+      </div>
+      <div>
+        <div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div>
+        <div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div>
+      </div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">
+      <div style="text-align: right"><div style="font-weight: 600">Arvind Rao</div><div style="font-size: 12px; color: #5B6472">Sales Head</div></div>
+      <div style="width: 40px; height: 40px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">AR</div>
+    </div>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; align-items: stretch">
+    <nav aria-label="Main" style="flex: 1 1 220px; max-width: 240px; min-width: 200px; background: #0B3B3C; color: #CFE3E1; padding: 20px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">DASHBOARDS</div>
+      <a href="Main.dc.html" style="padding: 10px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Pipeline &amp; Forecast</a>
+      <a href="Performance.dc.html" style="padding: 10px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Sales Performance</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">SALES</div>
+      <a href="Initiatives.dc.html" aria-current="page" style="padding: 9px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">Sales Initiatives</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Activities</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Tasks</a>
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 18px 12px 6px">CUSTOMERS</div>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Accounts</a>
+      <a href="#" style="padding: 9px 12px; color: #E6F2F1; text-decoration: none; border-radius: 8px">Contacts</a>
+    </nav>
+
+    <main style="flex: 999 1 560px; min-width: 0; padding: 20px 32px 48px; box-sizing: border-box">
+      <form aria-label="New sales initiative" style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px">
+
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+          <div style="flex: 1 1 320px">
+            <div style="font-size: 13px; color: #5B6472"><a href="Initiatives.dc.html" style="color: #5B6472; text-decoration: none">Sales Initiatives</a> <span aria-hidden="true">›</span> New</div>
+            <h1 style="margin: 2px 0 0; font-size: 24px">New sales initiative</h1>
+            <div style="color: #5B6472; font-size: 13px">One record from first interest to closure. Start with what you know; you can add the rest as it progresses.</div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+
+          <!-- Form column -->
+          <div style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+            <!-- 1 Status -->
+            <section aria-labelledby="s1" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+              <h2 id="s1" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">1</span>Where is it today?</h2>
+              <div role="radiogroup" aria-label="Main status" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px">
+                <sc-for list="{{ statusOpts }}" as="so" hint-placeholder-count="3">
+                  <button type="button" role="radio" aria-checked="{{ so.on }}" onClick="{{ so.pick }}" style="{{ so.style }}">
+                    <span style="display: flex; align-items: center; gap: 8px; font-weight: 700"><span style="{{ so.radioStyle }}"></span>{{ so.label }}</span>
+                    <span style="font-size: 12px; color: #5B6472; font-weight: 400">{{ so.desc }}</span>
+                  </button>
+                </sc-for>
+              </div>
+              <div>
+                <div style="font-size: 13px; font-weight: 600; margin-bottom: 6px">Sub-stage</div>
+                <div role="radiogroup" aria-label="Sub-stage" style="display: flex; flex-wrap: wrap; gap: 6px">
+                  <sc-for list="{{ subOpts }}" as="sb" hint-placeholder-count="3">
+                    <button type="button" role="radio" aria-checked="{{ sb.on }}" onClick="{{ sb.pick }}" style="{{ sb.style }}">{{ sb.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+            </section>
+
+            <!-- 2 Account & ownership -->
+            <section aria-labelledby="s2" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+              <h2 id="s2" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">2</span>Account &amp; ownership</h2>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px">
+                <label class="fld">Account <span class="req" aria-hidden="true" style="position: absolute; left: -9999px">required</span>
+                  <select value="{{ account }}" onChange="{{ onAccount }}" required="required">
+                    <option value="">Search approved accounts…</option>
+                    <sc-for list="{{ accountOpts }}" as="ao" hint-placeholder-count="5"><option value="{{ ao }}">{{ ao }}</option></sc-for>
+                  </select>
+                  <span class="hint">Only approved accounts · <a href="#">Request a new account</a></span>
+                </label>
+                <label class="fld">Sales owner
+                  <select value="{{ owner }}" onChange="{{ onOwner }}">
+                    <sc-for list="{{ ownerOpts }}" as="oo" hint-placeholder-count="5"><option value="{{ oo }}">{{ oo }}</option></sc-for>
+                  </select>
+                  <span class="hint">{{ teamHint }}</span>
+                </label>
+              </div>
+
+              <sc-if value="{{ hasAccount }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 12px 14px; background: #F8FAFB; border: 1px solid #E2E8F0; border-radius: 10px; font-size: 13px">
+                  <span style="width: 34px; height: 34px; border-radius: 8px; background: #E6F5F3; color: #115E59; font-weight: 700; display: flex; align-items: center; justify-content: center">{{ acct.initials }}</span>
+                  <span style="flex: 1 1 200px"><b>{{ account }}</b><span style="display: block; color: #5B6472">{{ acct.meta }}</span></span>
+                  <span style="font-size: 12px; color: #115E59; background: #E6F5F3; padding: 3px 8px; border-radius: 999px; font-weight: 600">Geography, region, vertical and currency filled from the account</span>
+                </div>
+              </sc-if>
+              <sc-if value="{{ hasDupes }}" hint-placeholder-val="{{ false }}">
+                <div role="status" style="padding: 12px 14px; background: #FFF7E6; border: 1px solid #F5C77A; border-radius: 10px; font-size: 13px; color: #78350F">
+                  <b>{{ dupeTitle }}</b> Check it isn't already being tracked.
+                  <ul style="margin: 6px 0 0; padding-left: 18px">
+                    <sc-for list="{{ dupes }}" as="d" hint-placeholder-count="2"><li><a href="#" style="color: #78350F; font-weight: 600">{{ d.name }}</a> · {{ d.meta }}</li></sc-for>
+                  </ul>
+                </div>
+              </sc-if>
+
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px">
+                <label class="fld">What are we selling?
+                  <select value="{{ offering }}" onChange="{{ onOffering }}">
+                    <option value="">Choose an offering…</option>
+                    <sc-for list="{{ offeringOpts }}" as="of" hint-placeholder-count="5"><option value="{{ of }}">{{ of }}</option></sc-for>
+                  </select>
+                  <span class="hint">Used for the name and classification</span>
+                </label>
+                <label class="fld">Initiative name
+                  <input type="text" value="{{ name }}" onInput="{{ onName }}" placeholder="{{ namePlaceholder }}">
+                  <span class="hint">{{ nameHint }}</span>
+                </label>
+              </div>
+              <sc-if value="{{ showSuggest }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; gap: 8px; align-items: center; font-size: 13px; margin-top: -6px">
+                  <span style="color: #5B6472">Suggested:</span>
+                  <button type="button" onClick="{{ useSuggest }}" style="height: 30px; padding: 0 10px; border: 1px solid #99D6CF; background: #E6F5F3; color: #115E59; border-radius: 999px; font-weight: 600; cursor: pointer; font-size: 13px">{{ suggested }}</button>
+                </div>
+              </sc-if>
+            </section>
+
+            <!-- 3 Value & forecast -->
+            <section aria-labelledby="s3" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+              <h2 id="s3" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">3</span>Value &amp; forecast <span class="hint" style="font-weight: 400">{{ valueHint }}</span></h2>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px">
+                <div class="fld">
+                  <label for="val">Estimated value</label>
+                  <div style="display: flex">
+                    <label for="cur" style="position: absolute; left: -9999px">Currency</label>
+                    <select id="cur" value="{{ currency }}" onChange="{{ onCurrency }}" style="width: 84px; border-radius: 8px 0 0 8px; border-right: 0">
+                      <sc-for list="{{ curOpts }}" as="co" hint-placeholder-count="5"><option value="{{ co }}">{{ co }}</option></sc-for>
+                    </select>
+                    <input id="val" type="number" min="0" value="{{ value }}" onInput="{{ onValue }}" placeholder="0" style="border-radius: 0 8px 8px 0">
+                  </div>
+                  <span class="hint num">{{ usdHint }}</span>
+                </div>
+                <label class="fld">Expected close date
+                  <input type="date" value="{{ close }}" onInput="{{ onClose }}">
+                  <span class="hint">{{ closeHint }}</span>
+                </label>
+                <label class="fld">Probability
+                  <div style="display: flex; align-items: center; gap: 8px">
+                    <input type="number" min="0" max="100" value="{{ prob }}" onInput="{{ onProb }}" style="width: 90px">
+                    <span style="font-weight: 400">%</span>
+                    <sc-if value="{{ probEdited }}" hint-placeholder-val="{{ false }}">
+                      <button type="button" onClick="{{ resetProb }}" style="border: 0; background: transparent; color: #0F766E; font-weight: 600; cursor: pointer; font-size: 12px; padding: 0">Reset</button>
+                    </sc-if>
+                  </div>
+                  <span class="hint">{{ probHint }}</span>
+                </label>
+              </div>
+            </section>
+
+            <!-- 4 Next step -->
+            <section aria-labelledby="s4" style="background: #ECF8F6; border: 2px solid #0F766E; border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+              <h2 id="s4" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">4</span>Next step</h2>
+              <div style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); gap: 14px">
+                <label class="fld">What happens next?
+                  <input type="text" value="{{ next }}" onInput="{{ onNext }}" placeholder="{{ nextPlaceholder }}">
+                </label>
+                <label class="fld">Follow-up date
+                  <input type="date" value="{{ follow }}" onInput="{{ onFollow }}">
+                </label>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: #115E59">
+                <span>Quick picks:</span>
+                <sc-for list="{{ nextPicks }}" as="np" hint-placeholder-count="3">
+                  <button type="button" onClick="{{ np.pick }}" style="height: 28px; padding: 0 10px; border: 1px solid #99D6CF; background: #FFFFFF; color: #115E59; border-radius: 999px; cursor: pointer; font-size: 12px">{{ np.label }}</button>
+                </sc-for>
+              </div>
+            </section>
+
+            <!-- 5 Qualification -->
+            <section aria-labelledby="s5" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
+              <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline">
+                <h2 id="s5" style="margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px"><span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center">5</span>Qualification (BANT)</h2>
+                <span class="hint">{{ bantHint }}</span>
+              </div>
+              <label class="fld">Need / business requirement <span class="hint">{{ needHint }}</span>
+                <textarea value="{{ need }}" onInput="{{ onNeed }}" placeholder="What problem does the client want solved?"></textarea>
+              </label>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px">
+                <label class="fld">Budget<select><option>Unknown</option><option>Indicated</option><option>Approved</option></select></label>
+                <label class="fld">Authority<input type="text" placeholder="e.g. CIO"></label>
+                <label class="fld">Timeline<select><option>Unknown</option><option>This quarter</option><option>This FY</option><option>Next FY</option></select></label>
+              </div>
+            </section>
+
+            <!-- 6 More details (collapsible) -->
+            <section aria-labelledby="s6" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 0">
+              <button type="button" id="s6" onClick="{{ toggleMore }}" aria-expanded="{{ showMore }}" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 16px 20px; border: 0; background: transparent; cursor: pointer; font: inherit; color: inherit; text-align: left">
+                <span style="width: 24px; height: 24px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600">6</span>
+                <span style="flex: 1"><span style="font-weight: 700; font-size: 16px">Classification, team &amp; notes</span><span style="display: block; font-size: 12px; color: #5B6472">{{ moreSummary }}</span></span>
+                <span aria-hidden="true" style="font-size: 18px; color: #5B6472">{{ moreChevron }}</span>
+              </button>
+              <sc-if value="{{ showMore }}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 0 20px 20px; display: flex; flex-direction: column; gap: 14px">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px">
+                    <label class="fld">Lead type<select><option>{{ leadType }}</option><option>Existing Account New Lead</option><option>Green Field Lead</option></select></label>
+                    <label class="fld">Lead source<select><option>Not set</option><option>Website</option><option>Referral</option><option>Event / Conference</option><option>Partner</option><option>Cold Outreach</option><option>LinkedIn</option><option>Inbound Call</option></select></label>
+                    <label class="fld">Business category<select><option>{{ bizCat }}</option><option>Existing Customer – Existing Business</option><option>Existing Customer – New Business</option><option>New Customer – New Business</option></select></label>
+                    <label class="fld">Accountable sales team<select><option>{{ teamAuto }}</option><option>APAC Sales</option><option>India Enterprise</option><option>India Strategic Accounts</option><option>Middle East Enterprise</option><option>Middle East Strategic Accounts</option></select></label>
+                    <label class="fld">Geography<select><option>{{ acct.geo }}</option><option>APAC</option><option>India</option><option>Middle East</option></select></label>
+                    <label class="fld">Region<select><option>{{ acct.region }}</option></select></label>
+                    <label class="fld">Vertical<select><option>{{ acct.vertical }}</option><option>Banking</option><option>Energy</option><option>Manufacturing</option><option>Healthcare</option><option>Retail</option></select></label>
+                    <label class="fld">SBU<select><option>Select…</option><option>Digital</option><option>Infrastructure</option><option>Enterprise Applications</option></select></label>
+                    <label class="fld">Practice / service line<select><option>Not set</option><option>AI &amp; Data</option><option>Cybersecurity</option><option>Cloud</option><option>Application Services</option><option>Managed Services</option></select></label>
+                    <label class="fld">Technology<select><option>Not set</option><option>Microsoft Azure</option><option>AWS</option><option>SAP</option><option>OpenAI</option></select></label>
+                  </div>
+                  <div class="fld">Contributors <span class="hint">Presales, delivery and others · no booking credit</span>
+                    <button type="button" style="align-self: flex-start; height: 34px; padding: 0 12px; border: 1px dashed #CBD5E1; background: #FFFFFF; border-radius: 6px; cursor: pointer; color: #334155; font-size: 13px; font-weight: 500">+ Add contributor</button>
+                  </div>
+                  <label class="fld">Description / remarks<textarea placeholder="Anything the team should know"></textarea></label>
+                </div>
+              </sc-if>
+            </section>
+          </div>
+
+          <!-- Summary rail -->
+          <aside aria-label="Summary" style="flex: 1 1 300px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 16px">
+            <section style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+              <div style="font-size: 11px; font-weight: 600; letter-spacing: .06em; color: #5B6472">PREVIEW</div>
+              <div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px">
+                  <span style="{{ mainPill }}">{{ status }}</span><span style="padding: 2px 8px; border-radius: 999px; background: #F1F5F9; color: #334155; font-size: 12px; font-weight: 600">{{ sub }}</span>
+                </div>
+                <div style="font-weight: 700; font-size: 16px; line-height: 1.3">{{ previewName }}</div>
+                <div style="font-size: 13px; color: #5B6472">{{ previewAccount }}</div>
+              </div>
+              <dl class="num" style="margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px">
+                <dt style="color: #5B6472">Value</dt><dd style="margin: 0; text-align: right; font-weight: 600">{{ previewValue }}</dd>
+                <dt style="color: #5B6472">Weighted</dt><dd style="margin: 0; text-align: right; font-weight: 600; color: #0F766E">{{ previewWeighted }}</dd>
+                <dt style="color: #5B6472">Forecast in</dt><dd style="margin: 0; text-align: right; font-weight: 600">{{ previewQuarter }}</dd>
+                <dt style="color: #5B6472">Owner</dt><dd style="margin: 0; text-align: right">{{ owner }}</dd>
+              </dl>
+            </section>
+
+            <section style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; justify-content: space-between; align-items: baseline">
+                <div style="font-weight: 700">Needed to create a {{ statusLower }}</div>
+                <span class="num" style="font-size: 12px; font-weight: 700; color: {{ reqColor }}">{{ reqDone }}/{{ reqTotal }}</span>
+              </div>
+              <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+                <sc-for list="{{ reqs }}" as="rq" hint-placeholder-count="4">
+                  <li style="display: flex; gap: 8px; align-items: center">
+                    <span style="{{ rq.dotStyle }}">{{ rq.mark }}</span><span style="{{ rq.textStyle }}">{{ rq.label }}</span>
+                  </li>
+                </sc-for>
+              </ul>
+              <div class="hint">Switch the status above to see what each stage needs.</div>
+            </section>
+
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <button type="button" disabled="{{ cantCreate }}" style="{{ createStyle }}">Create initiative</button>
+              <button type="button" disabled="{{ cantCreate }}" style="{{ createLinesStyle }}">Create &amp; add line items</button>
+              <a href="Initiatives.dc.html" style="text-align: center; font-weight: 600; font-size: 14px; padding: 8px">Cancel</a>
+              <div class="hint" style="text-align: center">Attachments can be added after the initiative is created.</div>
+            </div>
+          </aside>
+        </div>
+      </form>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2000}}'>
+var TODAY = new Date('2026-11-03T00:00:00');
+var SUBS = { Prospect: ['Identified', 'Initial Contact', 'Engaged'], Lead: ['Active Dialogue', 'Qualification', 'Qualified'], Opportunity: ['Opportunity Identification', 'Client Meeting / Scope Discussion', 'Solution Development', 'Proposal Preparation', 'Proposal Submission', 'Commercial Negotiation', 'Contract Finalization'] };
+var DESC = { Prospect: 'A target account or contact. No confirmed interest yet.', Lead: 'The client has shown interest. Qualifying need and budget.', Opportunity: 'A specific requirement we are pursuing with a solution.' };
+var PROB = { 'Identified': 5, 'Initial Contact': 5, 'Engaged': 10, 'Active Dialogue': 10, 'Qualification': 15, 'Qualified': 20, 'Opportunity Identification': 25, 'Client Meeting / Scope Discussion': 30, 'Solution Development': 35, 'Proposal Preparation': 50, 'Proposal Submission': 60, 'Commercial Negotiation': 75, 'Contract Finalization': 90 };
+var CODE = { 'Opportunity Identification': 'L3', 'Client Meeting / Scope Discussion': 'L3', 'Solution Development': 'L3', 'Proposal Preparation': 'L2', 'Proposal Submission': 'L2', 'Commercial Negotiation': 'L1', 'Contract Finalization': 'L1' };
+var MAINCOL = { Prospect: ['#F1F5F9', '#334155'], Lead: ['#E0F2FE', '#075985'], Opportunity: ['#EDE9FE', '#5B21B6'] };
+var RATE = { USD: 1, SAR: 3.75, AED: 3.6725, INR: 83.36, OMR: 0.3846 };
+var ACCOUNTS = {
+  'Al Noor Retail Group': { short: 'Al Noor', geo: 'Middle East', region: 'UAE', vertical: 'Retail', cur: 'AED' },
+  'Deccan Manufacturing Ltd': { short: 'Deccan', geo: 'India', region: 'Select region', vertical: 'Manufacturing', cur: 'INR' },
+  'Gulf National Bank': { short: 'Gulf National', geo: 'Middle East', region: 'Saudi Arabia', vertical: 'Banking', cur: 'SAR' },
+  'Indus Finance Corporation': { short: 'Indus', geo: 'India', region: 'Select region', vertical: 'Banking', cur: 'INR' },
+  'Kaveri Pharma': { short: 'Kaveri', geo: 'India', region: 'Select region', vertical: 'Healthcare', cur: 'INR' },
+  'Lotus Retail India': { short: 'Lotus', geo: 'India', region: 'Select region', vertical: 'Retail', cur: 'INR' },
+  'Oman Energy Corporation': { short: 'Oman Energy', geo: 'Middle East', region: 'Oman', vertical: 'Energy', cur: 'OMR' },
+  'Riyadh Petrochemicals': { short: 'Riyadh Petro', geo: 'Middle East', region: 'Saudi Arabia', vertical: 'Energy', cur: 'SAR' },
+  'Singapore Metro Bank': { short: 'Singapore Metro', geo: 'APAC', region: 'Singapore', vertical: 'Banking', cur: 'USD' },
+  'Straits Energy Pte Ltd': { short: 'Straits Energy', geo: 'APAC', region: 'Singapore', vertical: 'Energy', cur: 'USD' },
+  'Sundaram Healthcare': { short: 'Sundaram', geo: 'India', region: 'Select region', vertical: 'Healthcare', cur: 'INR' }
+};
+var EXISTING = [
+  ['Gulf National Bank', 'Gulf – ERP Upgrade', 'Closed Won · 30 Oct 2026', true, 'ERP Upgrade'],
+  ['Gulf National Bank', 'Gulf – Customer Portal', 'Proposal Submission · Ahmed Al-Mansoori', false, 'Customer Portal'],
+  ['Lotus Retail India', 'Lotus – ERP Upgrade', 'Commercial Negotiation · Vikram Iyer', false, 'ERP Upgrade'],
+  ['Lotus Retail India', 'Lotus – Customer Portal', 'Lead · Active Dialogue · Vikram Iyer', false, 'Customer Portal'],
+  ['Lotus Retail India', 'Lotus – Customer Portal', 'Closed Won · 25 Aug 2026', true, 'Customer Portal'],
+  ['Kaveri Pharma', 'Kaveri – GenAI Assistant', 'Prospect · Engaged · Sneha Nair', false, 'GenAI Assistant'],
+  ['Kaveri Pharma', 'Kaveri – GenAI Assistant', 'Closed Won · 24 Sep 2026', true, 'GenAI Assistant'],
+  ['Singapore Metro Bank', 'Singapore – Identity & Access Management', 'Contract Finalization · Daniel Tan', false, 'Identity & Access Management'],
+  ['Singapore Metro Bank', 'Singapore – SOC-as-a-Service', 'Lead · Qualified · Daniel Tan', false, 'SOC-as-a-Service'],
+  ['Straits Energy Pte Ltd', 'Straits – Cloud Migration', 'Solution Development · Daniel Tan', false, 'Cloud Migration'],
+  ['Riyadh Petrochemicals', 'Riyadh – Infrastructure Managed Services', 'Commercial Negotiation · Ahmed Al-Mansoori', false, 'Infrastructure Managed Services'],
+  ['Riyadh Petrochemicals', 'Riyadh – Application Support', 'Closed Won · 9 Sep 2026', true, 'Application Support'],
+  ['Deccan Manufacturing Ltd', 'Deccan – Identity & Access Management', 'Solution Development · Ananya Reddy', false, 'Identity & Access Management'],
+  ['Indus Finance Corporation', 'Indus – Application Support', 'Proposal Preparation · Priya Sharma', false, 'Application Support'],
+  ['Oman Energy Corporation', 'Oman – Identity & Access Management', 'Prospect · Initial Contact · Omar Haddad', false, 'Identity & Access Management'],
+  ['Sundaram Healthcare', 'Sundaram – Cloud Migration', 'Prospect · Identified · Ananya Reddy', false, 'Cloud Migration'],
+  ['Al Noor Retail Group', 'Al – Disaster Recovery on Cloud', 'Lead · Qualification · Ahmed Al-Mansoori', false, 'Disaster Recovery on Cloud']
+];
+var OWNERS = { 'Arvind Rao': 'Several teams · choose one under Team', 'Ahmed Al-Mansoori': 'Middle East Enterprise', 'Ananya Reddy': 'India Strategic Accounts', 'Daniel Tan': 'APAC Sales', 'Mei Lin Wong': 'APAC Sales', 'Omar Haddad': 'Middle East Enterprise', 'Priya Sharma': 'India Enterprise', 'Sneha Nair': 'India Enterprise', 'Vikram Iyer': 'India Strategic Accounts' };
+var OFFERINGS = ['GenAI Assistant', 'Data Platform Modernization', 'SOC-as-a-Service', 'Identity & Access Management', 'Cloud Migration', 'Disaster Recovery on Cloud', 'Customer Portal', 'ERP Upgrade', 'Infrastructure Managed Services', 'Application Support'];
+var NEXTPICK = { Prospect: ['Send intro email', 'Book discovery call', 'Research account'], Lead: ['Qualification call', 'Share capability deck', 'Meet budget holder'], Opportunity: ['Scope workshop', 'Solution review', 'Submit proposal'] };
+var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function money(usd) { if (usd >= 1e6) return '$' + (usd / 1e6).toFixed(2) + 'M'; if (usd >= 1000) return '$' + (usd / 1000).toFixed(1) + 'K'; return '$' + Math.round(usd); }
+function quarter(d) {
+  var m = d.getMonth() + 1, y = d.getFullYear(), fy = m >= 4 ? y : y - 1;
+  var q = m >= 4 && m <= 6 ? 'Q1' : (m >= 7 && m <= 9 ? 'Q2' : (m >= 10 ? 'Q3' : 'Q4'));
+  return q + ' FY' + String(fy).slice(2) + '-' + String(fy + 1).slice(2);
+}
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { status: 'Lead', sub: 'Active Dialogue', account: 'Gulf National Bank', owner: 'Ahmed Al-Mansoori', offering: '', name: '', nameTouched: false,
+      currency: 'SAR', value: '', close: '', prob: null, next: '', follow: '', need: '', showMore: false };
+  }
+  renderVals() {
+    var self = this, s = this.state;
+    var set = function (o) { return function () { self.setState(o); }; };
+    var acc = ACCOUNTS[s.account];
+    var statuses = ['Prospect', 'Lead', 'Opportunity'];
+    var statusOpts = statuses.map(function (st) {
+      var on = s.status === st, c = MAINCOL[st];
+      return { label: st, desc: DESC[st], on: on, pick: set({ status: st, sub: SUBS[st][0], prob: null }),
+        radioStyle: 'width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: ' + (on ? '4px solid #0F766E' : '2px solid #94A3B8'),
+        style: 'display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px 14px; border-radius: 10px; cursor: pointer; font: inherit; color: #0F172A; background: ' + (on ? '#F0FAF8' : '#FFFFFF') + '; border: ' + (on ? '2px solid #0F766E' : '1px solid #CBD5E1') };
+    });
+    var subOpts = SUBS[s.status].map(function (x) {
+      var on = s.sub === x;
+      return { label: x + (CODE[x] ? ' · ' + CODE[x] : ''), on: on, pick: set({ sub: x, prob: null }),
+        style: 'height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: ' + (on ? '600' : '500') + '; border: 1px solid ' + (on ? '#0F766E' : '#CBD5E1') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') };
+    });
+
+    var defProb = PROB[s.sub];
+    var prob = s.prob === null ? defProb : s.prob;
+    var val = parseFloat(s.value) || 0;
+    var usd = val / RATE[s.currency];
+    var closeD = s.close ? new Date(s.close + 'T00:00:00') : null;
+
+    var suggested = acc && s.offering ? acc.short + ' – ' + s.offering : '';
+    var name = s.nameTouched ? s.name : suggested;
+
+    var dupes = EXISTING.filter(function (e) { return e[0] === s.account && !e[3]; }).map(function (e) { return { name: e[1], meta: e[2], same: e[4] === s.offering }; });
+    var sameOff = dupes.filter(function (d) { return d.same; }).length;
+    var hasWon = EXISTING.some(function (e) { return e[0] === s.account && e[3]; });
+
+    var needReq = s.status === 'Opportunity';
+    var reqDefs = [
+      ['Account', !!s.account, true], ['Sales owner', !!s.owner, true], ['Initiative name', !!name, true],
+      ['Estimated value', val > 0, s.status !== 'Prospect'], ['Next step', !!s.next, s.status !== 'Prospect'],
+      ['Offering', !!s.offering, s.status === 'Opportunity'], ['Expected close date', !!closeD, s.status === 'Opportunity'],
+      ['Specific requirement (Need)', s.need.trim().length > 0, needReq]
+    ].filter(function (r) { return r[2]; });
+    var reqDone = reqDefs.filter(function (r) { return r[1]; }).length;
+    var reqs = reqDefs.map(function (r) {
+      return { label: r[0], mark: r[1] ? '✓' : '', dotStyle: 'flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; ' + (r[1] ? 'background: #0F766E; color: #FFFFFF' : 'border: 2px solid #CBD5E1'),
+        textStyle: r[1] ? 'color: #5B6472' : 'color: #0F172A; font-weight: 600' };
+    });
+    var ok = reqDone === reqDefs.length;
+    var mc = MAINCOL[s.status];
+    var teamAuto = OWNERS[s.owner].indexOf('Several') === 0 ? 'Choose a team' : 'Automatic · ' + OWNERS[s.owner];
+
+    return {
+      statusOpts: statusOpts, subOpts: subOpts, status: s.status, statusLower: s.status.toLowerCase(), sub: s.sub,
+      account: s.account, accountOpts: Object.keys(ACCOUNTS), onAccount: function (e) { var a = ACCOUNTS[e.target.value]; self.setState({ account: e.target.value, currency: a ? a.cur : self.state.currency }); },
+      hasAccount: !!acc,
+      acct: acc ? { initials: acc.short.split(' ').map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase(), meta: acc.vertical + ' · ' + acc.geo + (acc.region.indexOf('Select') === 0 ? '' : ' › ' + acc.region) + ' · ' + acc.cur + (hasWon ? ' · existing customer' : ''), geo: acc.geo, region: acc.region, vertical: acc.vertical }
+        : { initials: '', meta: '', geo: 'Not set', region: 'Select a geography first', vertical: 'Not set' },
+      hasDupes: dupes.length > 0,
+      dupeTitle: sameOff ? 'This account already has an open initiative for ' + s.offering + '.' : s.account + ' has ' + dupes.length + ' open initiative' + (dupes.length === 1 ? '' : 's') + '.',
+      dupes: dupes,
+      owner: s.owner, ownerOpts: Object.keys(OWNERS), onOwner: function (e) { self.setState({ owner: e.target.value }); },
+      teamHint: 'Team: ' + OWNERS[s.owner], teamAuto: teamAuto,
+      offering: s.offering, offeringOpts: OFFERINGS, onOffering: function (e) { self.setState({ offering: e.target.value }); },
+      name: name, onName: function (e) { self.setState({ name: e.target.value, nameTouched: true }); },
+      namePlaceholder: acc ? acc.short + ' – [offering]' : 'Account – Offering',
+      nameHint: s.nameTouched ? 'Format: Account – Offering' : 'Filled in from account and offering. You can edit it.',
+      showSuggest: s.nameTouched && !!suggested && s.name !== suggested, suggested: suggested, useSuggest: set({ name: suggested, nameTouched: false }),
+      valueHint: '· a provisional value is fine until line items are added',
+      currency: s.currency, curOpts: ['USD', 'SAR', 'AED', 'INR', 'OMR'], onCurrency: function (e) { self.setState({ currency: e.target.value }); },
+      value: s.value, onValue: function (e) { self.setState({ value: e.target.value }); },
+      usdHint: val > 0 ? (s.currency === 'USD' ? 'Reported in USD' : '≈ ' + money(usd) + ' USD for reporting') : (acc ? 'Currency set from the account (' + acc.cur + ')' : 'Reported in USD'),
+      close: s.close, onClose: function (e) { self.setState({ close: e.target.value }); },
+      closeHint: closeD ? 'Forecast in ' + quarter(closeD) + (closeD < TODAY ? ' · this date has passed' : '') : (s.status === 'Opportunity' ? 'Needed for the quarterly forecast' : 'Optional until it becomes an opportunity'),
+      prob: String(prob), onProb: function (e) { self.setState({ prob: e.target.value === '' ? null : Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0)) }); },
+      probEdited: s.prob !== null && s.prob !== defProb, resetProb: set({ prob: null }),
+      probHint: s.prob !== null && s.prob !== defProb ? 'Changed from the ' + defProb + '% default for ' + s.sub : 'Default for ' + s.sub,
+      next: s.next, onNext: function (e) { self.setState({ next: e.target.value }); },
+      nextPlaceholder: 'e.g. ' + NEXTPICK[s.status][0],
+      nextPicks: NEXTPICK[s.status].map(function (n) { return { label: n, pick: set({ next: n }) }; }),
+      follow: s.follow, onFollow: function (e) { self.setState({ follow: e.target.value }); },
+      need: s.need, onNeed: function (e) { self.setState({ need: e.target.value }); },
+      needHint: needReq ? '· needed for an opportunity' : '· optional now',
+      bantHint: 'Unknown is fine. Fill it in as you learn more.',
+      showMore: s.showMore, toggleMore: function () { self.setState({ showMore: !self.state.showMore }); }, moreChevron: s.showMore ? '▴' : '▾',
+      moreSummary: (acc ? 'Geography, region and vertical from ' + s.account + ' · ' : '') + 'team ' + (teamAuto.indexOf('Automatic') === 0 ? 'set automatically' : 'to choose') + ' · lead source, SBU, practice, technology, contributors, notes',
+      leadType: hasWon ? 'Existing Account New Lead' : (acc ? 'Green Field Lead' : 'Not set'),
+      bizCat: hasWon ? 'Existing Customer – New Business' : (acc ? 'New Customer – New Business' : 'Not set'),
+      mainPill: 'padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: ' + mc[0] + '; color: ' + mc[1],
+      previewName: name || 'Untitled initiative', previewAccount: s.account || 'No account yet',
+      previewValue: val > 0 ? s.currency + ' ' + val.toLocaleString('en-US') + (s.currency === 'USD' ? '' : ' · ' + money(usd)) : '—',
+      previewWeighted: val > 0 ? money(usd * prob / 100) + ' at ' + prob + '%' : '—',
+      previewQuarter: closeD ? quarter(closeD) : 'No close date',
+      reqs: reqs, reqDone: String(reqDone), reqTotal: String(reqDefs.length), reqColor: ok ? '#166534' : '#92400E',
+      cantCreate: !ok,
+      createStyle: 'height: 44px; border: 0; border-radius: 8px; font-weight: 700; font-size: 15px; cursor: ' + (ok ? 'pointer' : 'not-allowed') + '; background: ' + (ok ? '#0F766E' : '#A7C4C0') + '; color: #FFFFFF',
+      createLinesStyle: 'height: 40px; border-radius: 8px; font-weight: 600; font-size: 14px; cursor: ' + (ok ? 'pointer' : 'not-allowed') + '; background: #FFFFFF; border: 1px solid ' + (ok ? '#0F766E' : '#CBD5E1') + '; color: ' + (ok ? '#0F766E' : '#5B6472')
+    };
+  }
+}
+</script>
+</body>
+</html>

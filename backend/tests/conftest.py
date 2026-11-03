@@ -18,14 +18,22 @@ from app.core.db import AsyncSessionLocal, Base, engine  # noqa: E402
 from app.core.session import SESSION_COOKIE_NAME, create_session_token  # noqa: E402
 from app.crud.users import user_crud  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models.config import AppSettings, Dimension, DimensionValue, FinancialYear  # noqa: E402
-from app.models.customers import Account  # noqa: E402
-from app.models.org import OrgUnit, OrgUnitMember  # noqa: E402
+from app.models.accounts import Account, Contact  # noqa: E402
+from app.models.config import AppSettings, Currency, FinancialYear  # noqa: E402
+from app.models.sales_structure import (  # noqa: E402
+    ClassificationValue,
+    ClassificationValueLink,
+    Geography,
+    Region,
+    SalesTeam,
+    SalesTeamMember,
+)
 from app.schemas.enums import RoleCode  # noqa: E402
 from app.schemas.users import UserCreate  # noqa: E402
 from scripts.baseline import seed_baseline  # noqa: E402
 
-# (key, role) - one row per fixture user. seller2 / manager2 exist to prove scoping.
+# (key, role) - one row per fixture user. seller2 / manager2 exist to prove scoping;
+# geohead is a salesperson who heads the Middle East geography.
 _USERS = {
     "admin": RoleCode.ADMIN,
     "head": RoleCode.SALES_HEAD,
@@ -33,7 +41,17 @@ _USERS = {
     "manager2": RoleCode.SALES_MANAGER,
     "seller": RoleCode.SALESPERSON,
     "seller2": RoleCode.SALESPERSON,
+    "geohead": RoleCode.SALESPERSON,
     "presales": RoleCode.PRESALES,
+    "finance": RoleCode.FINANCE,
+}
+
+# classification code -> [(value code, name, parent value code)]
+_VALUES = {
+    "SBU": [("DIGITAL", "Digital", None), ("INFRA", "Infrastructure", None)],
+    "PRACTICE": [("AI", "AI & Data", None), ("CLOUD", "Cloud", None)],
+    "OFFERING": [("GENAI", "GenAI Assistant", "AI"), ("MIGRATION", "Cloud Migration", "CLOUD")],
+    "VERTICAL": [("BANKING", "Banking", None), ("ENERGY", "Energy", None)],
 }
 
 
@@ -41,10 +59,12 @@ _USERS = {
 async def seeded_db():
     """Fresh schema + baseline config + a small sales world for every test.
 
-    Org: root <- unit_a (manager; member seller) and unit_b (manager2; member
-    seller2). One mandatory 'Geography' dimension (India / Middle East), one
-    optional 'Vertical' (Banking / Energy), the current FY (Apr–Mar) and one
-    account. Yields {key: id} for users and everything else created here."""
+    Teams: team_a (manager; member seller), team_b (manager2; member seller2).
+    Geographies: ME (head geohead; regions UAE, Oman) and IN (region India South).
+    Classifications SBU (mandatory), Practice, Offering (filtered by Practice),
+    Vertical with two values each. Currencies USD and INR (1 INR = 0.012 USD). The
+    current FY (Apr-Mar). Accounts: 'ABC Bank' (Approved, Banking, ME/UAE, owner
+    seller, contact 'Asha Rao') and 'Fresh Co' (Fresh). Yields {key: id}."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
@@ -56,6 +76,8 @@ async def seeded_db():
             ids[f"stage:{name}"] = stage_id
         for (category, label), lookup_id in base.lookups.items():
             ids[f"{category.value}:{label}"] = lookup_id
+        for code, cls_id in base.classifications.items():
+            ids[f"cls:{code}"] = cls_id
         for key, code in _USERS.items():
             user = await user_crud.create(
                 db,
@@ -64,6 +86,7 @@ async def seeded_db():
                 ),
             )
             ids[key] = user.id
+        db.add(Currency(id=uuid4(), code="INR", symbol="₹", rate_to_usd=0.012, is_active=True))
 
         today = date.today()
         fy_start = date(today.year if today.month >= 4 else today.year - 1, 4, 1)
@@ -74,38 +97,55 @@ async def seeded_db():
         ids["fy"] = fy.id
 
         now = datetime.now(UTC)
-        for key, parent in (("root", None), ("unit_a", "root"), ("unit_b", "root")):
-            unit = OrgUnit(
-                id=uuid4(), name=key, code=key.upper(), parent_id=ids.get(parent), description=None, is_active=True,
-                created_at=now, updated_at=now,
-            )
-            db.add(unit)
+        for key, name, head in (("geo:ME", "Middle East", "geohead"), ("geo:IN", "India", "head")):
+            geo = Geography(id=uuid4(), code=key[4:], name=name, head_id=ids[head], description=None, is_active=True,
+                            created_by=None, updated_by=None, created_at=now, updated_at=now)
+            db.add(geo)
+            ids[key] = geo.id
+        await db.flush()
+        for key, name, geo in (("reg:UAE", "UAE", "geo:ME"), ("reg:OMAN", "Oman", "geo:ME"), ("reg:SOUTH", "India South", "geo:IN")):
+            region = Region(id=uuid4(), code=key[4:], name=name, geography_id=ids[geo], head_id=None, description=None,
+                            is_active=True, created_by=None, updated_by=None, created_at=now, updated_at=now)
+            db.add(region)
+            ids[key] = region.id
+        for key, manager, members in (("team_a", "manager", ["seller"]), ("team_b", "manager2", ["seller2"])):
+            team = SalesTeam(id=uuid4(), code=key.upper(), name=key, manager_id=ids[manager], description=None,
+                             is_active=True, created_at=now, updated_at=now)
+            db.add(team)
             await db.flush()
-            ids[key] = unit.id
-        for unit, user, role in (
-            ("unit_a", "manager", "MANAGER"), ("unit_a", "seller", "MEMBER"),
-            ("unit_b", "manager2", "MANAGER"), ("unit_b", "seller2", "MEMBER"),
-        ):
-            db.add(OrgUnitMember(id=uuid4(), org_unit_id=ids[unit], user_id=ids[user], member_role=role))
-
-        for order, (name, mandatory, labels) in enumerate(
-            (("Geography", True, ("India", "Middle East")), ("Vertical", False, ("Banking", "Energy"))), start=1
-        ):
-            dim = Dimension(id=uuid4(), name=name, description=None, sort_order=order, is_active=True, is_mandatory=mandatory)
-            db.add(dim)
-            await db.flush()
-            ids[f"dim:{name}"] = dim.id
-            for i, label in enumerate(labels, start=1):
-                value = DimensionValue(id=uuid4(), dimension_id=dim.id, label=label, sort_order=i, is_active=True)
+            ids[key] = team.id
+            for member in members:
+                db.add(SalesTeamMember(id=uuid4(), team_id=team.id, user_id=ids[member]))
+        for cls_code, values in _VALUES.items():
+            for order, (code, name, parent) in enumerate(values, start=1):
+                value = ClassificationValue(id=uuid4(), classification_id=ids[f"cls:{cls_code}"], code=code, name=name,
+                                            description=None, sort_order=order, is_active=True)
                 db.add(value)
-                ids[f"val:{label}"] = value.id
+                await db.flush()
+                ids[f"val:{code}"] = value.id
+                if parent:
+                    db.add(ClassificationValueLink(id=uuid4(), value_id=value.id, parent_value_id=ids[f"val:{parent}"]))
 
-        account = Account(
-            id=uuid4(), name="ABC Bank", industry="Banking", geography="Middle East", owner_id=ids["seller"],
-            email=None, phone=None, city="Dubai", remarks=None, created_at=now, updated_at=now,
+        for key, code, name, status_, vertical in (("account", "ACC-T-1", "ABC Bank", "Approved", "val:BANKING"),
+                                                   ("fresh_account", "ACC-T-2", "Fresh Co", "Fresh", None)):
+            account = Account(
+                id=uuid4(), code=code, name=name, owner_id=ids["seller"], account_type_id=None, parent_account_id=None,
+                hq="Dubai", geography_id=ids["geo:ME"], region_id=ids["reg:UAE"],
+                vertical_value_id=ids[vertical] if vertical else None, phone=None, website=None, currency="USD",
+                billing_address=None, description=None, is_strategic=False, account_status=status_,
+                lifecycle_status="Prospect", engagement_status="Active", last_interaction_date=None,
+                verified_customer_since=None, created_by=ids["seller"], created_at=now, updated_at=now,
+            )
+            db.add(account)
+            ids[key] = account.id
+        await db.flush()
+        contact = Contact(
+            id=uuid4(), code="CON-T-1", account_id=ids["account"], first_name="Asha", last_name="Rao",
+            designation="CIO", department="IT", email="asha@abc.example", mobile=None, office_phone=None,
+            account_role_id=None, status="Active", remarks=None, created_by=ids["seller"], created_at=now, updated_at=now,
         )
-        db.add(account)
-        ids["account"] = account.id
+        db.add(contact)
+        ids["contact"] = contact.id
         await db.flush()
         settings_row = await db.get(AppSettings, base.settings_id)
         settings_row.current_fy_id = fy.id
@@ -156,3 +196,5 @@ manager2 = _fixture("manager2")
 seller = _fixture("seller")
 seller2 = _fixture("seller2")
 presales = _fixture("presales")
+geohead = _fixture("geohead")
+finance = _fixture("finance")

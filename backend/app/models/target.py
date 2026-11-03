@@ -1,40 +1,51 @@
+"""Quarterly sales targets. See db/tables/10_targets.sql."""
+
 import uuid
 
-from sqlalchemy import ForeignKey, Numeric, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, Numeric, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 from app.models.mixins import TimestampColumns, UUIDPrimaryKey
 
-_Money = Numeric(18, 2, asdecimal=False)
+
+def _unique_per_quarter(column: str) -> Index:
+    where = text(f"{column} IS NOT NULL")
+    return Index(f"uq_targets_{column.removesuffix('_id')}", "fy_id", "quarter", column, unique=True,
+                 sqlite_where=where, postgresql_where=where)
 
 
 class Target(Base, UUIDPrimaryKey, TimestampColumns):
-    """A sales target on any combination of org unit / salesperson / dimension
-    values. Amounts are in the base currency. Targets may overlap and are never
-    summed into an enterprise total."""
+    """One FY + Quarter booking target for exactly one dimension value (`dimension` says which
+    column holds it). Targets of different dimensions are independent and never summed; one
+    target per value per quarter."""
 
     __tablename__ = "targets"
+    __table_args__ = (
+        _unique_per_quarter("geography_id"),
+        _unique_per_quarter("region_id"),
+        _unique_per_quarter("salesperson_id"),
+        Index("uq_targets_class_value", "fy_id", "quarter", "classification_value_id", unique=True,
+              sqlite_where=text("classification_value_id IS NOT NULL"),
+              postgresql_where=text("classification_value_id IS NOT NULL")),
+    )
 
-    name: Mapped[str]
+    code: Mapped[str] = mapped_column(unique=True)
     fy_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("financial_years.id"))
-    status: Mapped[str]  # schemas.enums.TargetStatus
-    annual: Mapped[float] = mapped_column(_Money)
-    q1: Mapped[float] = mapped_column(_Money)
-    q2: Mapped[float] = mapped_column(_Money)
-    q3: Mapped[float] = mapped_column(_Money)
-    q4: Mapped[float] = mapped_column(_Money)
-    org_unit_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("org_units.id"))
-    include_sub_units: Mapped[bool]
+    quarter: Mapped[int]
+    dimension: Mapped[str]  # TargetDimension
+    geography_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("geographies.id"))
+    region_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("regions.id"))
     salesperson_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
-    notes: Mapped[str | None]
+    classification_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("classifications.id"))
+    classification_value_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("classification_values.id"))
+    target_value: Mapped[float] = mapped_column(Numeric(18, 2, asdecimal=False))
+    currency: Mapped[str]
+    remarks: Mapped[str | None]
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    updated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
 
-
-class TargetDimensionValue(Base, UUIDPrimaryKey):
-    __tablename__ = "target_dimension_values"
-    __table_args__ = (UniqueConstraint("target_id", "dimension_id"),)
-
-    target_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("targets.id", ondelete="CASCADE"))
-    dimension_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dimensions.id"))
-    value_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dimension_values.id"))
+    @property
+    def value_id(self) -> uuid.UUID | None:
+        """The one dimension value this target is for."""
+        return self.geography_id or self.region_id or self.salesperson_id or self.classification_value_id

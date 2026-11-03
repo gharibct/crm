@@ -16,11 +16,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import AsyncSessionLocal
-from app.models.config import Stage
 from app.models.engagement import Task
-from app.models.opportunity import Opportunity
-from app.schemas.enums import StageType, TaskStatus
+from app.models.initiative import SalesInitiative
+from app.schemas.enums import TaskStatus
 from app.services import notifications as notify_svc
+from app.services.accounts import pipeline_conditions, recalc_all_engagement
 
 # Tasks due within this many days (or already past due) are surfaced.
 _TASK_DUE_WINDOW_DAYS = 1
@@ -59,33 +59,32 @@ async def scan_tasks_due(db: AsyncSession, today: date | None = None) -> int:
     return created
 
 
-async def scan_opportunities_past_close(db: AsyncSession, today: date | None = None) -> int:
-    """Open deals whose expected close date has passed -> remind the owner to
-    update the date or the stage, once per close date."""
+async def scan_initiatives_past_close(db: AsyncSession, today: date | None = None) -> int:
+    """Open, active Opportunities whose expected close date has passed -> remind the
+    owner to update the date or the stage, once per close date."""
     today = today or date.today()
-    open_stage_ids = select(Stage.id).where(Stage.stage_type == StageType.OPEN.value)
-    opps = (
+    rows = (
         await db.execute(
-            select(Opportunity).where(
-                Opportunity.stage_id.in_(open_stage_ids),
-                Opportunity.expected_close_date.is_not(None),
-                Opportunity.expected_close_date < today,
+            select(SalesInitiative).where(
+                *pipeline_conditions(),
+                SalesInitiative.expected_close_date.is_not(None),
+                SalesInitiative.expected_close_date < today,
             )
         )
     ).scalars().all()
 
     created = 0
-    for opp in opps:
+    for si in rows:
         notification = await notify_svc.notify(
             db,
-            recipient_id=opp.owner_id,
-            type="opportunity_close_overdue",
-            title=f"{opp.code} is past its expected close date",
-            body=f"{opp.name} (expected {opp.expected_close_date.isoformat()})",
-            link=f"/opportunities/{opp.id}",
-            entity_type="opportunity",
-            entity_id=opp.id,
-            dedupe_key=f"opp-close:{opp.id}:{opp.expected_close_date.isoformat()}",
+            recipient_id=si.owner_id,
+            type="initiative_close_overdue",
+            title=f"{si.code} is past its expected close date",
+            body=f"{si.name} (expected {si.expected_close_date.isoformat()})",
+            link=f"/initiatives/{si.id}",
+            entity_type="initiative",
+            entity_id=si.id,
+            dedupe_key=f"si-close:{si.id}:{si.expected_close_date.isoformat()}",
         )
         if notification is not None:
             created += 1
@@ -96,7 +95,9 @@ async def run_all_scans() -> dict[str, int]:
     async with AsyncSessionLocal() as db:
         result = {
             "tasks_due": await scan_tasks_due(db),
-            "opportunities_past_close": await scan_opportunities_past_close(db),
+            "initiatives_past_close": await scan_initiatives_past_close(db),
+            # Engagement (Active / Dormant) also changes with the passage of time alone.
+            "engagement_changed": await recalc_all_engagement(db),
         }
         await db.commit()
     return result

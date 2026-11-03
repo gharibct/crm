@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.enums import LookupCategory, RoleCode, StageType
+from app.schemas.enums import FunnelCode, LookupCategory, MainStatus, RoleCode, StageType
 
 _HEX = r"^#[0-9a-fA-F]{6}$"
 
@@ -13,14 +13,14 @@ class CurrencyRead(BaseModel):
     id: UUID
     code: str
     symbol: str
-    rate_to_base: float
+    rate_to_usd: float
     is_active: bool
 
 
 class CurrencyCreate(BaseModel):
     code: str = Field(min_length=3, max_length=3)
     symbol: str = Field(min_length=1, max_length=8)
-    rate_to_base: float = Field(gt=0)
+    rate_to_usd: float = Field(gt=0)
     is_active: bool = True
 
     @field_validator("code")
@@ -31,7 +31,7 @@ class CurrencyCreate(BaseModel):
 
 class CurrencyUpdate(BaseModel):
     symbol: str | None = Field(default=None, min_length=1, max_length=8)
-    rate_to_base: float | None = Field(default=None, gt=0)
+    rate_to_usd: float | None = Field(default=None, gt=0)
     is_active: bool | None = None
 
 
@@ -58,30 +58,51 @@ class FinancialYearUpdate(BaseModel):
     is_active: bool | None = None
 
 
-class StageRead(BaseModel):
+class SubStageRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
+    main_status: MainStatus
     name: str
+    description: str | None = None
     sort_order: int
     probability: int
     stage_type: StageType
+    funnel_code: FunnelCode | None = None
     color: str
+    close_date_required: bool
+    business_category_required: bool
+    line_items_required: bool
     is_active: bool
 
 
-class StageCreate(BaseModel):
-    """Only open stages can be added; Closed Won / Closed Lost are seeded."""
+class SubStageCreate(BaseModel):
+    """New sub-stages are always open; the terminal ones are seeded."""
 
-    name: str = Field(min_length=1, max_length=60)
+    main_status: MainStatus
+    name: str = Field(min_length=1, max_length=80)
+    description: str | None = None
     probability: int = Field(ge=0, le=100)
-    color: str = Field(default="#64748b", pattern=_HEX)
+    funnel_code: FunnelCode | None = None
+    color: str = Field(default="#94a3b8", pattern=_HEX)
+    close_date_required: bool = False
+    business_category_required: bool = False
+    line_items_required: bool = False
 
 
-class StageUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=60)
+class SubStageUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = None
     probability: int | None = Field(default=None, ge=0, le=100)
+    funnel_code: FunnelCode | None = None
     color: str | None = Field(default=None, pattern=_HEX)
+    close_date_required: bool | None = None
+    business_category_required: bool | None = None
+    line_items_required: bool | None = None
     is_active: bool | None = None
+
+
+class ReorderRequest(BaseModel):
+    ids: list[UUID] = Field(min_length=1)
 
 
 class LookupRead(BaseModel):
@@ -89,97 +110,48 @@ class LookupRead(BaseModel):
     id: UUID
     category: LookupCategory
     label: str
+    description: str | None = None
     sort_order: int
+    is_interaction: bool
     is_active: bool
 
 
 class LookupCreate(BaseModel):
     category: LookupCategory
-    label: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=120)
+    description: str | None = None
+    is_interaction: bool = False
 
 
 class LookupUpdate(BaseModel):
-    label: str | None = Field(default=None, min_length=1, max_length=80)
-    is_active: bool | None = None
-
-
-class DimensionValueRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: UUID
-    dimension_id: UUID
-    label: str
-    sort_order: int
-    is_active: bool
-
-
-class DimensionRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: UUID
-    name: str
+    label: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = None
-    sort_order: int
-    is_active: bool
-    is_mandatory: bool
-    values: list[DimensionValueRead] = []
-
-
-class DimensionCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    description: str | None = None
-    is_mandatory: bool = False
-    # Optional initial values, in display order.
-    values: list[str] = []
-
-
-class DimensionUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=60)
-    description: str | None = None
+    sort_order: int | None = Field(default=None, ge=0)
+    is_interaction: bool | None = None
     is_active: bool | None = None
-    is_mandatory: bool | None = None
-
-
-class DimensionValueCreate(BaseModel):
-    label: str = Field(min_length=1, max_length=80)
-
-
-class DimensionValueUpdate(BaseModel):
-    label: str | None = Field(default=None, min_length=1, max_length=80)
-    is_active: bool | None = None
-
-
-class ReorderRequest(BaseModel):
-    """Every id of the list, in the new display order."""
-
-    ids: list[UUID] = Field(min_length=1)
 
 
 class SettingsRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     company_name: str
-    base_currency: str
-    close_date_required_from_stage_id: UUID | None = None
+    reporting_currency: str = "USD"
     current_fy_id: UUID | None = None
     probability_override_roles: list[RoleCode]
     planning_roles: list[RoleCode]
-    org_level_names: list[str]
+    engagement_inactivity_months: int
 
 
 class SettingsUpdate(BaseModel):
     company_name: str | None = Field(default=None, min_length=1, max_length=120)
-    base_currency: str | None = None
-    close_date_required_from_stage_id: UUID | None = None
     current_fy_id: UUID | None = None
     probability_override_roles: list[RoleCode] | None = None
     planning_roles: list[RoleCode] | None = None
-    org_level_names: list[str] | None = None
+    engagement_inactivity_months: int | None = Field(default=None, ge=1, le=60)
 
 
 class ConfigBundle(BaseModel):
-    """Everything the UI needs to render forms and filters, fetched once."""
-
     settings: SettingsRead
     currencies: list[CurrencyRead]
     financial_years: list[FinancialYearRead]
-    stages: list[StageRead]
+    sub_stages: list[SubStageRead]
     lookups: list[LookupRead]
-    dimensions: list[DimensionRead]

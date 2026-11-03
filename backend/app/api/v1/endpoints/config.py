@@ -1,6 +1,6 @@
-"""Configuration: one read bundle for every signed-in user, Administrator-only
-writes. Configuration rows are deactivated, never deleted, so the records that
-reference them keep their history."""
+"""Administration & Configuration: one read bundle for every signed-in user,
+Administrator-only writes. Configuration rows are deactivated, never deleted, so
+the records that reference them keep their history."""
 
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -11,20 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_role
 from app.core.db import get_db
-from app.crud.audit import record_audit
-from app.models.config import Currency, Dimension, DimensionValue, FinancialYear, LookupValue, Stage
+from app.crud.audit import diff, record_audit
+from app.models.config import Currency, FinancialYear, LookupValue, SubStage
 from app.models.users import User
 from app.schemas.config import (
     ConfigBundle,
     CurrencyCreate,
     CurrencyRead,
     CurrencyUpdate,
-    DimensionCreate,
-    DimensionRead,
-    DimensionUpdate,
-    DimensionValueCreate,
-    DimensionValueRead,
-    DimensionValueUpdate,
     FinancialYearCreate,
     FinancialYearRead,
     FinancialYearUpdate,
@@ -34,12 +28,12 @@ from app.schemas.config import (
     ReorderRequest,
     SettingsRead,
     SettingsUpdate,
-    StageCreate,
-    StageRead,
-    StageUpdate,
+    SubStageCreate,
+    SubStageRead,
+    SubStageUpdate,
 )
-from app.schemas.enums import RoleCode, StageType
-from app.services.reference import get_settings
+from app.schemas.enums import MainStatus, RoleCode, StageType
+from app.services.reference import REPORTING_CURRENCY, get_settings
 
 router = APIRouter(prefix="/config", tags=["Configuration"])
 
@@ -54,29 +48,27 @@ def _not_found(what: str) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
 
 
-def _apply(obj, changes: dict, required: tuple[str, ...]) -> None:
-    for name in required:  # NOT NULL columns: null means "no change"
+def _unprocessable(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, message)
+
+
+async def _apply_audited(
+    db: AsyncSession, user: User, obj, changes: dict, required: tuple[str, ...], action: str, entity_type: str
+) -> None:
+    """Applies a PATCH (null on a NOT NULL column = no change) and audits previous/new values."""
+    for name in required:
         if changes.get(name) is None:
             changes.pop(name, None)
+    delta = diff(obj, changes)
     for name, value in changes.items():
         setattr(obj, name, value)
+    await db.flush()
+    if delta:
+        await record_audit(db, user_id=user.id, action=action, entity_type=entity_type, entity_id=obj.id, details={"changes": delta})
 
 
-async def _audit(db: AsyncSession, user: User, action: str, entity_type: str, entity_id: UUID, **details) -> None:
-    await record_audit(
-        db, user_id=user.id, action=action, entity_type=entity_type, entity_id=entity_id, details=details or None
-    )
-
-
-async def _dimensions(db: AsyncSession) -> list[DimensionRead]:
-    dims = list((await db.execute(select(Dimension).order_by(Dimension.sort_order))).scalars())
-    values = list((await db.execute(select(DimensionValue).order_by(DimensionValue.sort_order))).scalars())
-    out = []
-    for d in dims:
-        read = DimensionRead.model_validate(d)
-        read.values = [DimensionValueRead.model_validate(v) for v in values if v.dimension_id == d.id]
-        out.append(read)
-    return out
+async def _audit_create(db: AsyncSession, user: User, entity_type: str, obj, **details) -> None:
+    await record_audit(db, user_id=user.id, action=f"{entity_type}.create", entity_type=entity_type, entity_id=obj.id, details=details or None)
 
 
 @router.get("", response_model=ConfigBundle)
@@ -85,15 +77,14 @@ async def get_config(db: AsyncSession = Depends(get_db)):
         settings=SettingsRead.model_validate(await get_settings(db)),
         currencies=list((await db.execute(select(Currency).order_by(Currency.code))).scalars()),
         financial_years=list((await db.execute(select(FinancialYear).order_by(FinancialYear.start_date))).scalars()),
-        stages=list((await db.execute(select(Stage).order_by(Stage.sort_order))).scalars()),
+        sub_stages=list((await db.execute(select(SubStage).order_by(SubStage.sort_order))).scalars()),
         lookups=list(
             (await db.execute(select(LookupValue).order_by(LookupValue.category, LookupValue.sort_order))).scalars()
         ),
-        dimensions=await _dimensions(db),
     )
 
 
-# --- Settings -----------------------------------------------------------
+# --- Settings -------------------------------------------------------------
 
 
 @router.put("/settings", response_model=SettingsRead, dependencies=_admin_only)
@@ -102,24 +93,17 @@ async def update_settings(
 ):
     row = await get_settings(db)
     changes = payload.model_dump(exclude_unset=True)
-    if changes.get("base_currency") and await db.scalar(
-        select(Currency.id).where(Currency.code == changes["base_currency"])
-    ) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Base currency must be a configured currency.")
-    if changes.get("close_date_required_from_stage_id") and await db.get(
-        Stage, changes["close_date_required_from_stage_id"]
-    ) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown stage.")
     if changes.get("current_fy_id") and await db.get(FinancialYear, changes["current_fy_id"]) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown financial year.")
-    _apply(row, changes, ("company_name", "base_currency"))
+        raise _unprocessable("Unknown financial year.")
+    await _apply_audited(
+        db, current_user, row, changes, ("company_name", "engagement_inactivity_months"), "settings.update", "settings"
+    )
     row.updated_at = datetime.now(UTC)
     await db.flush()
-    await _audit(db, current_user, "settings.update", "settings", row.id, fields=sorted(changes))
     return row
 
 
-# --- Currencies ---------------------------------------------------------
+# --- Currencies and exchange rates ----------------------------------------
 
 
 @router.post("/currencies", response_model=CurrencyRead, status_code=201, dependencies=_admin_only)
@@ -131,7 +115,7 @@ async def create_currency(
     obj = Currency(id=uuid4(), **payload.model_dump())
     db.add(obj)
     await db.flush()
-    await _audit(db, current_user, "currency.create", "currency", obj.id, code=obj.code)
+    await _audit_create(db, current_user, "currency", obj, code=obj.code, rate_to_usd=obj.rate_to_usd)
     return obj
 
 
@@ -146,20 +130,20 @@ async def update_currency(
     if obj is None:
         raise _not_found("Currency")
     changes = payload.model_dump(exclude_unset=True)
-    if changes.get("is_active") is False and obj.code == (await get_settings(db)).base_currency:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The base currency cannot be deactivated.")
-    _apply(obj, changes, ("symbol", "rate_to_base", "is_active"))
-    await db.flush()
-    await _audit(db, current_user, "currency.update", "currency", obj.id, fields=sorted(changes))
+    if obj.code == REPORTING_CURRENCY and (
+        changes.get("is_active") is False or (changes.get("rate_to_usd") not in (None, 1, 1.0))
+    ):
+        raise _unprocessable("USD is the reporting currency: it stays active at rate 1.")
+    await _apply_audited(db, current_user, obj, changes, ("symbol", "rate_to_usd", "is_active"), "currency.update", "currency")
     return obj
 
 
-# --- Financial years ----------------------------------------------------
+# --- Financial years ------------------------------------------------------
 
 
 def _check_fy_dates(start, end) -> None:
     if end <= start:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The end date must be after the start date.")
+        raise _unprocessable("The end date must be after the start date.")
 
 
 @router.post("/financial-years", response_model=FinancialYearRead, status_code=201, dependencies=_admin_only)
@@ -172,7 +156,7 @@ async def create_financial_year(
     obj = FinancialYear(id=uuid4(), **payload.model_dump())
     db.add(obj)
     await db.flush()
-    await _audit(db, current_user, "financial_year.create", "financial_year", obj.id, label=obj.label)
+    await _audit_create(db, current_user, "financial_year", obj, label=obj.label)
     return obj
 
 
@@ -187,92 +171,131 @@ async def update_financial_year(
     if obj is None:
         raise _not_found("Financial year")
     changes = payload.model_dump(exclude_unset=True)
-    _apply(obj, changes, ("label", "start_date", "end_date", "is_active"))
+    await _apply_audited(
+        db, current_user, obj, changes, ("label", "start_date", "end_date", "is_active"), "financial_year.update",
+        "financial_year",
+    )
     _check_fy_dates(obj.start_date, obj.end_date)
-    await db.flush()
-    await _audit(db, current_user, "financial_year.update", "financial_year", obj.id, fields=sorted(changes))
     return obj
 
 
-# --- Stages -------------------------------------------------------------
+# --- Sub-stages -------------------------------------------------------------
 
 
-@router.post("/stages", response_model=StageRead, status_code=201, dependencies=_admin_only)
-async def create_stage(
-    payload: StageCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+def _check_funnel(main_status: str, stage_type: str, funnel_code) -> None:
+    """Funnel codes classify Opportunity maturity only; open sub-stages map to L3/L2/L1."""
+    if main_status != MainStatus.OPPORTUNITY.value and funnel_code is not None:
+        raise _unprocessable("Only Opportunity sub-stages carry a funnel code.")
+    if main_status == MainStatus.OPPORTUNITY.value and stage_type == StageType.OPEN.value and funnel_code not in (
+        "L3", "L2", "L1",
+    ):
+        raise _unprocessable("Open Opportunity sub-stages map to funnel code L3, L2 or L1.")
+
+
+@router.post("/sub-stages", response_model=SubStageRead, status_code=201, dependencies=_admin_only)
+async def create_sub_stage(
+    payload: SubStageCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    # New open stages go after the last open stage, before Closed Won / Lost.
-    stages = list((await db.execute(select(Stage).order_by(Stage.sort_order))).scalars())
-    last_open = max((s.sort_order for s in stages if s.stage_type == StageType.OPEN.value), default=0)
+    """A new open sub-stage goes after the last open sub-stage of its Main Status
+    (before Closed Won / Lost for Opportunity)."""
+    funnel = payload.funnel_code.value if payload.funnel_code else None
+    _check_funnel(payload.main_status.value, StageType.OPEN.value, funnel)
+    stages = list((await db.execute(select(SubStage).order_by(SubStage.sort_order))).scalars())
+    order = [s.main_status for s in stages]
+    same = [s for s in stages if s.main_status == payload.main_status.value and s.stage_type == StageType.OPEN.value]
+    if same:
+        position = max(s.sort_order for s in same) + 1
+    else:  # first sub-stage of this status: after every earlier status
+        rank = payload.main_status.rank
+        earlier = [s.sort_order for s, st in zip(stages, order, strict=True) if MainStatus(st).rank < rank]
+        position = max(earlier, default=0) + 1
     for s in stages:
-        if s.sort_order > last_open:
+        if s.sort_order >= position:
             s.sort_order += 1
-    obj = Stage(
-        id=uuid4(), name=payload.name, probability=payload.probability, color=payload.color,
-        sort_order=last_open + 1, stage_type=StageType.OPEN.value, is_active=True,
+    obj = SubStage(
+        id=uuid4(), main_status=payload.main_status.value, name=payload.name.strip(), description=payload.description,
+        sort_order=position, probability=payload.probability, stage_type=StageType.OPEN.value, funnel_code=funnel,
+        color=payload.color, close_date_required=payload.close_date_required,
+        business_category_required=payload.business_category_required, line_items_required=payload.line_items_required,
+        is_active=True,
     )
     db.add(obj)
     await db.flush()
-    await _audit(db, current_user, "stage.create", "stage", obj.id, name=obj.name)
+    await _audit_create(db, current_user, "sub_stage", obj, name=obj.name, main_status=obj.main_status)
     return obj
 
 
-@router.patch("/stages/{stage_id}", response_model=StageRead, dependencies=_admin_only)
-async def update_stage(
+@router.patch("/sub-stages/{stage_id}", response_model=SubStageRead, dependencies=_admin_only)
+async def update_sub_stage(
     stage_id: UUID,
-    payload: StageUpdate,
+    payload: SubStageUpdate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    obj = await db.get(Stage, stage_id)
+    obj = await db.get(SubStage, stage_id)
     if obj is None:
-        raise _not_found("Stage")
+        raise _not_found("Sub-stage")
     changes = payload.model_dump(exclude_unset=True)
-    if changes.get("is_active") is False and obj.stage_type != StageType.OPEN.value:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Closed Won and Closed Lost cannot be deactivated.")
-    _apply(obj, changes, ("name", "probability", "color", "is_active"))
-    await db.flush()
-    await _audit(db, current_user, "stage.update", "stage", obj.id, fields=sorted(changes))
+    if "funnel_code" in changes:
+        changes["funnel_code"] = changes["funnel_code"].value if changes["funnel_code"] else None
+        if obj.stage_type != StageType.OPEN.value:
+            raise _unprocessable("The funnel code of Closed Won / Closed Lost is fixed.")
+        _check_funnel(obj.main_status, obj.stage_type, changes["funnel_code"])
+    if changes.get("is_active") is False and obj.stage_type != StageType.OPEN.value and obj.name in (
+        "Closed Won", "Closed Lost",
+    ):
+        raise _unprocessable("Closed Won and Closed Lost cannot be deactivated.")
+    await _apply_audited(
+        db, current_user, obj, changes,
+        ("name", "probability", "color", "is_active", "close_date_required", "business_category_required", "line_items_required"),
+        "sub_stage.update", "sub_stage",
+    )
     return obj
 
 
-@router.put("/stages/order", response_model=list[StageRead], dependencies=_admin_only)
-async def reorder_stages(
+@router.put("/sub-stages/order", response_model=list[SubStageRead], dependencies=_admin_only)
+async def reorder_sub_stages(
     payload: ReorderRequest, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    """Reorders open stages; Closed Won / Lost always stay last."""
-    stages = {s.id: s for s in (await db.execute(select(Stage))).scalars()}
-    open_ids = {i for i, s in stages.items() if s.stage_type == StageType.OPEN.value}
+    """Reorders the open sub-stages of one Main Status; statuses stay in their fixed
+    order and terminal sub-stages stay last."""
+    stages = {s.id: s for s in (await db.execute(select(SubStage))).scalars()}
+    picked = [stages.get(i) for i in payload.ids]
+    if any(s is None for s in picked) or len({s.main_status for s in picked}) != 1:
+        raise _unprocessable("Send the open sub-stages of one Main Status.")
+    status_value = picked[0].main_status
+    open_ids = {i for i, s in stages.items() if s.main_status == status_value and s.stage_type == StageType.OPEN.value}
     if set(payload.ids) != open_ids or len(payload.ids) != len(open_ids):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Send every open stage exactly once.")
-    for position, stage_id in enumerate(payload.ids, start=1):
-        stages[stage_id].sort_order = position
-    closed = sorted((s for s in stages.values() if s.id not in open_ids), key=lambda s: s.sort_order)
-    for offset, stage in enumerate(closed, start=len(payload.ids) + 1):
-        stage.sort_order = offset
+        raise _unprocessable("Send every open sub-stage of that Main Status exactly once.")
+    slots = sorted(stages[i].sort_order for i in open_ids)
+    for slot, stage_id in zip(slots, payload.ids, strict=True):
+        stages[stage_id].sort_order = slot
     await db.flush()
-    await _audit(db, current_user, "stage.reorder", "stage", payload.ids[0])
+    await record_audit(
+        db, user_id=current_user.id, action="sub_stage.reorder", entity_type="sub_stage", entity_id=payload.ids[0],
+        details={"main_status": status_value, "order": [str(i) for i in payload.ids]},
+    )
     return sorted(stages.values(), key=lambda s: s.sort_order)
 
 
-# --- Lookups ------------------------------------------------------------
+# --- Lookups ---------------------------------------------------------------
 
 
 @router.post("/lookups", response_model=LookupRead, status_code=201, dependencies=_admin_only)
 async def create_lookup(
     payload: LookupCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    same = select(LookupValue).where(LookupValue.category == payload.category.value)
-    rows = list((await db.execute(same)).scalars())
+    rows = list((await db.execute(select(LookupValue).where(LookupValue.category == payload.category.value))).scalars())
     if any(r.label.lower() == payload.label.strip().lower() for r in rows):
         raise _conflict("That value already exists.")
     obj = LookupValue(
-        id=uuid4(), category=payload.category.value, label=payload.label.strip(),
-        sort_order=max((r.sort_order for r in rows), default=0) + 1, is_active=True,
+        id=uuid4(), category=payload.category.value, label=payload.label.strip(), description=payload.description,
+        sort_order=max((r.sort_order for r in rows), default=0) + 1, is_interaction=payload.is_interaction,
+        is_active=True,
     )
     db.add(obj)
     await db.flush()
-    await _audit(db, current_user, "lookup.create", "lookup", obj.id, category=obj.category, label=obj.label)
+    await _audit_create(db, current_user, "lookup", obj, category=obj.category, label=obj.label)
     return obj
 
 
@@ -298,161 +321,7 @@ async def update_lookup(
         )
         if clash:
             raise _conflict("That value already exists.")
-    _apply(obj, changes, ("label", "is_active"))
-    await db.flush()
-    await _audit(db, current_user, "lookup.update", "lookup", obj.id, fields=sorted(changes))
-    return obj
-
-
-# --- Dimensions ---------------------------------------------------------
-
-
-async def _dimension_read(db: AsyncSession, dim: Dimension) -> DimensionRead:
-    read = DimensionRead.model_validate(dim)
-    read.values = [
-        DimensionValueRead.model_validate(v)
-        for v in (
-            await db.execute(
-                select(DimensionValue).where(DimensionValue.dimension_id == dim.id).order_by(DimensionValue.sort_order)
-            )
-        ).scalars()
-    ]
-    return read
-
-
-@router.post("/dimensions", response_model=DimensionRead, status_code=201, dependencies=_admin_only)
-async def create_dimension(
-    payload: DimensionCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
-    name = payload.name.strip()
-    if await db.scalar(select(Dimension.id).where(func.lower(Dimension.name) == name.lower())):
-        raise _conflict("A dimension with that name already exists.")
-    labels = [v.strip() for v in payload.values if v.strip()]
-    if len({v.lower() for v in labels}) != len(labels):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Values must be unique.")
-    order = (await db.scalar(select(func.max(Dimension.sort_order)))) or 0
-    dim = Dimension(
-        id=uuid4(), name=name, description=payload.description, sort_order=order + 1, is_active=True,
-        is_mandatory=payload.is_mandatory,
+    await _apply_audited(
+        db, current_user, obj, changes, ("label", "sort_order", "is_interaction", "is_active"), "lookup.update", "lookup"
     )
-    db.add(dim)
-    await db.flush()
-    for i, label in enumerate(labels, start=1):
-        db.add(DimensionValue(id=uuid4(), dimension_id=dim.id, label=label, sort_order=i, is_active=True))
-    await db.flush()
-    await _audit(db, current_user, "dimension.create", "dimension", dim.id, name=dim.name)
-    return await _dimension_read(db, dim)
-
-
-@router.patch("/dimensions/{dimension_id}", response_model=DimensionRead, dependencies=_admin_only)
-async def update_dimension(
-    dimension_id: UUID,
-    payload: DimensionUpdate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    dim = await db.get(Dimension, dimension_id)
-    if dim is None:
-        raise _not_found("Dimension")
-    changes = payload.model_dump(exclude_unset=True)
-    if changes.get("name"):
-        changes["name"] = changes["name"].strip()
-        if await db.scalar(
-            select(Dimension.id).where(func.lower(Dimension.name) == changes["name"].lower(), Dimension.id != dim.id)
-        ):
-            raise _conflict("A dimension with that name already exists.")
-    _apply(dim, changes, ("name", "is_active", "is_mandatory"))
-    await db.flush()
-    await _audit(db, current_user, "dimension.update", "dimension", dim.id, fields=sorted(changes))
-    return await _dimension_read(db, dim)
-
-
-@router.put("/dimensions/order", response_model=list[DimensionRead], dependencies=_admin_only)
-async def reorder_dimensions(
-    payload: ReorderRequest, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
-    dims = {d.id: d for d in (await db.execute(select(Dimension))).scalars()}
-    if set(payload.ids) != set(dims) or len(payload.ids) != len(dims):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Send every dimension exactly once.")
-    for position, dim_id in enumerate(payload.ids, start=1):
-        dims[dim_id].sort_order = position
-    await db.flush()
-    await _audit(db, current_user, "dimension.reorder", "dimension", payload.ids[0])
-    return await _dimensions(db)
-
-
-@router.post(
-    "/dimensions/{dimension_id}/values", response_model=DimensionValueRead, status_code=201, dependencies=_admin_only
-)
-async def create_dimension_value(
-    dimension_id: UUID,
-    payload: DimensionValueCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    if await db.get(Dimension, dimension_id) is None:
-        raise _not_found("Dimension")
-    rows = list((await db.execute(select(DimensionValue).where(DimensionValue.dimension_id == dimension_id))).scalars())
-    label = payload.label.strip()
-    if any(r.label.lower() == label.lower() for r in rows):
-        raise _conflict("That value already exists.")
-    obj = DimensionValue(
-        id=uuid4(), dimension_id=dimension_id, label=label,
-        sort_order=max((r.sort_order for r in rows), default=0) + 1, is_active=True,
-    )
-    db.add(obj)
-    await db.flush()
-    await _audit(db, current_user, "dimension_value.create", "dimension_value", obj.id, label=label)
     return obj
-
-
-@router.patch(
-    "/dimensions/{dimension_id}/values/{value_id}", response_model=DimensionValueRead, dependencies=_admin_only
-)
-async def update_dimension_value(
-    dimension_id: UUID,
-    value_id: UUID,
-    payload: DimensionValueUpdate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    obj = await db.get(DimensionValue, value_id)
-    if obj is None or obj.dimension_id != dimension_id:
-        raise _not_found("Value")
-    changes = payload.model_dump(exclude_unset=True)
-    if changes.get("label"):
-        changes["label"] = changes["label"].strip()
-        if await db.scalar(
-            select(DimensionValue.id).where(
-                DimensionValue.dimension_id == dimension_id,
-                func.lower(DimensionValue.label) == changes["label"].lower(),
-                DimensionValue.id != obj.id,
-            )
-        ):
-            raise _conflict("That value already exists.")
-    _apply(obj, changes, ("label", "is_active"))
-    await db.flush()
-    await _audit(db, current_user, "dimension_value.update", "dimension_value", obj.id, fields=sorted(changes))
-    return obj
-
-
-@router.put(
-    "/dimensions/{dimension_id}/values/order", response_model=list[DimensionValueRead], dependencies=_admin_only
-)
-async def reorder_dimension_values(
-    dimension_id: UUID,
-    payload: ReorderRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    values = {
-        v.id: v
-        for v in (await db.execute(select(DimensionValue).where(DimensionValue.dimension_id == dimension_id))).scalars()
-    }
-    if set(payload.ids) != set(values) or len(payload.ids) != len(values):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Send every value of the dimension exactly once.")
-    for position, value_id in enumerate(payload.ids, start=1):
-        values[value_id].sort_order = position
-    await db.flush()
-    await _audit(db, current_user, "dimension_value.reorder", "dimension", dimension_id)
-    return sorted(values.values(), key=lambda v: v.sort_order)

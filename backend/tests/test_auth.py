@@ -9,11 +9,11 @@ async def test_health(client):
 
 async def test_api_requires_api_key(client):
     client.headers.pop("X-API-Key")
-    assert (await client.get("/api/v1/opportunities")).status_code == 401
+    assert (await client.get("/api/v1/initiatives")).status_code == 401
 
 
 async def test_api_requires_session(client):
-    assert (await client.get("/api/v1/opportunities")).status_code == 401
+    assert (await client.get("/api/v1/initiatives")).status_code == 401
 
 
 async def test_no_password_login_sets_cookie_and_returns_role(client):

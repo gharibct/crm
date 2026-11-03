@@ -1,0 +1,436 @@
+CRMpulse V1 - END-TO-END DEMO SCRIPT
+=====================================
+
+Full run time: about 80 minutes of hands-on demo, or 90 minutes with Q&A.
+A 30-minute short version is at the end.
+
+Storyline: an Administrator sets up the configuration. The Sales Head onboards a new customer
+(Emirates Logistics Hub) and runs a Sales Initiative for it from Prospect to Closed Won. Presales
+works on a task, Finance confirms the order, and leadership reviews targets, dashboards and
+reports. The demo finishes by showing how each role sees different data.
+
+
+---------------------------------------------------------------------
+0. PREPARATION (the day before or the morning of the demo, 10 min)
+---------------------------------------------------------------------
+Seed the data on the demo day. Its dates are relative to today, so the current quarter (FY26-27 Q3)
+has live figures.
+
+  1) Reset the dev database (run from backend/):
+       delete backend/dev.db
+       python -m scripts.bootstrap_sqlite
+       python -m scripts.seed_sqlite_dev
+  2) Start the backend (uvicorn app.main:app) and the frontend (npm run dev). Open http://localhost:3000
+  3) Use one browser window per role (normal + incognito, or two browser profiles). This saves
+     logging out and back in.
+
+LOGINS (seeded users)
+  The dev environment runs with AUTH_TYPE=no_password: type the username, leave Password blank
+  (it is ignored). The email (e.g. arvind@example.com) also works.
+  If you switch to AUTH_TYPE=password, set a password for each user first:
+       python -m scripts.set_password <username>      (e.g. Demo@123)
+
+  Role             User                  Username   Used in steps
+  Administrator    Meera Krishnan        meera      1, 2
+  Sales Head       Arvind Rao            arvind     3-6, 9-12
+  Sales Manager    Khalid Rahman (ME)    khalid     13
+  Salesperson      Ahmed Al-Mansoori     ahmed      7, 13
+  Salesperson      Priya Sharma (India)  priya      13
+  Presales         Ravi Shankar          ravi       7
+  Finance          Neha Gupta            neha       8
+
+
+=====================================================================
+PART A - CONFIGURATION (Administrator)                       ~12 min
+=====================================================================
+
+1) ADMINISTRATION SCREEN
+   Login as Administrator. Data (User: meera, Password: <blank>)
+   Sidebar > Setup > Administration.
+
+   1.1 Tab "Sub-Stages & probabilities"
+       - Show the 3 fixed Main Statuses: Prospect / Lead / Opportunity.
+       - Show the configurable sub-stages with default probability, funnel code
+         (L3 / L2 / L1 / L0 / L0-X / Lost), colour and sequence (Move up / Move down).
+       - Point out "Mandatory from here": Expected Close Date is mandatory from
+         "Proposal Preparation" onwards. You will hit this rule in step 4.6.
+       - Show the terminal stages: Closed Won, Closed Won - Extension (L0-X), Closed Lost.
+
+   1.2 Tab "Configurable lists"
+       - Walk through the lists: Loss Reasons, Activity Types, Activity Purposes, Lead Sources, Lead Types,
+         Business Categories, Contribution Roles, Contact Roles, Account Types, Hold Reasons,
+         Sales Item Categories, Revenue Streams.
+       - Live change: open Loss Reasons > Add. Data (Label: Delivery timeline not acceptable) > Save.
+       - Open Activity Types: "Internal Meeting" does not count as an interaction, so it does not move
+         an account's Last Interaction Date.
+
+   1.3 Tab "Financial years": FY25-26, FY26-27 (current), FY27-28. Each runs from April to March.
+
+   1.4 Tab "Currencies & settings"
+       - Currencies and their rate to USD: USD 1 (fixed), INR 0.012, AED 0.2723, SAR 0.2667, OMR 2.6.
+         Every dashboard reports in USD; transactions keep their own currency.
+       - Settings: company name, inactivity threshold (6 months, which drives Engagement
+         Active / Dormant), roles allowed to override probability, roles allowed to plan targets.
+
+2) USERS AND SALES STRUCTURE
+   2.1 Sidebar > Setup > Users
+       - Show the 20 users across the 8 roles. Filter by role "Sales Manager".
+       - Open a user to show the role, job title and active flag. Users are pre-provisioned; with Entra
+         SSO nobody is created automatically on sign-in.
+
+   2.2 Sidebar > Setup > Sales Structure
+       - Sales Teams: "Middle East Enterprise" (Manager Khalid; members Ahmed, Omar, Rajesh).
+         Rajesh belongs to 2 teams, so he must pick the accountable team on his initiatives.
+       - Geographies and Regions: Middle East (Head Khalid) > UAE (Head Ahmed), Oman, Saudi Arabia.
+       - Sales Classifications: SBU (mandatory), Practice, Offering (depends on Practice), Technology,
+         Vertical. Open Offering: each value is linked to a parent Practice.
+       - Live change: open Vertical > New value.
+         Data (Value code: LOG, Value name: Logistics, Display order: 6, Active: Yes) > Save.
+         You will use this value on the new account.
+
+   Logout (or switch to the Sales Head window).
+
+
+=====================================================================
+PART B - CUSTOMERS (Sales Head)                              ~10 min
+=====================================================================
+
+Login as Sales Head. Data (User: arvind, Password: <blank>)
+
+3) ACCOUNT CREATION
+   3.1 Duplicate check first. Sidebar > Customers > Accounts > New account.
+       Data (Account Name: ABC Bank LLC, Geography: Middle East, Region: UAE, Account Currency: AED) > Save.
+       -> The system warns POSSIBLE DUPLICATE and lists "ABC Bank": legal suffixes such as LLC / Ltd are
+          ignored, and the same phone or website domain also matches. Click Discard.
+
+   3.2 Create the real account. Accounts > New account. Provide:
+       Data (
+         Account Name      : Emirates Logistics Hub
+         Account Type      : Private
+         Account Owner     : Ahmed Al-Mansoori
+         Parent Account    : (blank)
+         HQ                : Dubai
+         Geography         : Middle East
+         Region            : UAE          (only regions of the chosen geography are listed)
+         Industry/Vertical : Logistics    (the value created in 2.2)
+         Office Phone      : +971 4 555 0101
+         Website           : www.emirateslogistics.example
+         Account Currency  : AED
+         Billing Address   : Plot 12, Jebel Ali Free Zone, Dubai, UAE
+         Description       : Regional 3PL operator, 14 warehouses across GCC
+         Strategic Account : Yes )
+       Click Save.
+       -> Toast + banner. Code ACC-2026-NNNN. Account Status = Fresh, Lifecycle = Prospect.
+
+   3.3 Account approval (Account Status)
+       - Open the account. Sales Initiatives can only use Approved accounts; a Fresh account is not
+         selectable.
+       - Click "Change Account Status". Data (Status: Approved, Remarks: KYC and credit check done) > Save.
+       - Open the "Audit" tab: the status change is recorded with the remarks, the user and the time.
+
+4) CONTACT CREATION
+   4.1 On the account, tab "Contacts" > Add contact (or Sidebar > Contacts > New contact):
+       Data (
+         First Name           : Rashid
+         Last Name            : Al-Ketbi
+         Designation/Job Title: Chief Information Officer
+         Department           : IT
+         Business Email       : rashid.alketbi@emirateslogistics.example
+         Mobile Number        : +971 50 555 0102
+         Account-level role   : Decision Maker
+         Contact Status       : Active )  > Save.   Code CON-2026-NNNN.
+
+   4.2 Second contact:
+       Data (First Name: Sara, Last Name: Mathews, Designation: Head of Procurement,
+             Business Email: sara.mathews@emirateslogistics.example, Mobile: +971 50 555 0103,
+             Account-level role: Commercial Contact) > Save.
+
+   4.3 Validation demo: New contact with Business Email rashid.alketbi@emirateslogistics.example.
+       -> "Email already used" (business email is unique). Cancel.
+       Note: a contact belongs to one account for life. A person who changes company becomes a new contact.
+
+   4.4 Upload a file on the account: tab "Attachments" > upload any PDF (e.g. NDA.pdf).
+
+
+=====================================================================
+PART C - SALES INITIATIVE LIFECYCLE (Sales Head)             ~20 min
+=====================================================================
+
+5) SALES INITIATIVE CREATION
+   Sidebar > Sales > Sales Initiatives > New Sales Initiative. Provide:
+       Data (
+         Account                : Emirates Logistics Hub
+         Sales Initiative name  : Warehouse Visibility Platform - Phase 1
+         Main Status            : Prospect
+         Sub-Stage              : Initial Contact
+         Sales Owner            : Ahmed Al-Mansoori
+         Accountable Sales Team : (auto) Middle East Enterprise   (Ahmed is in only one team)
+         Lead Source            : Referral
+         Lead Type              : Green Field Lead
+         Currency               : AED
+         Provisional value      : 1,500,000
+         SBU                    : Digital  (mandatory classification)
+         Practice               : AI & Data
+         Offering               : Data Platform Modernization
+         Technology             : Microsoft Azure
+         Vertical               : Logistics (defaulted from the account) )
+       Click Save. Code SI-2026-NNNN, probability 5% (sub-stage default).
+       Point out: the Offering list only shows values linked to AI & Data; SOC-as-a-Service is not offered.
+       Point out: Ahmed gets an "Initiative assigned" notification (shown in step 7).
+
+6) WORK THE INITIATIVE (open it from the list)
+
+   6.1 Contacts tab > Add contact: Rashid Al-Ketbi (roles: Decision Maker, Technical Evaluator),
+       Sara Mathews (role: Commercial Contact). Only Active contacts of this account are offered.
+
+   6.2 Overview > Edit > Contributors: add Ravi Shankar, Contribution role "Presales Lead". Save.
+       (Contributors can see the initiative but get no booking credit.)
+
+   6.3 Change stage > Lead / "Qualification". Data (Effective date: today, Remarks: Discovery call done) >
+       Save stage change. Probability becomes 15%.
+       Show that the effective date cannot be in the future.
+
+   6.4 Qualification rule. Change stage > Opportunity / "Opportunity Identification" > Save stage change.
+       -> Blocked with QUALIFICATION REQUIRED (missing Need / business requirement).
+       Click Edit > Qualification (BANT):
+       Data (Budget: Approved in FY26-27 capex, Authority: CIO + CFO,
+             Need / business requirement: Real-time inventory and shipment visibility across 14 warehouses,
+             Timeline: Go-live Q1 2027) > Save.
+       Repeat Change stage > Opportunity Identification > Save. OK, 20%, funnel L3.
+
+   6.5 Line items tab. Add:
+       Line 1: Category Software Licenses | Description: Azure data platform subscription | Qty 12 |
+               Unit price 45,000 | Revenue stream: Recurring | ARR 540,000
+       Line 2: Category Professional Services | Description: Implementation & integration |
+               Line value 750,000 | Revenue stream: One-time
+       Line 3: Category Support | Description: Hypercare support 6 months | Line value 180,000 |
+               Revenue stream: Recurring
+       Save. Estimated value = AED 1,470,000 (sum of the lines, which replaces the provisional value)
+       = about USD 400,281.
+
+   6.6 Mandatory-from rule. Change stage > "Proposal Preparation" with no Expected close date.
+       -> Blocked: Expected Close Date is required from this stage.
+       Edit > Expected close date: 15-Dec-2026, Business Category: New Customer - New Business > Save.
+       Change stage > Proposal Preparation > Save. 50%, funnel L2.
+
+   6.7 Probability override. Change stage > "Commercial Negotiation" (default 75%).
+       Data (Probability: 80, Override justification: Verbal confirmation from CIO,
+             Remarks: Pricing round 1) > Save. The KPI tile shows "Override: ...".
+
+   6.8 Backward move. Change stage > Lead / "Qualified" with no justification.
+       -> Blocked: JUSTIFICATION REQUIRED. Cancel, and leave it in Commercial Negotiation.
+       (If you want to show the successful case, enter a justification and then move it forward again.)
+
+   6.9 Hold / Resume. Click Hold. Data (Hold reason: Customer deferred, Remarks: Board meeting next week,
+       Expected resumption date: +7 days) > Save.
+       -> "Change stage" is disabled with the hint "Resume first", and the initiative leaves the active
+          pipeline. Click Resume. Data (Remarks: Board approved) > Save.
+
+   6.10 Split / duplicate. Click "Split / duplicate".
+       Data (New initiative name: Warehouse Visibility - Managed Support,
+             Move line items: tick Line 3 Hypercare support) > Create split.
+       -> A new SI is created. Its header shows "Split from SI-...", and its Stage history shows the
+          origin's rows up to the split. The original now totals AED 1,290,000.
+
+   6.11 Closed Lost (on the split initiative). Change stage > "Closed Lost" with no Loss Reason. Blocked.
+       Data (Loss Reason: Delivery timeline not acceptable  <- the value added in 1.2,
+             Closure remarks: Customer chose in-house support) > Save.
+       -> Read-only, probability 0%, Actual close date stamped.
+
+   6.12 Closed Won (back on Phase 1). Change stage > "Closed Won". Data (Effective date: today,
+       Closure remarks: PO expected this week) > Save.
+       -> 100%, Actual close date = today. Every field except description / remarks / contributors is
+          locked ("Edit" is limited, "Change stage" is disabled).
+       -> One DRAFT customer order is created automatically (Orders tab).
+       -> Ahmed, Khalid (team manager) and every Sales Head get a Closed Won notification. Show the bell
+          icon in the header.
+       -> Open the account: Lifecycle Status = Customer (permanent).
+       -> Stage history tab: every transition with from/to, effective date, probability, user and the
+          backward flag. Audit tab: field-level previous to new values.
+       -> A "Follow-on initiative" button now appears. Mention it as the way to record new business on
+          a closed deal.
+
+   6.13 Discontinue (quick). Open any seeded Prospect / Lead initiative > Discontinue.
+       Data (Disposition: Not Interested, Remarks: No budget this year) > Save. It becomes terminal and
+       read-only.
+
+   6.14 Views on the Sales Initiatives screen:
+       - List: search "Warehouse", filter by Main Status / Sub-Stage / Owner / Funnel code / Ageing,
+         sort, page, then "Export to Excel".
+       - Kanban: columns by Main Status and Sub-Stage.
+       - Sales Funnel view: L3 / L2 / L1 / L0 / L0-X.
+
+
+=====================================================================
+PART D - ACTIVITIES & TASKS                                    ~8 min
+=====================================================================
+
+7) ACTIVITY AND TASK
+   7.1 (Sales Head) Sidebar > Sales > Activities > Log activity:
+       Data (
+         Primary context  : Sales Initiative - Warehouse Visibility Platform - Phase 1
+                            (the account is derived from it)
+         Activity Type    : Customer / Prospect Visit
+         Activity Purpose : Solution Presentation
+         Subject          : Solution walkthrough at Jebel Ali office
+         Activity date    : today
+         Related contacts : Rashid Al-Ketbi, Sara Mathews
+         Notes & outcome  : Customer agreed on scope; needs architecture deck
+         Follow-up required: Yes, Next follow-up date: +3 days ) > Save.  Code ACT-2026-NNNN.
+       -> The account's "Last interaction" updates and Engagement = Active.
+       Point out: the creator can edit or delete it for 7 days; after that it is locked (ACTIVITY_LOCKED).
+
+   7.2 From the activity, click "Assign task":
+       Data (Title: Prepare solution architecture deck, Assigned to: Ravi Shankar,
+             Due date: tomorrow, Description: Azure reference architecture for 14 sites) > Save.
+       Code TSK-2026-NNNN, status Not Started, linked to the source activity.
+
+   7.3 Login as Presales. Data (User: ravi, Password: <blank>)
+       - Bell: "Task assigned" notification. Sidebar > Notifications shows the inbox (mark read).
+       - Tasks > "Assigned to me" > open the task > set In Progress > then "Mark completed"
+         (completion date stamped). Completed is final.
+       - Open the initiative (Ravi is a contributor): it is visible but Edit is disabled. Contributors are
+         read-only.
+       - Tasks screen filters: My open, My overdue (overdue rows are highlighted).
+
+   7.4 Login as Salesperson. Data (User: ahmed) > Bell shows "Initiative assigned" and "Closed Won".
+
+
+=====================================================================
+PART E - CUSTOMER ORDERS (Finance)                             ~6 min
+=====================================================================
+
+8) CUSTOMER ORDER REGISTER
+   Login as Finance. Data (User: neha, Password: <blank>)
+   8.1 Sidebar > Customers > Customer Orders. Filter Status: Draft > open the order for
+       "Warehouse Visibility Platform - Phase 1". It was populated from the initiative: account,
+       salesperson, AED, value.
+   8.2 Click "Confirm order (Open)". Leaving the Customer PO blank is blocked. Then enter:
+       Data (Order date: today, Customer PO / Contract Reference: ELH-PO-2026-0457,
+             Order value: 1,290,000, Expected completion date: 31-Mar-2027) > Save. Status = Open.
+       Point out: the order value is independent of the initiative's booking value.
+   8.3 Register a historical order: "Register order":
+       Data (Order type: Historical, Account: Gulf National Bank, Linked Sales Initiative: (none),
+             Order date: 10-Jun-2024, PO: GNB-2024-118, Currency: SAR, Order value: 850,000,
+             Status: Completed) > Save.
+   8.4 Open Emirates Logistics Hub > Account 360 (Overview): Customer Value, Open order value,
+       First / Last order, Customer since, Last won opportunity, Order value by financial year,
+       Engagement = Active (open order). Show the Orders tab and the Activity timeline tab.
+
+
+=====================================================================
+PART F - TARGETS (Sales Head)                                  ~5 min
+=====================================================================
+
+9) SALES TARGETS & ALLOCATION
+   Login as Sales Head (arvind). Sidebar > Plan & report > Sales Targets.
+   9.1 New quarterly target:
+       Data (Financial Year: FY26-27, Quarter: Q3, Salesperson: Ahmed Al-Mansoori,
+             Target Value: 500,000, Currency: USD) > Save.  Code TGT-2026-NNNN.
+       -> Achievement includes today's Closed Won (about USD 351k plus Ahmed's seeded wins in the
+          quarter), with Achievement % and Variance.
+   9.2 Second target on other dimensions: Data (FY26-27, Q3, Geography: Middle East, SBU: Digital,
+       Target: 1,200,000 USD) > Save. Targets are evaluated independently; overlapping targets are
+       never summed.
+   9.3 Edit the first target > Target Value 450,000 > Save revision. Show "Revision history"
+       (previous to new values, no approval step). Show the "Annual (derived)" column: the sum of the
+       4 quarters.
+   9.4 (Optional) As ahmed, the screen is read-only: "Your role cannot maintain targets".
+
+
+=====================================================================
+PART G - DASHBOARDS (Sales Head)                               ~8 min
+=====================================================================
+
+10) PIPELINE & FORECAST DASHBOARD
+    Sidebar > Dashboards > Pipeline & Forecast. Filters: FY26-27, Q3 (also available: salesperson,
+    team, geography, region, any classification).
+    - KPI tiles: Open pipeline, Weighted pipeline, Open opportunities. All values in USD; on-hold and
+      discontinued initiatives are excluded.
+    - Sales Funnel (L3 / L2 / L1), Opportunities by stage, Quarterly Forecast (by Expected Close quarter;
+      "No expected close date" shown separately), Pipeline Ageing (0-30 / 31-60 / 61-90 / >90 days),
+      Pipeline by Sales Team, Top Opportunities.
+    - DRILL DOWN: click the L2 funnel bar or the ">90 days" ageing bucket. The Sales Initiatives list
+      opens pre-filtered.
+    - Change the filter Geography: Middle East and watch every figure recompute.
+
+11) SALES PERFORMANCE DASHBOARD
+    Sidebar > Dashboards > Sales Performance. Filters: FY26-27, Q3.
+    - KPIs: Booking achievement, Target, Achievement %, Variance, Won, Lost, Win rate, Average deal size.
+    - Booking Trend, Quarterly Target vs Achievement, Salesperson Performance, Sales Team Performance,
+      Won vs Lost Opportunities, Loss Reason Analysis (your new "Delivery timeline" reason appears).
+    - Filter Salesperson = Ahmed. The applicable target becomes his own USD 450,000 (the target defined
+      for exactly that filter). With a filter combination that has no target, Target shows N/A.
+    - Click "Won" to drill into the Closed Won initiatives.
+
+
+=====================================================================
+PART H - REPORTS                                               ~5 min
+=====================================================================
+
+12) REPORTS
+    Sidebar > Plan & report > Reports. The catalogue has 15 predefined reports in 6 groups:
+      Sales Management : Sales Initiative Register
+      Pipeline&Forecast: Open Opportunity Pipeline, Sales Funnel Report, Pipeline Ageing Report,
+                         Quarterly Sales Forecast
+      Performance      : Closed Won Bookings, Closed Lost Analysis, Salesperson Performance,
+                         Sales Team Performance, Geography / Region Performance,
+                         Sales Classification Performance
+      Targets          : Sales Target vs Achievement
+      Activities&Tasks : Sales Activities Report, Task Status Report
+      Customer Orders  : Customer Order Register Report
+    - Open "Sales Target vs Achievement". Filter FY26-27 Q3. Show both of your targets and export to Excel.
+    - Open "Open Opportunity Pipeline". Click a row to open that Sales Initiative.
+    - Open "Customer Order Register Report". Your Open and Historical orders are listed.
+
+
+=====================================================================
+PART I - SECURITY & VISIBILITY (role switch)                   ~6 min
+=====================================================================
+
+13) ROW-LEVEL SCOPE BY ROLE
+    13.1 Login as Salesperson India. Data (User: priya)
+         - Sales Initiatives: only her own and those she contributes to. Search "Warehouse" finds
+           nothing (Ahmed's deal is out of scope). Pasting the initiative's URL returns "Not found",
+           so ids cannot be probed.
+         - Accounts / Contacts are shared reference data: she can see Emirates Logistics Hub.
+         - The sidebar has no Administration or Users entries. Dashboards show her scope only.
+    13.2 Login as Sales Manager. Data (User: khalid)
+         - Sees his team's initiatives (Middle East Enterprise / Strategic Accounts), including
+           Ahmed's deal, and can edit them. Also sees everything in the Middle East geography he heads.
+         - Can change Account Status and reassign owners. Can plan targets only for his teams.
+    13.3 Login as Salesperson. Data (User: ahmed)
+         - Tries "Change Account Status" on an account: unavailable (assigning roles only).
+    13.4 (Optional) As arvind, open Account > Delete on a Fresh account like "Horizon Logistics":
+         the action is unavailable. Only the Administrator deletes, and an account with records is
+         refused (ACCOUNT_IN_USE).
+
+    Close: recap the 3 V1 questions. What is our pipeline? (Pipeline dashboard). What are we doing with
+    customers? (Account 360, Activities, Tasks). How are we performing against quarterly targets?
+    (Performance dashboard, Targets).
+
+
+---------------------------------------------------------------------
+TIMING SUMMARY
+---------------------------------------------------------------------
+  0  Preparation (before the audience joins)          10 min
+  A  Configuration - Admin, Users, Sales Structure    12 min
+  B  Accounts & Contacts                              10 min
+  C  Sales Initiative lifecycle                       20 min
+  D  Activities & Tasks (incl. Presales login)         8 min
+  E  Customer Orders (Finance)                         6 min
+  F  Targets                                           5 min
+  G  Dashboards                                        8 min
+  H  Reports                                           5 min
+  I  Role visibility                                   6 min
+     -------------------------------------------------------
+     Demo total                                      ~80 min  (about 90 min with Q&A)
+
+SHORT VERSION (~30 min): 1.1 + 2.2 (3 min), 3.2 + 3.3 (4), 4.1 (2), 5 + 6.4 + 6.5 + 6.12 (10),
+  7.1 (2), 8.2 (2), 10 + 11 (5), 13.1 (2).
+
+TIPS
+  - Rehearse once on a fresh seed. Steps 6.4, 6.6, 6.8 and 6.11 show validation errors on purpose;
+    say so before you click.
+  - Keep the Sales Head window open throughout and use incognito for the other roles.
+  - Do not run the seed again after the rehearsal without deleting dev.db (the seed is not idempotent).

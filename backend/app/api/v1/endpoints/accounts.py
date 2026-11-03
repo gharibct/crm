@@ -1,52 +1,74 @@
-"""Accounts and contacts: shared customer master data. Everyone signed in can
-read them (so deals, interests and activities can reference any customer);
-selling roles create them; the owner, a manager or oversight changes them."""
+"""Account Management and Contact Management. Accounts and contacts are shared
+customer master data readable by every signed-in user; selling roles create them;
+the owner, their manager or oversight changes them; Account Status, ownership
+transfer and the Strategic / verified-customer flags need an assigning role."""
 
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
+    ASSIGNING_ROLES,
     SELLING_ROLES,
     PaginationParams,
     Scope,
     get_scope,
-    opportunity_scope_conditions,
     pagination_params,
     require_role,
 )
 from app.core.db import get_db
-from app.crud.audit import record_audit
-from app.crud.base import CRUDBase
-from app.models.customers import Account, Contact, Lead, SalesInterest
-from app.models.engagement import Activity
-from app.models.opportunity import Opportunity
-from app.schemas.common import Page
-from app.schemas.customers import (
+from app.crud.audit import diff, record_audit
+from app.models.accounts import Account, Contact
+from app.models.engagement import Activity, ActivityContact, Task
+from app.models.initiative import InitiativeContact, SalesInitiative
+from app.models.order import CustomerOrder
+from app.models.users import User
+from app.schemas.accounts import (
     AccountCreate,
     AccountRead,
+    AccountStatusChange,
     AccountUpdate,
     ContactCreate,
     ContactRead,
     ContactUpdate,
+    DuplicateRead,
+    FyValue,
 )
-from app.schemas.enums import ContextType, RoleCode
+from app.schemas.common import Page
+from app.schemas.enums import (
+    AccountStatus,
+    ContactStatus,
+    EngagementStatus,
+    LifecycleStatus,
+    LookupCategory,
+    RoleCode,
+)
+from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
-from app.services.reference import account_names, load_config, require_active_user, user_names
+from app.services.code_generator import generate_code
+from app.services.reference import (
+    ConfigSnapshot,
+    check_currency,
+    check_geo,
+    load_config,
+    require_active_user,
+    require_lookup,
+    unprocessable,
+    user_names,
+)
 
 router = APIRouter(tags=["Accounts"])
 
-account_crud = CRUDBase[Account, AccountCreate, AccountUpdate](Account)
-contact_crud = CRUDBase[Contact, ContactCreate, ContactUpdate](Contact)
-
 _can_create = [Depends(require_role(*SELLING_ROLES))]
 _admin_only = [Depends(require_role(RoleCode.ADMIN))]
+# Fields only an assigning role (Sales Manager, Sales Head, Administrator) may change.
+_PRIVILEGED_FIELDS = {"owner_id", "is_strategic", "verified_customer_since"}
 
 
-def _forbidden(message: str = "Only the owner, their manager or an administrator can change this record.") -> HTTPException:
+def _forbidden(message: str = "Only the owner, their manager or sales leadership can change this account.") -> HTTPException:
     return HTTPException(status.HTTP_403_FORBIDDEN, message)
 
 
@@ -64,60 +86,133 @@ async def _get_contact(db: AsyncSession, contact_id: UUID) -> Contact:
     return obj
 
 
-# Shared master data: anyone who can sign in may see an account's or contact's files.
-attachment_svc.register_target("account", attachment_svc.AttachmentTarget(load=lambda db, _user, i: _get_account(db, i)))
-attachment_svc.register_target("contact", attachment_svc.AttachmentTarget(load=lambda db, _user, i: _get_contact(db, i)))
+async def _load_account(db: AsyncSession, _user: User, account_id: UUID) -> Account:
+    return await _get_account(db, account_id)
 
 
-async def _account_reads(db: AsyncSession, scope: Scope, accounts: list[Account]) -> list[AccountRead]:
-    ids = [a.id for a in accounts]
+async def _load_contact(db: AsyncSession, _user: User, contact_id: UUID) -> Contact:
+    return await _get_contact(db, contact_id)
+
+
+attachment_svc.register_target("account", attachment_svc.AttachmentTarget(load=_load_account))
+attachment_svc.register_target("contact", attachment_svc.AttachmentTarget(load=_load_contact))
+
+
+def _can_edit(scope: Scope, account: Account) -> bool:
+    return scope.can_manage_owner(account.owner_id)
+
+
+async def _serialize(
+    db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, accounts: list[Account], *, detail: bool = False
+) -> list[AccountRead]:
+    figures = await account_svc.account_figures(db, cfg, accounts, by_fy=detail)
     names = await user_names(db, [a.owner_id for a in accounts])
-    contacts = dict(
-        (await db.execute(select(Contact.account_id, func.count()).where(Contact.account_id.in_(ids)).group_by(Contact.account_id)))
-        .tuples()
-        .all()
-    ) if ids else {}
-    open_count: dict[UUID, int] = {}
-    open_value: dict[UUID, float] = {}
-    if ids:
-        cfg = await load_config(db)
-        open_stage_ids = [s.id for s in cfg.stages.values() if s.stage_type == "open"]
-        opps = (
-            await db.execute(
-                select(Opportunity).where(
-                    Opportunity.account_id.in_(ids),
-                    Opportunity.stage_id.in_(open_stage_ids),
-                    *opportunity_scope_conditions(scope),
-                )
-            )
-        ).scalars()
-        for o in opps:
-            open_count[o.account_id] = open_count.get(o.account_id, 0) + 1
-            open_value[o.account_id] = open_value.get(o.account_id, 0.0) + cfg.to_base(o.value, o.currency)
+    parents = {a.parent_account_id for a in accounts if a.parent_account_id}
+    parent_names = dict(
+        (await db.execute(select(Account.id, Account.name).where(Account.id.in_(parents)))).tuples().all()
+    ) if parents else {}
+    verticals = {a.vertical_value_id for a in accounts if a.vertical_value_id}
+    vertical_names = {v: cfg.values[v].name for v in verticals if v in cfg.values}
     out = []
     for a in accounts:
-        read = AccountRead.model_validate(a)
-        read.owner_name = names.get(a.owner_id, "")
-        read.contact_count = contacts.get(a.id, 0)
-        read.open_opportunity_count = open_count.get(a.id, 0)
-        read.open_pipeline = open_value.get(a.id, 0.0)
-        out.append(read)
+        fig = figures[a.id]
+        out.append(
+            AccountRead.model_validate(a).model_copy(
+                update={
+                    "owner_name": names.get(a.owner_id, ""),
+                    "account_type": cfg.lookup_label(a.account_type_id),
+                    "parent_account_name": parent_names.get(a.parent_account_id, ""),
+                    "geography_name": cfg.geographies[a.geography_id].name if a.geography_id in cfg.geographies else "",
+                    "region_name": cfg.regions[a.region_id].name if a.region_id in cfg.regions else "",
+                    "vertical_name": vertical_names.get(a.vertical_value_id, ""),
+                    "customer_value": fig.customer_value,
+                    "open_order_value": fig.open_order_value,
+                    "first_order_date": fig.first_order_date,
+                    "last_order_date": fig.last_order_date,
+                    "customer_since": fig.customer_since,
+                    "last_won_date": fig.last_won_date,
+                    "open_pipeline": fig.open_pipeline,
+                    "weighted_pipeline": fig.weighted_pipeline,
+                    "open_opportunity_count": fig.open_opportunity_count,
+                    "contact_count": fig.contact_count,
+                    "order_value_by_fy": [FyValue(**r) for r in fig.order_value_by_fy],
+                    "can_edit": _can_edit(scope, a),
+                }
+            )
+        )
     return out
 
 
-async def _check_owner(db: AsyncSession, scope: Scope, owner_id: UUID, current: UUID | None = None) -> None:
-    if owner_id not in (scope.user_id, current) and not (scope.is_oversight or scope.is_manager):
-        raise _forbidden("Only a Sales Manager, Sales Head or Administrator can assign records to others.")
-    await require_active_user(db, owner_id)
+def _check_vertical(cfg: ConfigSnapshot, value_id: UUID | None, existing: UUID | None = None) -> None:
+    if value_id is None:
+        return
+    vertical = cfg.classification_by_code("VERTICAL")
+    value = cfg.values.get(value_id)
+    if vertical is None or value is None or value.classification_id != vertical.id or (
+        not value.is_active and value_id != existing
+    ):
+        raise unprocessable("Unknown or inactive vertical.")
 
 
-# --- Accounts -----------------------------------------------------------
+async def _check_parent(db: AsyncSession, account_id: UUID | None, parent_id: UUID | None) -> None:
+    """Parent-subsidiary links may not form a cycle."""
+    seen = {account_id}
+    current = parent_id
+    while current is not None:
+        if current in seen:
+            raise unprocessable("An account cannot be its own parent (directly or through subsidiaries).")
+        seen.add(current)
+        parent = await db.get(Account, current)
+        if parent is None:
+            raise unprocessable("Unknown parent account.")
+        current = parent.parent_account_id
+
+
+async def _validate_account(db: AsyncSession, cfg: ConfigSnapshot, data: dict, existing: Account | None = None) -> None:
+    old = existing or Account()
+    geo = data.get("geography_id", old.geography_id)
+    region = data.get("region_id", old.region_id)
+    if "geography_id" in data or "region_id" in data:
+        check_geo(cfg, geo, region, existing=(old.geography_id, old.region_id))
+    if "account_type_id" in data:
+        require_lookup(cfg, data["account_type_id"], LookupCategory.ACCOUNT_TYPE, "account type", allow=old.account_type_id)
+    if "vertical_value_id" in data:
+        _check_vertical(cfg, data["vertical_value_id"], old.vertical_value_id)
+    if data.get("currency"):
+        await check_currency(db, data["currency"], existing=old.currency)
+    if "parent_account_id" in data:
+        await _check_parent(db, existing.id if existing else None, data["parent_account_id"])
+
+
+def _duplicate_conflict(rows: list[tuple[Account, str]], what: str = "account") -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        {
+            "code": "POSSIBLE_DUPLICATE",
+            "message": f"Potential duplicate {what}s exist. Review them, then save again to create anyway.",
+            "duplicates": [
+                {"id": str(a.id), "code": a.code, "name": a.name, "reason": reason, "status": a.account_status}
+                for a, reason in rows
+            ],
+        },
+    )
+
+
+# --- Accounts ------------------------------------------------------------------
 
 
 @router.get("/accounts", response_model=Page[AccountRead])
 async def list_accounts(
-    search: str | None = Query(default=None, description="Matches name, city, industry or geography."),
+    search: str | None = Query(default=None, description="Matches code, name or HQ."),
+    account_status: AccountStatus | None = Query(default=None),
+    lifecycle_status: LifecycleStatus | None = Query(default=None),
+    engagement_status: EngagementStatus | None = Query(default=None),
     owner_id: UUID | None = Query(default=None),
+    geography_id: UUID | None = Query(default=None),
+    region_id: UUID | None = Query(default=None),
+    is_strategic: bool | None = Query(default=None),
+    parent_account_id: UUID | None = Query(default=None),
+    selectable: bool = Query(default=False, description="Only Approved accounts (transaction lookups)."),
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
@@ -125,175 +220,327 @@ async def list_accounts(
     conditions = []
     if search and search.strip():
         pattern = f"%{search.strip()}%"
-        conditions.append(
-            or_(Account.name.ilike(pattern), Account.city.ilike(pattern), Account.industry.ilike(pattern), Account.geography.ilike(pattern))
-        )
-    if owner_id:
-        conditions.append(Account.owner_id == owner_id)
+        conditions.append(or_(Account.name.ilike(pattern), Account.code.ilike(pattern), Account.hq.ilike(pattern)))
+    if selectable:
+        conditions.append(Account.account_status == AccountStatus.APPROVED.value)
+    for column, value in (
+        (Account.account_status, account_status), (Account.lifecycle_status, lifecycle_status),
+        (Account.engagement_status, engagement_status), (Account.owner_id, owner_id),
+        (Account.geography_id, geography_id), (Account.region_id, region_id), (Account.is_strategic, is_strategic),
+        (Account.parent_account_id, parent_account_id),
+    ):
+        if value is not None:
+            conditions.append(column == (value.value if hasattr(value, "value") else value))
     total = (await db.execute(select(func.count()).select_from(Account).where(*conditions))).scalar_one()
-    rows = (
-        await db.execute(
+    rows = list(
+        (await db.execute(
             select(Account).where(*conditions).order_by(Account.name).offset(pagination.skip).limit(pagination.limit)
-        )
-    ).scalars().all()
-    return Page(items=await _account_reads(db, scope, list(rows)), total=total, skip=pagination.skip, limit=pagination.limit)
+        )).scalars()
+    )
+    cfg = await load_config(db)
+    return Page(items=await _serialize(db, cfg, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+@router.get("/accounts/duplicates", response_model=list[DuplicateRead])
+async def account_duplicates(
+    name: str = Query(min_length=1),
+    website: str | None = Query(default=None),
+    phone: str | None = Query(default=None),
+    exclude_id: UUID | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = await account_svc.find_duplicates(db, name=name, website=website, phone=phone, exclude_id=exclude_id)
+    return [DuplicateRead(id=a.id, code=a.code, name=a.name, reason=r, status=a.account_status, detail=a.hq or "") for a, r in rows]
 
 
 @router.get("/accounts/{account_id}", response_model=AccountRead)
 async def get_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    return (await _account_reads(db, scope, [await _get_account(db, account_id)]))[0]
+    cfg = await load_config(db)
+    return (await _serialize(db, cfg, scope, [await _get_account(db, account_id)], detail=True))[0]
 
 
 @router.post("/accounts", response_model=AccountRead, status_code=status.HTTP_201_CREATED, dependencies=_can_create)
 async def create_account(payload: AccountCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    owner_id = payload.owner_id or scope.user_id
-    await _check_owner(db, scope, owner_id)
-    obj = await account_crud.create(db, payload, exclude={"owner_id", "name"}, owner_id=owner_id, name=payload.name.strip())
-    await record_audit(db, user_id=scope.user_id, action="account.create", entity_type="account", entity_id=obj.id)
-    return (await _account_reads(db, scope, [obj]))[0]
+    cfg = await load_config(db)
+    data = payload.model_dump(exclude={"ignore_duplicates"})
+    owner_id = data.pop("owner_id") or scope.user_id
+    privileged = (owner_id != scope.user_id) or data["is_strategic"] or data["verified_customer_since"] is not None
+    if privileged and scope.role not in ASSIGNING_ROLES:
+        raise _forbidden("Only a Sales Manager, Sales Head or Administrator can assign owners or set Strategic / verified-customer flags.")
+    await require_active_user(db, owner_id)
+    await _validate_account(db, cfg, data)
+    if not payload.ignore_duplicates:
+        dupes = await account_svc.find_duplicates(db, name=payload.name, website=payload.website, phone=payload.phone)
+        if dupes:
+            raise _duplicate_conflict(dupes)
+    now = datetime.now(UTC)
+    data["name"] = data["name"].strip()
+    obj = Account(
+        id=uuid4(), code=await generate_code(db, "ACCOUNT"), owner_id=owner_id, **data,
+        account_status=AccountStatus.FRESH.value, lifecycle_status=LifecycleStatus.PROSPECT.value,
+        engagement_status=EngagementStatus.ACTIVE.value, last_interaction_date=None, created_by=scope.user_id,
+        created_at=now, updated_at=now,
+    )
+    db.add(obj)
+    await db.flush()
+    await account_svc.recalc_lifecycle(db, obj.id)
+    await account_svc.recalc_engagement(db, obj)
+    await record_audit(db, user_id=scope.user_id, action="account.create", entity_type="account", entity_id=obj.id,
+                       details={"code": obj.code, "name": obj.name, "duplicates_ignored": payload.ignore_duplicates})
+    return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
-@router.patch("/accounts/{account_id}", response_model=AccountRead)
+@router.patch("/accounts/{account_id}", response_model=AccountRead, dependencies=_can_create)
 async def update_account(
     account_id: UUID, payload: AccountUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
+    cfg = await load_config(db)
     obj = await _get_account(db, account_id)
-    if not scope.can_manage_owner(obj.owner_id):
+    if not _can_edit(scope, obj):
         raise _forbidden()
     changes = payload.model_dump(exclude_unset=True)
-    for required in ("name", "owner_id"):
-        if changes.get(required) is None:
-            changes.pop(required, None)
-    if "owner_id" in changes and changes["owner_id"] != obj.owner_id:
-        await _check_owner(db, scope, changes["owner_id"], obj.owner_id)
+    for required in ("name", "owner_id", "currency", "is_strategic"):
+        if required in changes and changes[required] is None:
+            changes.pop(required)
+    delta = diff(obj, changes)
+    if set(delta) & _PRIVILEGED_FIELDS and scope.role not in ASSIGNING_ROLES:
+        raise _forbidden("Only a Sales Manager, Sales Head or Administrator can transfer ownership or change Strategic / verified-customer flags.")
+    if "owner_id" in delta:
+        await require_active_user(db, changes["owner_id"])
+    await _validate_account(db, cfg, changes, obj)
     for name, value in changes.items():
-        setattr(obj, name, value)
+        setattr(obj, name, value.strip() if name == "name" else value)
     obj.updated_at = datetime.now(UTC)
     await db.flush()
-    await record_audit(
-        db, user_id=scope.user_id, action="account.update", entity_type="account", entity_id=obj.id,
-        details={"fields": sorted(changes)},
-    )
-    return (await _account_reads(db, scope, [obj]))[0]
+    if "verified_customer_since" in delta:
+        await account_svc.recalc_lifecycle(db, obj.id)
+    if delta:
+        await record_audit(db, user_id=scope.user_id, action="account.update", entity_type="account", entity_id=obj.id,
+                           details={"changes": delta})
+    return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
+
+
+@router.post("/accounts/{account_id}/status", response_model=AccountRead, dependencies=[Depends(require_role(*ASSIGNING_ROLES))])
+async def change_account_status(
+    account_id: UUID, payload: AccountStatusChange, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
+):
+    """Approval in V1 is an authorized status change, not a workflow."""
+    cfg = await load_config(db)
+    obj = await _get_account(db, account_id)
+    if payload.status.value == obj.account_status:
+        raise unprocessable(f"The account is already {obj.account_status}.")
+    previous = obj.account_status
+    obj.account_status = payload.status.value
+    obj.updated_at = datetime.now(UTC)
+    await account_svc.recalc_engagement(db, obj)
+    await record_audit(db, user_id=scope.user_id, action="account.status", entity_type="account", entity_id=obj.id,
+                       details={"changes": {"account_status": [previous, obj.account_status]}, "remarks": payload.remarks})
+    return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
 @router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=_admin_only)
 async def delete_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> None:
+    """Accounts with initiatives, activities, orders, contacts, tasks or subsidiaries
+    cannot be physically deleted: set them Inactive instead."""
     obj = await _get_account(db, account_id)
     for model, column in (
-        (Contact, Contact.account_id),
-        (Opportunity, Opportunity.account_id),
-        (SalesInterest, SalesInterest.account_id),
-        (Lead, Lead.converted_account_id),
+        (SalesInitiative, SalesInitiative.account_id), (Activity, Activity.account_id),
+        (CustomerOrder, CustomerOrder.account_id), (Contact, Contact.account_id), (Task, Task.account_id),
+        (Account, Account.parent_account_id),
     ):
-        if await db.scalar(select(func.count()).select_from(model).where(column == obj.id)):
+        if await db.scalar(select(exists().where(column == account_id))):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "This account still has contacts, opportunities, interests or converted leads.",
+                {"code": "ACCOUNT_IN_USE", "message": "This account has related records: set it Inactive instead."},
             )
-    if await db.scalar(
-        select(func.count()).select_from(Activity).where(
-            Activity.context_type == ContextType.ACCOUNT.value, Activity.context_id == obj.id
-        )
-    ):
-        raise HTTPException(status.HTTP_409_CONFLICT, "This account still has logged activities.")
-    await record_audit(
-        db, user_id=scope.user_id, action="account.delete", entity_type="account", entity_id=obj.id,
-        details={"name": obj.name},
-    )
+    await record_audit(db, user_id=scope.user_id, action="account.delete", entity_type="account", entity_id=obj.id,
+                       details={"code": obj.code, "name": obj.name})
     await attachment_svc.delete_for_entity(db, "account", obj.id)
-    await account_crud.delete(db, obj)
+    await db.delete(obj)
+    await db.flush()
 
 
-# --- Contacts -----------------------------------------------------------
+# --- Contacts ------------------------------------------------------------------------------
 
 
-async def _contact_reads(db: AsyncSession, contacts: list[Contact]) -> list[ContactRead]:
-    names = await account_names(db, [c.account_id for c in contacts])
+async def _contact_reads(db: AsyncSession, cfg: ConfigSnapshot, contacts: list[Contact]) -> list[ContactRead]:
+    accounts = {
+        a.id: a for a in (await db.execute(select(Account).where(Account.id.in_({c.account_id for c in contacts})))).scalars()
+    } if contacts else {}
     out = []
     for c in contacts:
-        read = ContactRead.model_validate(c)
-        read.account_name = names.get(c.account_id, "")
-        out.append(read)
+        acc = accounts.get(c.account_id)
+        out.append(
+            ContactRead.model_validate(c).model_copy(
+                update={
+                    "account_name": acc.name if acc else "",
+                    "account_status": AccountStatus(acc.account_status) if acc else None,
+                    "account_role": cfg.lookup_label(c.account_role_id),
+                    "selectable": c.status == ContactStatus.ACTIVE.value and acc is not None
+                    and acc.account_status == AccountStatus.APPROVED.value,
+                }
+            )
+        )
     return out
 
 
-async def _can_change_contact(db: AsyncSession, scope: Scope, account_id: UUID) -> None:
-    account = await db.get(Account, account_id)
-    if account is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown account.")
-    if scope.role not in SELLING_ROLES:
-        raise _forbidden()
+def selectable_contact_conditions() -> list:
+    """Active contacts of Approved accounts: the only ones offered in new transactions."""
+    return [
+        Contact.status == ContactStatus.ACTIVE.value,
+        Contact.account_id.in_(select(Account.id).where(Account.account_status == AccountStatus.APPROVED.value)),
+    ]
+
+
+async def _contact_duplicates(
+    db: AsyncSession, *, account_id: UUID, first_name: str, last_name: str, mobile: str | None, exclude_id: UUID | None = None
+) -> list[Contact]:
+    conditions = [
+        (func.lower(Contact.first_name) == first_name.strip().lower())
+        & (func.lower(Contact.last_name) == last_name.strip().lower())
+        & (Contact.account_id == account_id)
+    ]
+    if mobile and mobile.strip():
+        conditions.append(Contact.mobile == mobile.strip())
+    stmt = select(Contact).where(or_(*conditions))
+    if exclude_id:
+        stmt = stmt.where(Contact.id != exclude_id)
+    return list((await db.execute(stmt.limit(10))).scalars())
+
+
+async def _email_taken(db: AsyncSession, email: str | None, exclude_id: UUID | None = None) -> bool:
+    if not email:
+        return False
+    stmt = select(Contact.id).where(func.lower(Contact.email) == email.lower())
+    if exclude_id:
+        stmt = stmt.where(Contact.id != exclude_id)
+    return await db.scalar(stmt) is not None
 
 
 @router.get("/contacts", response_model=Page[ContactRead])
 async def list_contacts(
-    search: str | None = Query(default=None, description="Matches name, email, designation or account name."),
+    search: str | None = Query(default=None, description="Matches code, name, email or designation."),
     account_id: UUID | None = Query(default=None),
+    status_: ContactStatus | None = Query(default=None, alias="status"),
+    selectable: bool = Query(default=False, description="Only active contacts of Approved accounts."),
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
 ):
     conditions = []
     if search and search.strip():
         pattern = f"%{search.strip()}%"
-        conditions.append(
-            or_(
-                Contact.name.ilike(pattern),
-                Contact.email.ilike(pattern),
-                Contact.designation.ilike(pattern),
-                Contact.account_id.in_(select(Account.id).where(Account.name.ilike(pattern))),
-            )
-        )
+        conditions.append(or_(
+            Contact.code.ilike(pattern), Contact.first_name.ilike(pattern), Contact.last_name.ilike(pattern),
+            (Contact.first_name + " " + Contact.last_name).ilike(pattern), Contact.email.ilike(pattern),
+            Contact.designation.ilike(pattern),
+        ))
     if account_id:
         conditions.append(Contact.account_id == account_id)
+    if status_:
+        conditions.append(Contact.status == status_.value)
+    if selectable:
+        conditions.extend(selectable_contact_conditions())
     total = (await db.execute(select(func.count()).select_from(Contact).where(*conditions))).scalar_one()
-    rows = (
-        await db.execute(
-            select(Contact).where(*conditions).order_by(Contact.name).offset(pagination.skip).limit(pagination.limit)
-        )
-    ).scalars().all()
-    return Page(items=await _contact_reads(db, list(rows)), total=total, skip=pagination.skip, limit=pagination.limit)
+    rows = list((await db.execute(
+        select(Contact).where(*conditions).order_by(Contact.first_name, Contact.last_name)
+        .offset(pagination.skip).limit(pagination.limit)
+    )).scalars())
+    return Page(items=await _contact_reads(db, await load_config(db), rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+@router.get("/contacts/duplicates", response_model=list[DuplicateRead])
+async def contact_duplicates(
+    account_id: UUID,
+    first_name: str = Query(min_length=1),
+    last_name: str = Query(min_length=1),
+    email: str | None = Query(default=None),
+    mobile: str | None = Query(default=None),
+    exclude_id: UUID | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = await _contact_duplicates(db, account_id=account_id, first_name=first_name, last_name=last_name, mobile=mobile, exclude_id=exclude_id)
+    out = [DuplicateRead(id=c.id, code=c.code, name=c.full_name, reason="Same name or mobile", status=c.status, detail=c.email or "") for c in rows]
+    if email:
+        clash = (await db.execute(select(Contact).where(func.lower(Contact.email) == email.lower(),
+                                                         *( [Contact.id != exclude_id] if exclude_id else [])))).scalar_one_or_none()
+        if clash and clash.id not in {c.id for c in rows}:
+            out.append(DuplicateRead(id=clash.id, code=clash.code, name=clash.full_name, reason="Same email (must be unique)", status=clash.status, detail=clash.email or ""))
+    return out
 
 
 @router.get("/contacts/{contact_id}", response_model=ContactRead)
-async def get_contact(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    return (await _contact_reads(db, [await _get_contact(db, contact_id)]))[0]
+async def get_contact(contact_id: UUID, db: AsyncSession = Depends(get_db)):
+    return (await _contact_reads(db, await load_config(db), [await _get_contact(db, contact_id)]))[0]
 
 
 @router.post("/contacts", response_model=ContactRead, status_code=status.HTTP_201_CREATED, dependencies=_can_create)
 async def create_contact(payload: ContactCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    await _can_change_contact(db, scope, payload.account_id)
-    obj = await contact_crud.create(db, payload, exclude={"name"}, name=payload.name.strip())
-    await record_audit(db, user_id=scope.user_id, action="contact.create", entity_type="contact", entity_id=obj.id)
-    return (await _contact_reads(db, [obj]))[0]
+    cfg = await load_config(db)
+    account = await db.get(Account, payload.account_id)
+    if account is None:
+        raise unprocessable("Unknown account.")
+    if account.account_status == AccountStatus.INACTIVE.value:
+        raise unprocessable("Contacts cannot be added to an Inactive account.", "ACCOUNT_INACTIVE")
+    require_lookup(cfg, payload.account_role_id, LookupCategory.CONTACT_ROLE, "contact role")
+    if await _email_taken(db, payload.email):
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "EMAIL_TAKEN", "message": "Another contact already uses that business email."})
+    if not payload.ignore_duplicates:
+        dupes = await _contact_duplicates(db, account_id=payload.account_id, first_name=payload.first_name, last_name=payload.last_name, mobile=payload.mobile)
+        if dupes:
+            raise HTTPException(status.HTTP_409_CONFLICT, {
+                "code": "POSSIBLE_DUPLICATE",
+                "message": "Potential duplicate contacts exist. Review them, then save again to create anyway.",
+                "duplicates": [{"id": str(c.id), "code": c.code, "name": c.full_name, "reason": "Same name or mobile", "status": c.status} for c in dupes],
+            })
+    now = datetime.now(UTC)
+    data = payload.model_dump(exclude={"ignore_duplicates"})
+    data["first_name"], data["last_name"] = data["first_name"].strip(), data["last_name"].strip()
+    obj = Contact(id=uuid4(), code=await generate_code(db, "CONTACT"), **data, status=ContactStatus.ACTIVE.value,
+                  created_by=scope.user_id, created_at=now, updated_at=now)
+    db.add(obj)
+    await db.flush()
+    await record_audit(db, user_id=scope.user_id, action="contact.create", entity_type="contact", entity_id=obj.id,
+                       details={"code": obj.code, "account_id": str(obj.account_id)})
+    return (await _contact_reads(db, cfg, [obj]))[0]
 
 
 @router.patch("/contacts/{contact_id}", response_model=ContactRead, dependencies=_can_create)
 async def update_contact(
     contact_id: UUID, payload: ContactUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
+    """The account cannot change: a person who moves gets a new contact under the new account."""
+    cfg = await load_config(db)
     obj = await _get_contact(db, contact_id)
     changes = payload.model_dump(exclude_unset=True)
-    for required in ("name", "account_id"):
-        if changes.get(required) is None:
-            changes.pop(required, None)
-    await _can_change_contact(db, scope, changes.get("account_id", obj.account_id))
+    for required in ("first_name", "last_name", "status"):
+        if required in changes and changes[required] is None:
+            changes.pop(required)
+    if "status" in changes:
+        changes["status"] = changes["status"].value
+    if "account_role_id" in changes:
+        require_lookup(cfg, changes["account_role_id"], LookupCategory.CONTACT_ROLE, "contact role", allow=obj.account_role_id)
+    if changes.get("email") and await _email_taken(db, changes["email"], obj.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "EMAIL_TAKEN", "message": "Another contact already uses that business email."})
+    delta = diff(obj, changes)
     for name, value in changes.items():
-        setattr(obj, name, value)
+        setattr(obj, name, value.strip() if name in ("first_name", "last_name") else value)
     obj.updated_at = datetime.now(UTC)
     await db.flush()
-    await record_audit(
-        db, user_id=scope.user_id, action="contact.update", entity_type="contact", entity_id=obj.id,
-        details={"fields": sorted(changes)},
-    )
-    return (await _contact_reads(db, [obj]))[0]
+    if delta:
+        await record_audit(db, user_id=scope.user_id, action="contact.status" if set(delta) == {"status"} else "contact.update",
+                           entity_type="contact", entity_id=obj.id, details={"changes": delta})
+    return (await _contact_reads(db, cfg, [obj]))[0]
 
 
 @router.delete("/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=_admin_only)
 async def delete_contact(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> None:
     obj = await _get_contact(db, contact_id)
-    if await db.scalar(select(func.count()).select_from(Lead).where(Lead.converted_contact_id == obj.id)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "This contact was created from a lead and is kept for its history.")
-    await record_audit(db, user_id=scope.user_id, action="contact.delete", entity_type="contact", entity_id=obj.id)
+    for column in (InitiativeContact.contact_id, ActivityContact.contact_id):
+        if await db.scalar(select(exists().where(column == contact_id))):
+            raise HTTPException(status.HTTP_409_CONFLICT, {"code": "CONTACT_IN_USE", "message": "This contact has history: set it Inactive instead."})
+    await record_audit(db, user_id=scope.user_id, action="contact.delete", entity_type="contact", entity_id=obj.id,
+                       details={"code": obj.code, "name": obj.full_name})
     await attachment_svc.delete_for_entity(db, "contact", obj.id)
-    await contact_crud.delete(db, obj)
+    await db.delete(obj)
+    await db.flush()
+

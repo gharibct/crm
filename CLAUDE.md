@@ -1,8 +1,8 @@
 # App Framework: Agent Guide
 
-Base for new apps on a proven stack: auth (password / Entra SSO), roles with row-level scope, a drawer-based UI kit, in-app notifications with scheduled scans, audit, and the Nexus CRM domain (converted from the prototype in `D:\BCT\projects\crm-proto`; business rules in docs/REQUIREMENTS.md). Read fully before writing code. Follow the rules literally; deviate only when the user says so.
+Base for new apps on a proven stack: auth (password / Entra SSO), roles with row-level scope, a drawer-based UI kit, in-app notifications with scheduled scans, audit, and the CRMpulse V1 domain (finalized requirements in `docs/CRM_V1_Module_Functional_Requirements.docx`; implemented rules in docs/REQUIREMENTS.md). Read fully before writing code. Follow the rules literally; deviate only when the user says so.
 
-`<entity>` / `<Entity>` = your domain object. **The `Lead` slice is the template** (the original `Item` reference module was removed once the CRM entities existed): backend `models/customers.py::Lead`, `schemas/customers.py`, `api/v1/endpoints/leads.py`, `tests/test_customers_leads.py`, `db/tables/07_customers_leads.sql`; frontend `lib/api/leads.ts`, `components/leads/`, `app/(app)/leads/`. Richer patterns: opportunities (`services/opportunities.py`, structured lifecycle errors, stage history), analytics (`services/analytics.py`, `services/reports.py`). See docs/EXTENDING.md for the step-by-step.
+`<entity>` / `<Entity>` = your domain object. **The Customer Order slice is the template**: backend `models/order.py`, `schemas/order.py`, `api/v1/endpoints/orders.py`, `tests/test_orders.py`, `db/tables/09_customer_orders.sql`; frontend `lib/api/orders.ts`, `components/orders/`, `app/(app)/orders/`. Richer patterns: Sales Initiatives (`services/initiatives.py`, structured lifecycle errors, stage history), analytics (`services/analytics.py`, `services/reports.py`). See docs/EXTENDING.md for the step-by-step.
 
 ## 1. Stack
 
@@ -26,11 +26,11 @@ backend/
     api/deps.py        # get_current_user, require_role, pagination_params, Scope + per-entity *_scope_conditions
     api/v1/router.py   # includes every endpoint module (auth is mounted in main.py)
     api/v1/factory.py  # build_crud_router for simple resources
-    api/v1/endpoints/  # auth, users, notifications, attachments, config, org, accounts, leads, opportunities, targets, engagement, analytics
+    api/v1/endpoints/  # auth, users, notifications, attachments, config, sales_structure, accounts, initiatives, orders, engagement, targets, analytics, history
     models/            # SQLAlchemy models (+ mixins.py: UUIDPrimaryKey, TimestampColumns; types.py: PortableJSON)
     schemas/           # Pydantic: <X>Create / <X>Update / <X>Read; enums.py (StrEnums); common.py (Page[T])
     crud/              # CRUDBase generic + per-model modules; audit.py (record_audit)
-    services/          # business logic: notifications (notify), notification_scans, attachments, code_generator
+    services/          # business logic: initiatives, accounts, orders, targets, analytics, reports, notifications, scans, attachments, excel, code_generator
   scripts/             # bootstrap_sqlite, seed_sqlite_dev, set_password
   tests/               # conftest.py (temp SQLite, seeded roles/users, as_user fixtures) + test_<feature>.py
   import_templates/    # (empty) hand-formatted Excel templates, once an import feature exists
@@ -70,9 +70,9 @@ docs/                              # extension notes (EXTENDING.md)
 - All `/api/v1/*` (except `/auth/*`) require `verify_api_key` + `get_current_user`.
 - Search/filter server-side (`search`, id filters); never ship large lists to the client to filter.
 
-**Authorization (RBAC + scope):** roles are an enum (`RoleCode`). Guards in `api/deps.py`: `require_role`, the request `Scope` (`get_scope`) with `opportunity_scope_conditions`, `lead_scope_conditions`, ... and resource guards like `services/opportunities.get_scoped`. List endpoints must apply scope conditions so users only see what they own. Oversight roles (`OVERSIGHT_ROLES`: Administrator, Sales Head) bypass scope explicitly; a Sales Manager sees their org-subtree team (docs/REQUIREMENTS.md, Visibility). Out-of-scope by-id lookups return 404, not 403, so ids can't be probed. Never trust ids from the client without a scope check.
+**Authorization (RBAC + scope):** roles are an enum (`RoleCode`). Guards in `api/deps.py`: `require_role`, the request `Scope` (`get_scope`) with `initiative_scope_conditions`, `order_scope_conditions`, ... and resource guards like `services/initiatives.get_scoped`. List endpoints must apply scope conditions so users only see what they own. Oversight roles (`OVERSIGHT_ROLES`: Administrator, Sales Head) bypass scope explicitly; a Sales Manager sees their teams' initiatives and Geography / Region Heads see their area (docs/REQUIREMENTS.md, Visibility). Out-of-scope by-id lookups return 404, not 403, so ids can't be probed. Never trust ids from the client without a scope check.
 
-**Errors:** `HTTPException` with a string `detail`, or a structured `{code, message, ...}` for machine-handled cases (e.g. `OPPORTUNITY_CLOSED`, `ACTIVITY_LOCKED`, 422). Frontend reads `ApiError.code`.
+**Errors:** `HTTPException` with a string `detail`, or a structured `{code, message, ...}` for machine-handled cases (e.g. `INITIATIVE_CLOSED`, `ACTIVITY_LOCKED`, 422). Frontend reads `ApiError.code`.
 
 **State locks (when you need them):** guard writes by lifecycle state in one dependency, not scattered `if`s.
 
@@ -118,7 +118,7 @@ docs/                              # extension notes (EXTENDING.md)
 - Primary actions in a sticky action bar. Destructive/irreversible actions use a confirmation dialog.
 - Disable (don't hide) actions that are unavailable and show why; gate read-only states with one wrapper component (write it when the first lifecycle lock appears).
 - Loading, empty, and error states are mandatory for every query (`QueryErrorState`, `EmptyState`).
-- Dates formatted via `lib/format-date.ts`; class merging via `cn()`; Tailwind tokens/CSS variables, no ad-hoc colors (color maps live in `lib/*-colors.ts`).
+- Dates formatted via `lib/format-date.ts`; class merging via `cn()`. **All colours are tokens defined only in `frontend/src/app/theme.css`**; never a hex value in a component (lint enforces it). List filters use `components/forms/filter-toolbar.tsx` (one line, `[All]` placeholders, Reset). See docs/EXTENDING.md "Theme and look and feel".
 - Every list that can be large is paginated and filtered server-side.
 
 **Code style:** `"use client"` only where needed; named exports for components; files kebab-case; no `any`; keep components focused (split view / form / table); comments explain *why*.

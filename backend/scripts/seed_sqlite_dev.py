@@ -1,11 +1,13 @@
-"""Dev seed for local SQLite: baseline configuration plus an interconnected demo
-dataset for an IT services company (users and org, five business dimensions,
-accounts, contacts, ~43 opportunities across won / lost / open stages, FY targets,
-leads, sales interests, activities and tasks).
+"""Dev seed for local SQLite: baseline configuration plus an interconnected CRM V1
+demo dataset for an IT services company (users, sales teams, geographies / regions,
+classification values, accounts, contacts, ~45 Sales Initiatives across Prospect /
+Lead / Opportunity / Closed Won / Closed Lost / hold / disposition, line items,
+customer orders, quarterly targets, activities and tasks).
 
-Uses the ORM (not SQL) so it is portable and ids/timestamps are filled in Python.
-Deterministic (fixed random seed). Not idempotent: delete dev.db and rerun
-bootstrap_sqlite + this script for a clean slate.
+Dates are relative to today, so dashboards always have a current quarter. Uses the
+ORM plus the real code generator and derivation services (lifecycle, engagement,
+last interaction), so the data obeys the business rules. Deterministic (fixed seed).
+Not idempotent: delete dev.db and rerun bootstrap_sqlite + this script.
 
 Run from backend/: python -m scripts.seed_sqlite_dev
 """
@@ -15,17 +17,30 @@ import random
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
+
 from app.core.db import AsyncSessionLocal
-from app.models.config import AppSettings, Currency, Dimension, DimensionValue, FinancialYear
-from app.models.customers import Account, Contact, Lead, SalesInterest, SalesInterestHistory
-from app.models.engagement import Activity, Task
-from app.models.opportunity import Opportunity, OpportunityContributor, OpportunityDimensionValue, OpportunityStageHistory
-from app.models.org import OrgUnit, OrgUnitMember
-from app.models.sequences import IdSequence
-from app.models.target import Target, TargetDimensionValue
+from app.models.accounts import Account, Contact
+from app.models.config import AppSettings, Currency, FinancialYear
+from app.models.engagement import Activity, ActivityContact, Task
+from app.models.initiative import (
+    InitiativeClassificationValue,
+    InitiativeContact,
+    InitiativeContactRole,
+    InitiativeContributor,
+    InitiativeHistory,
+    InitiativeLineItem,
+    SalesInitiative,
+)
+from app.models.order import CustomerOrder
+from app.models.sales_structure import ClassificationValue, ClassificationValueLink, Geography, Region, SalesTeam, SalesTeamMember
+from app.models.target import Target
 from app.models.users import User
-from app.schemas.enums import LookupCategory, RoleCode
-from scripts.baseline import STAGES, seed_baseline
+from app.schemas.enums import LookupCategory as LC
+from app.schemas.enums import RoleCode
+from app.services import accounts as account_svc
+from app.services.code_generator import generate_code
+from scripts.baseline import SUB_STAGES, seed_baseline
 
 R = RoleCode
 USERS = [  # key, name, title, role
@@ -51,426 +66,405 @@ USERS = [  # key, name, title, role
     ("lakshmi", "Lakshmi Pillai", "Legal Counsel", R.LEGAL),
 ]
 
-ORG = [  # key, name, code, parent, managers, members
-    ("global", "Global Sales", "GS", None, ["arvind"], []),
-    ("india", "India Sales", "IN", "global", ["suresh"], []),
-    ("in-ent", "Enterprise Sales", "IN-ENT", "india", ["suresh"], ["rajesh", "priya", "sneha"]),
-    ("in-sa", "Strategic Accounts", "IN-SA", "india", ["anita"], ["vikram", "ananya"]),
-    ("me", "Middle East Sales", "ME", "global", ["khalid"], []),
-    ("me-ent", "Enterprise Sales", "ME-ENT", "me", ["khalid"], ["ahmed", "omar", "rajesh"]),
-    ("me-sa", "Strategic Accounts", "ME-SA", "me", ["khalid"], ["fatima", "omar"]),
-    ("apac", "APAC Sales", "APAC", "global", ["kevin"], ["daniel", "meilin"]),
+# Flat teams; rajesh and omar belong to two teams each (they must pick the accountable team).
+TEAMS = [  # code, name, manager, members
+    ("IN-ENT", "India Enterprise", "suresh", ["rajesh", "priya", "sneha"]),
+    ("IN-SA", "India Strategic Accounts", "anita", ["vikram", "ananya"]),
+    ("ME-ENT", "Middle East Enterprise", "khalid", ["ahmed", "omar", "rajesh"]),
+    ("ME-SA", "Middle East Strategic Accounts", "khalid", ["fatima", "omar"]),
+    ("APAC", "APAC Sales", "kevin", ["daniel", "meilin"]),
 ]
 
-DIMENSIONS = [  # name, description, mandatory, values
-    ("Geography", "Commercial geography of the deal", True, ["India", "Middle East", "APAC"]),
-    ("Region", "Country / sub-region of delivery", True, ["UAE", "Oman", "Saudi Arabia", "India South", "India North", "Singapore", "Malaysia"]),
-    ("Vertical", "Customer industry vertical", True, ["Banking", "Energy", "Manufacturing", "Healthcare", "Retail"]),
-    ("Service Line", "Primary service line delivering the solution", True, ["AI & Data", "Cybersecurity", "Cloud", "Application Services", "Managed Services"]),
-    ("Pillar", "Strategic business pillar", False, ["Digital", "Infrastructure", "Data & AI", "Enterprise Applications"]),
+GEOGRAPHIES = [  # code, name, head, regions [(code, name, head)]
+    ("IN", "India", "suresh", [("IN-N", "India North", None), ("IN-S", "India South", "anita")]),
+    ("ME", "Middle East", "khalid", [("UAE", "UAE", "ahmed"), ("OM", "Oman", None), ("KSA", "Saudi Arabia", None)]),
+    ("APAC", "APAC", "kevin", [("SG", "Singapore", None), ("MY", "Malaysia", None)]),
 ]
 
-ACCOUNTS = [  # key, name, geography, region, vertical, city
-    ("abc", "ABC Bank", "Middle East", "UAE", "Banking", "Dubai"),
-    ("gnb", "Gulf National Bank", "Middle East", "Saudi Arabia", "Banking", "Riyadh"),
-    ("oec", "Oman Energy Corporation", "Middle East", "Oman", "Energy", "Muscat"),
-    ("rpc", "Riyadh Petrochemicals", "Middle East", "Saudi Arabia", "Energy", "Jubail"),
-    ("anr", "Al Noor Retail Group", "Middle East", "UAE", "Retail", "Abu Dhabi"),
-    ("dlg", "Desert Industrial Holdings", "Middle East", "Oman", "Manufacturing", "Sohar"),
-    ("bsw", "Bharat Steel Works", "India", "India North", "Manufacturing", "Jamshedpur"),
-    ("dml", "Deccan Manufacturing Ltd", "India", "India South", "Manufacturing", "Hyderabad"),
-    ("ifc", "Indus Finance Corporation", "India", "India North", "Banking", "Mumbai"),
-    ("shc", "Sundaram Healthcare", "India", "India South", "Healthcare", "Chennai"),
-    ("kvp", "Kaveri Pharma", "India", "India South", "Healthcare", "Bengaluru"),
-    ("lri", "Lotus Retail India", "India", "India North", "Retail", "Gurugram"),
-    ("smb", "Singapore Metro Bank", "APAC", "Singapore", "Banking", "Singapore"),
-    ("phs", "Pacific Health Systems", "APAC", "Malaysia", "Healthcare", "Kuala Lumpur"),
-    ("sep", "Straits Energy Pte Ltd", "APAC", "Singapore", "Energy", "Singapore"),
-]
-
-GEO_OWNERS = {
-    "India": ["priya", "sneha", "vikram", "ananya"],
-    "Middle East": ["ahmed", "fatima", "omar"],
-    "APAC": ["daniel", "meilin"],
+# classification code -> [(code, name, parent practice code)]
+VALUES = {
+    "SBU": [("DIG", "Digital", None), ("INF", "Infrastructure", None), ("EAP", "Enterprise Applications", None)],
+    "PRACTICE": [("AID", "AI & Data", None), ("SEC", "Cybersecurity", None), ("CLD", "Cloud", None),
+                 ("APP", "Application Services", None), ("MS", "Managed Services", None)],
+    "OFFERING": [("GENAI", "GenAI Assistant", "AID"), ("DLAKE", "Data Platform Modernization", "AID"),
+                 ("SOC", "SOC-as-a-Service", "SEC"), ("IAM", "Identity & Access Management", "SEC"),
+                 ("MIG", "Cloud Migration", "CLD"), ("DR", "Disaster Recovery on Cloud", "CLD"),
+                 ("PORTAL", "Customer Portal", "APP"), ("ERP", "ERP Upgrade", "APP"),
+                 ("IMS", "Infrastructure Managed Services", "MS"), ("AMS", "Application Support", "MS")],
+    "TECHNOLOGY": [("AZ", "Microsoft Azure", None), ("AWS", "AWS", None), ("SAP", "SAP", None), ("OAI", "OpenAI", None)],
+    "VERTICAL": [("BFS", "Banking", None), ("NRG", "Energy", None), ("MFG", "Manufacturing", None),
+                 ("HC", "Healthcare", None), ("RTL", "Retail", None)],
 }
+PRACTICE_SBU = {"AID": "DIG", "SEC": "INF", "CLD": "INF", "APP": "EAP", "MS": "INF"}
+PRACTICE_TECH = {"AID": "OAI", "SEC": "AZ", "CLD": "AZ", "APP": "SAP", "MS": "AWS"}
+
+CURRENCIES = [("INR", "₹", 0.012), ("AED", "AED ", 0.2723), ("SAR", "SAR ", 0.2667), ("OMR", "OMR ", 2.6)]
+GEO_CURRENCY = {"IN-N": "INR", "IN-S": "INR", "UAE": "AED", "OM": "OMR", "KSA": "SAR", "SG": "USD", "MY": "USD"}
+
+ACCOUNTS = [  # key, name, region code, vertical code, hq, status
+    ("abc", "ABC Bank", "UAE", "BFS", "Dubai", "Approved"),
+    ("gnb", "Gulf National Bank", "KSA", "BFS", "Riyadh", "Approved"),
+    ("oec", "Oman Energy Corporation", "OM", "NRG", "Muscat", "Approved"),
+    ("rpc", "Riyadh Petrochemicals", "KSA", "NRG", "Jubail", "Approved"),
+    ("anr", "Al Noor Retail Group", "UAE", "RTL", "Abu Dhabi", "Approved"),
+    ("dlg", "Desert Industrial Holdings", "OM", "MFG", "Sohar", "Approved"),
+    ("bsw", "Bharat Steel Works", "IN-N", "MFG", "Jamshedpur", "Approved"),
+    ("dml", "Deccan Manufacturing Ltd", "IN-S", "MFG", "Hyderabad", "Approved"),
+    ("ifc", "Indus Finance Corporation", "IN-N", "BFS", "Mumbai", "Approved"),
+    ("shc", "Sundaram Healthcare", "IN-S", "HC", "Chennai", "Approved"),
+    ("kvp", "Kaveri Pharma", "IN-S", "HC", "Bengaluru", "Approved"),
+    ("lri", "Lotus Retail India", "IN-N", "RTL", "Gurugram", "Approved"),
+    ("smb", "Singapore Metro Bank", "SG", "BFS", "Singapore", "Approved"),
+    ("phs", "Pacific Health Systems", "MY", "HC", "Kuala Lumpur", "Approved"),
+    ("sep", "Straits Energy Pte Ltd", "SG", "NRG", "Singapore", "Approved"),
+    ("hzl", "Horizon Logistics", "UAE", None, "Dubai", "Fresh"),
+    ("old", "Legacy Traders Co", "IN-S", "RTL", "Kochi", "Inactive"),
+]
+REGION_OWNERS = {"IN-N": ["priya", "vikram"], "IN-S": ["sneha", "ananya"], "UAE": ["ahmed", "fatima"],
+                 "OM": ["omar"], "KSA": ["fatima", "ahmed"], "SG": ["daniel"], "MY": ["meilin"]}
 
 CONTACTS = [
-    ("Sameer Al-Hashimi", "CIO"), ("Layla Nasser", "Head of Digital"), ("Faisal Al-Qahtani", "CTO"), ("Hamad Al-Busaidi", "IT Director"),
-    ("Yousef Al-Otaibi", "VP Operations"), ("Mariam Khalifa", "Head of Procurement"), ("Saif Al-Rawahi", "Plant IT Head"), ("Amit Verma", "CIO"),
-    ("Kavitha Rao", "Head of IT"), ("Rohit Malhotra", "Chief Digital Officer"), ("Lakshmi Narayanan", "CISO"), ("Arjun Patel", "Head of Data"),
-    ("Deepa Krishnan", "VP IT"), ("Tan Wei Ming", "CTO"), ("Nur Aisyah", "IT Director"), ("Jason Ong", "Head of Infrastructure"),
-    ("Hassan Al-Farsi", "CFO"), ("Pooja Agarwal", "Procurement Manager"), ("Vivek Bansal", "Head of Applications"), ("Noura Al-Suwaidi", "Head of Retail Tech"),
-    ("Karthik Subramanian", "Enterprise Architect"), ("Ibrahim Saleh", "Head of Security"), ("Michelle Lee", "Head of Analytics"), ("Sanjay Gupta", "IT Manager"),
-    ("Rashid Al-Mazrouei", "Chief Risk Officer"),
+    ("Sameer", "Al-Hashimi", "CIO"), ("Layla", "Nasser", "Head of Digital"), ("Faisal", "Al-Qahtani", "CTO"),
+    ("Hamad", "Al-Busaidi", "IT Director"), ("Yousef", "Al-Otaibi", "VP Operations"), ("Mariam", "Khalifa", "Head of Procurement"),
+    ("Saif", "Al-Rawahi", "Plant IT Head"), ("Amit", "Verma", "CIO"), ("Kavitha", "Rao", "Head of IT"),
+    ("Rohit", "Malhotra", "Chief Digital Officer"), ("Lakshmi", "Narayanan", "CISO"), ("Arjun", "Patel", "Head of Data"),
+    ("Deepa", "Krishnan", "VP IT"), ("Tan", "Wei Ming", "CTO"), ("Nur", "Aisyah", "IT Director"), ("Jason", "Ong", "Head of Infrastructure"),
+    ("Hassan", "Al-Farsi", "CFO"), ("Pooja", "Agarwal", "Procurement Manager"), ("Vivek", "Bansal", "Head of Applications"),
+    ("Noura", "Al-Suwaidi", "Head of Retail Tech"), ("Karthik", "Subramanian", "Enterprise Architect"), ("Ibrahim", "Saleh", "Head of Security"),
+    ("Michelle", "Lee", "Head of Analytics"), ("Sanjay", "Gupta", "IT Manager"), ("Rashid", "Al-Mazrouei", "Chief Risk Officer"),
 ]
 
-SERVICES = {
-    "AI & Data": (["GenAI Customer Service Assistant", "Enterprise Data Lake Modernization", "Fraud Analytics Platform", "Predictive Maintenance Analytics", "Data Governance Program"], ["Data & AI", "Digital"]),
-    "Cybersecurity": (["SOC-as-a-Service", "Zero Trust Network Rollout", "Identity & Access Management Revamp", "OT Security Assessment"], ["Infrastructure", "Digital"]),
-    "Cloud": (["Azure Landing Zone & Migration", "Hybrid Cloud Consolidation", "SAP on Cloud Migration", "DR on Cloud"], ["Infrastructure", "Digital"]),
-    "Application Services": (["Core Platform Integration", "Customer Portal Rebuild", "Mobile App Modernization", "ERP Upgrade & Rollout"], ["Digital", "Enterprise Applications"]),
-    "Managed Services": (["Infrastructure Managed Services Renewal", "24x7 Application Support", "End-user Computing Services"], ["Infrastructure", "Enterprise Applications"]),
-}
-
-# Outcome plan: (stage, close date). FY = April–March; FY26-27 is current.
+# (main status, sub-stage, close / stage offset in days from today: negative = past)
 PLAN = [
-    *[("Closed Won", d) for d in ["2025-11-18", "2026-01-22", "2026-03-12", "2026-04-24", "2026-05-15", "2026-06-20", "2026-06-28",
-                                  "2026-07-10", "2026-08-05", "2026-08-29", "2026-09-24", "2026-10-06", "2026-10-15", "2026-10-21"]],
-    *[("Closed Lost", d) for d in ["2026-02-10", "2026-05-28", "2026-07-30", "2026-09-08", "2026-10-12"]],
-    *[("Negotiation", d) for d in ["2026-11-20", "2026-12-15", "2027-01-25", "2026-12-30"]],
-    *[("Proposal", d) for d in ["2026-11-28", "2026-12-20", "2027-02-15", "2027-03-10", "2027-01-30"]],
-    *[("Solutioning", d) for d in ["2027-01-18", "2027-02-28", "2027-03-25", "2027-05-20", "2027-04-30"]],
-    ("Qualification", "2027-03-15"), ("Qualification", "2027-06-10"), ("Qualification", None), ("Qualification", "2027-02-20"),
-    ("Prospecting", None), ("Prospecting", "2027-07-15"), ("Prospecting", None), ("Prospecting", "2027-05-05"), ("Qualification", "2026-12-28"),
+    *[("Opportunity", "Closed Won", d) for d in (-360, -300, -245, -200, -170, -150, -120, -95, -70, -55, -40, -25, -12, -4)],
+    ("Opportunity", "Closed Won – Extension", -60),
+    *[("Opportunity", "Closed Lost", d) for d in (-280, -160, -90, -45, -15)],
+    *[("Opportunity", "Contract Finalization", d) for d in (20, 45)],
+    *[("Opportunity", "Commercial Negotiation", d) for d in (15, 40, 80)],
+    *[("Opportunity", "Proposal Submission", d) for d in (30, 60, 95, 140)],
+    *[("Opportunity", "Proposal Preparation", d) for d in (50, 110)],
+    *[("Opportunity", "Solution Development", d) for d in (75, 130, 200)],
+    ("Opportunity", "Client Meeting / Scope Discussion", None), ("Opportunity", "Opportunity Identification", 160),
+    *[("Lead", s, None) for s in ("Qualified", "Qualification", "Active Dialogue", "Qualification")],
+    *[("Prospect", s, None) for s in ("Engaged", "Initial Contact", "Identified")],
 ]
-ACCOUNT_CYCLE = ["bsw", "ifc", "oec", "abc", "shc", "gnb", "smb", "dml", "anr", "kvp", "rpc", "lri", "phs", "dlg", "sep"]
-OPEN_ORDER = ["Prospecting", "Qualification", "Solutioning", "Proposal", "Negotiation"]
+STAGE_PATH = {  # earlier stages walked before the final one (history rows)
+    "Prospect": ["Identified"], "Lead": ["Identified", "Active Dialogue"],
+    "Opportunity": ["Identified", "Qualified", "Opportunity Identification", "Solution Development", "Proposal Submission"],
+}
 LOSS_REASONS = ["Price / commercial", "Lost to competitor", "No budget", "No decision / deferred", "Scope mismatch"]
 
 TODAY = date.today()
+STAGE_STATUS = {name: status.value for status, name, *_ in SUB_STAGES}
+STAGE_PROBABILITY = {name: probability for _, name, _, probability, *_ in SUB_STAGES}
 
 
-def _d(s: str | None) -> date | None:
-    return date.fromisoformat(s) if s else None
-
-
-def _at(d: date, hour: int = 10, minute: int = 0) -> datetime:
-    return datetime.combine(d, time(hour, minute), tzinfo=UTC)
+def _at(d: date, hour: int = 10) -> datetime:
+    return datetime.combine(d, time(hour, 0), tzinfo=UTC)
 
 
 async def main() -> None:
-    rnd = random.Random(20261026)
+    rnd = random.Random(20261103)
     async with AsyncSessionLocal() as db:
         base = await seed_baseline(db, company_name="Nexus Technologies")
         now = datetime.now(UTC)
-        lk = lambda cat, label: base.lookups[(cat, label)]  # noqa: E731
 
-        for code, symbol, rate in [("USD", "$", 83.5), ("AED", "AED ", 22.7), ("SAR", "SAR ", 22.2), ("OMR", "OMR ", 216.9)]:
-            db.add(Currency(id=uuid4(), code=code, symbol=symbol, rate_to_base=rate, is_active=True))
+        def lk(cat: LC, label: str) -> UUID:
+            return base.lookups[(cat, label)]
+
+        def stage(name: str) -> UUID:
+            return base.stages[name]
+
+        for code, symbol, rate in CURRENCIES:
+            db.add(Currency(id=uuid4(), code=code, symbol=symbol, rate_to_usd=rate, is_active=True))
+        fy_start_year = TODAY.year if TODAY.month >= 4 else TODAY.year - 1
         fys = {}
-        for label, start in [("FY25-26", 2025), ("FY26-27", 2026), ("FY27-28", 2027)]:
-            fy = FinancialYear(id=uuid4(), label=label, start_date=date(start, 4, 1), end_date=date(start + 1, 3, 31), is_active=True)
+        for offset in (-1, 0, 1):
+            y = fy_start_year + offset
+            fy = FinancialYear(id=uuid4(), label=f"FY{str(y)[2:]}-{str(y + 1)[2:]}", start_date=date(y, 4, 1),
+                               end_date=date(y + 1, 3, 31), is_active=True)
             db.add(fy)
-            fys[label] = fy.id
+            fys[offset] = fy
         await db.flush()
-        settings = await db.get(AppSettings, base.settings_id)
-        settings.current_fy_id = fys["FY26-27"]
+        (await db.get(AppSettings, base.settings_id)).current_fy_id = fys[0].id
 
         users: dict[str, UUID] = {}
         for key, name, title, role in USERS:
-            user = User(
-                id=uuid4(), ldap_username=key, full_name=name, job_title=title,
-                email=f"{key}@example.com", role_id=base.roles[role], is_active=True, created_at=now, updated_at=now,
-            )
+            user = User(id=uuid4(), ldap_username=key, full_name=name, job_title=title, email=f"{key}@example.com",
+                        role_id=base.roles[role], is_active=True, created_at=now, updated_at=now)
             db.add(user)
             users[key] = user.id
+        await db.flush()
 
-        units: dict[str, UUID] = {}
-        for key, name, code, parent, managers, members in ORG:
-            unit = OrgUnit(id=uuid4(), name=name, code=code, parent_id=units.get(parent), description=None, is_active=True, created_at=now, updated_at=now)
-            db.add(unit)
-            units[key] = unit.id
+        teams: dict[str, UUID] = {}
+        first_team: dict[str, UUID] = {}
+        for code, name, manager, members in TEAMS:
+            team = SalesTeam(id=uuid4(), code=code, name=name, manager_id=users[manager], description=None, is_active=True,
+                             created_at=now, updated_at=now)
+            db.add(team)
             await db.flush()
-            for m in managers:
-                db.add(OrgUnitMember(id=uuid4(), org_unit_id=unit.id, user_id=users[m], member_role="MANAGER"))
+            teams[code] = team.id
             for m in members:
-                db.add(OrgUnitMember(id=uuid4(), org_unit_id=unit.id, user_id=users[m], member_role="MEMBER"))
-        members_of = {key: members for key, *_, members in ORG}
+                db.add(SalesTeamMember(id=uuid4(), team_id=team.id, user_id=users[m]))
+                first_team.setdefault(m, team.id)
 
-        dims: dict[str, UUID] = {}
-        values: dict[tuple[str, str], UUID] = {}
-        for order, (name, desc, mandatory, labels) in enumerate(DIMENSIONS, start=1):
-            dim = Dimension(id=uuid4(), name=name, description=desc, sort_order=order, is_active=True, is_mandatory=mandatory)
-            db.add(dim)
-            dims[name] = dim.id
+        geo_ids: dict[str, UUID] = {}
+        region_ids: dict[str, UUID] = {}
+        region_geo: dict[str, str] = {}
+        for code, name, head, regions in GEOGRAPHIES:
+            geo = Geography(id=uuid4(), code=code, name=name, head_id=users[head], description=None, is_active=True,
+                            created_by=users["meera"], updated_by=users["meera"], created_at=now, updated_at=now)
+            db.add(geo)
             await db.flush()
-            for i, label in enumerate(labels, start=1):
-                value = DimensionValue(id=uuid4(), dimension_id=dim.id, label=label, sort_order=i, is_active=True)
-                db.add(value)
-                values[(name, label)] = value.id
+            geo_ids[code] = geo.id
+            for r_code, r_name, r_head in regions:
+                region = Region(id=uuid4(), code=r_code, name=r_name, geography_id=geo.id,
+                                head_id=users[r_head] if r_head else None, description=None, is_active=True,
+                                created_by=users["meera"], updated_by=users["meera"], created_at=now, updated_at=now)
+                db.add(region)
+                region_ids[r_code] = region.id
+                region_geo[r_code] = code
 
-        accounts: dict[str, UUID] = {}
-        acc_info = {}
-        for key, name, geo, region, vertical, city in ACCOUNTS:
-            domain = "".join(ch for ch in name.lower().split(" ")[0] if ch.isalpha())
-            phone = "+91 22 4000 1000" if geo == "India" else "+65 6200 1000" if geo == "APAC" else "+971 4 300 1000"
-            owner = GEO_OWNERS[geo][len(name) % len(GEO_OWNERS[geo])]
+        values: dict[str, UUID] = {}
+        for cls_code, rows in VALUES.items():
+            for order, (code, name, parent) in enumerate(rows, start=1):
+                v = ClassificationValue(id=uuid4(), classification_id=base.classifications[cls_code], code=code, name=name,
+                                        description=None, sort_order=order, is_active=True)
+                db.add(v)
+                await db.flush()
+                values[code] = v.id
+                if parent:
+                    db.add(ClassificationValueLink(id=uuid4(), value_id=v.id, parent_value_id=values[parent]))
+        offerings = {p: [c for c, _, parent in VALUES["OFFERING"] if parent == p] for p in PRACTICE_SBU}
+        offering_names = {c: n for c, n, _ in VALUES["OFFERING"]}
+
+        accounts: dict[str, Account] = {}
+        account_types = ["Private", "Government", "PSU"]
+        for i, (key, name, region, vertical, hq, status_) in enumerate(ACCOUNTS):
+            owners = REGION_OWNERS[region]
             acc = Account(
-                id=uuid4(), name=name, industry=vertical, geography=geo, owner_id=users[owner], email=f"info@{domain}.com",
-                phone=phone, city=city, remarks=None, created_at=now, updated_at=now,
+                id=uuid4(), code=await generate_code(db, "ACCOUNT"), name=name, owner_id=users[owners[i % len(owners)]],
+                account_type_id=lk(LC.ACCOUNT_TYPE, account_types[i % 3]), parent_account_id=None, hq=hq,
+                geography_id=geo_ids[region_geo[region]], region_id=region_ids[region],
+                vertical_value_id=values[vertical] if vertical else None, phone="+971 4 300 1000" if region_geo[region] == "ME" else None,
+                website=f"https://www.{name.split()[0].lower()}.example", currency=GEO_CURRENCY[region],
+                billing_address=f"{hq}", description=None, is_strategic=i % 5 == 0, account_status=status_,
+                lifecycle_status="Prospect", engagement_status="Active", last_interaction_date=None,
+                verified_customer_since=date(2018, 4, 1) if key == "ifc" else None, created_by=users["meera"],
+                created_at=now - timedelta(days=420), updated_at=now,
             )
             db.add(acc)
-            accounts[key] = acc.id
-            acc_info[key] = (name, geo, region, vertical, owner, domain, phone)
+            accounts[key] = acc
         await db.flush()
+        accounts["dlg"].parent_account_id = accounts["oec"].id  # subsidiary example
 
-        contacts: dict[str, list[UUID]] = {}
-        for i, (name, designation) in enumerate(CONTACTS):
-            key = ACCOUNTS[i % len(ACCOUNTS)][0]
-            domain, phone = acc_info[key][5], acc_info[key][6]
-            c = Contact(
-                id=uuid4(), account_id=accounts[key], name=name, designation=designation,
-                email=f"{'.'.join(name.lower().replace('-', ' ').split())}@{domain}.com", phone=phone.replace("1000", str(2000 + i)),
-                remarks=None, created_at=now, updated_at=now,
-            )
+        contacts: dict[str, list[Contact]] = {k: [] for k in accounts}
+        approved = [k for k, *_, s in ACCOUNTS if s == "Approved"]
+        roles = ["Decision Maker", "Technical Evaluator", "Influencer", "Commercial Contact"]
+        for i, (first, last, title) in enumerate(CONTACTS):
+            key = approved[i % len(approved)]
+            c = Contact(id=uuid4(), code=await generate_code(db, "CONTACT"), account_id=accounts[key].id, first_name=first,
+                        last_name=last, designation=title, department="IT" if "IT" in title or "C" in title[:2] else "Business",
+                        email=f"{first.lower()}.{last.lower().replace(' ', '')}@{accounts[key].name.split()[0].lower()}.example",
+                        mobile=None, office_phone=None, account_role_id=lk(LC.CONTACT_ROLE, roles[i % 4]),
+                        status="Inactive" if i == 24 else "Active", remarks=None, created_by=users["meera"],
+                        created_at=now - timedelta(days=400), updated_at=now)
             db.add(c)
-            contacts.setdefault(key, []).append(c.id)
+            contacts[key].append(c)
         await db.flush()
 
-        stage_prob = {name: prob for name, prob, *_ in STAGES}
-        opps: list[tuple[Opportunity, str, str]] = []  # (opp, account key, stage name)
-        used: set[str] = set()
-        services = list(SERVICES)
-        for i, (stage_name, close) in enumerate(PLAN):
-            acc_key = ACCOUNT_CYCLE[i % len(ACCOUNT_CYCLE)]
-            acc_name, geo, region, vertical, *_ = acc_info[acc_key]
-            service = services[(i * 3 + int(rnd.random() * 2)) % len(services)]
-            names, pillars = SERVICES[service]
-            short = " ".join(acc_name.split(" ")[:2])
-            name = f"{short} – {rnd.choice(names)}"
-            while name in used:
-                name = f"{short} – {rnd.choice(names)} Ph {2 + int(rnd.random() * 2)}"
-            used.add(name)
-            pillar = "Digital" if vertical == "Banking" and geo == "Middle East" and i % 2 == 1 else rnd.choice(pillars)
-            # Rajesh sells across geographies: no territory restriction.
-            owner = "rajesh" if i % 6 == 1 else rnd.choice(GEO_OWNERS[geo])
-            crore = round((0.4 + rnd.random() * rnd.random() * 6.5) * 20) / 20
-            inr = crore * 1e7
-            currency = "AED" if geo == "Middle East" and rnd.random() < 0.35 else "USD" if geo == "APAC" and rnd.random() < 0.5 else "INR"
-            rate = {"AED": 22.7, "USD": 83.5}.get(currency, 1)
-            value = inr if currency == "INR" else round(inr / rate / 1000) * 1000
-            closed = stage_name in ("Closed Won", "Closed Lost")
-            close_date = _d(close)
-            anchor = close_date if closed else TODAY
-            life = 60 + int(rnd.random() * 160)
-            created = anchor - timedelta(days=life)
-            prefix = {"india": "in-", "middle east": "me", "apac": "apac"}[geo.lower()]
-            unit_key = next(
-                (k for k, *_ in ORG if owner in members_of[k] and k.startswith(prefix)),
-                next(k for k, *_ in ORG if owner in members_of[k]),
-            )
-            overridden = not closed and i % 9 == 4
-            prob = min(95, stage_prob[stage_name] + 15) if overridden else stage_prob[stage_name]
-            opp = Opportunity(
-                id=uuid4(), code=f"OPP-2026-{i + 1:04d}", name=name, account_id=accounts[acc_key], owner_id=users[owner],
-                org_unit_id=units[unit_key], value=value, currency=currency, expected_close_date=close_date,
-                stage_id=base.stages[stage_name], probability=prob, probability_overridden=overridden,
-                probability_justification="Verbal commitment from customer CIO; budget already approved." if overridden else None,
-                description=f"{service} engagement for {acc_name}.", remarks=None,
-                loss_reason_id=lk(LookupCategory.LOSS_REASON, LOSS_REASONS[i % 5]) if stage_name == "Closed Lost" else None,
-                loss_notes="Customer chose an alternative proposal." if stage_name == "Closed Lost" else None,
-                closed_date=close_date if closed else None, lead_id=None, sales_interest_id=None, created_by=users[owner],
-                created_at=_at(created, 9), updated_at=_at(close_date if closed else created, 15),
-            )
-            db.add(opp)
-            await db.flush()
-            for dim_name, label in [("Geography", geo), ("Region", region), ("Vertical", vertical), ("Service Line", service), ("Pillar", pillar)]:
-                db.add(OpportunityDimensionValue(id=uuid4(), opportunity_id=opp.id, dimension_id=dims[dim_name], value_id=values[(dim_name, label)]))
-            if i % 3 == 0:
-                db.add(OpportunityContributor(id=uuid4(), opportunity_id=opp.id, user_id=users["ravi"], contributor_role="Presales Lead"))
-            elif i % 4 == 1:
-                db.add(OpportunityContributor(id=uuid4(), opportunity_id=opp.id, user_id=users["john"], contributor_role="Delivery Lead"))
-            # Stage history walks the open stages up to the current (or a random point for lost deals).
-            reach = len(OPEN_ORDER) - 1 if stage_name == "Closed Won" else 1 + int(rnd.random() * 3) if stage_name == "Closed Lost" else OPEN_ORDER.index(stage_name)
-            steps = reach + 1 + (1 if closed else 0)
-            span = life if closed else max(10, life - 5)
-            prev = None
-            for s in range(reach + 1):
-                eff = created + timedelta(days=span * s // steps)
-                db.add(OpportunityStageHistory(
-                    id=uuid4(), opportunity_id=opp.id, from_stage_id=prev, to_stage_id=base.stages[OPEN_ORDER[s]], effective_date=eff,
-                    probability=stage_prob[OPEN_ORDER[s]], note="Opportunity created" if s == 0 else None, changed_by=users[owner],
-                    recorded_at=_at(eff, 10),
-                ))
-                prev = base.stages[OPEN_ORDER[s]]
-            if closed:
-                db.add(OpportunityStageHistory(
-                    id=uuid4(), opportunity_id=opp.id, from_stage_id=prev, to_stage_id=base.stages[stage_name], effective_date=close_date,
-                    probability=stage_prob[stage_name], note="PO received" if stage_name == "Closed Won" else "Customer informed decision",
-                    changed_by=users[owner], recorded_at=_at(close_date, 15),
-                ))
-            opps.append((opp, acc_key, stage_name))
-        db.add(IdSequence(id=uuid4(), entity_code="OPPORTUNITY", period_key=str(datetime.now(UTC).year), last_number=len(PLAN)))
-        await db.flush()
-
-        def target(name, crore, quarters, by="arvind", status="Published", unit=None, person=None, dim_values=()):
-            t = Target(
-                id=uuid4(), name=name, fy_id=fys["FY26-27"], status=status, annual=crore * 1e7,
-                q1=quarters[0] * 1e7, q2=quarters[1] * 1e7, q3=quarters[2] * 1e7, q4=quarters[3] * 1e7,
-                org_unit_id=units[unit] if unit else None, include_sub_units=True, salesperson_id=users[person] if person else None,
-                notes=None, created_by=users[by], created_at=_at(date(2026, 3, 20)), updated_at=_at(date(2026, 3, 20)),
-            )
-            db.add(t)
-            for dim_name, label in dim_values:
-                db.add(TargetDimensionValue(id=uuid4(), target_id=t.id, dimension_id=dims[dim_name], value_id=values[(dim_name, label)]))
-
-        target("Global Sales – FY26-27", 60, (12, 15, 18, 15), unit="global")
-        target("India Sales – FY26-27", 25, (5, 6, 7, 7), by="suresh", unit="india")
-        target("Middle East Sales – FY26-27", 20, (4, 5, 6, 5), by="khalid", unit="me")
-        target("APAC Sales – FY26-27", 8, (1.5, 2, 2.5, 2), by="kevin", unit="apac")
-        target("Rajesh Kumar – Personal Quota", 5, (1, 1.25, 1.5, 1.25), by="suresh", person="rajesh")
-        target("Banking Vertical", 15, (3, 4, 4, 4), dim_values=[("Vertical", "Banking")])
-        target("ME Banking Digital", 8, (1.5, 2, 2.5, 2), dim_values=[("Geography", "Middle East"), ("Vertical", "Banking"), ("Pillar", "Digital")])
-        target("Cybersecurity Service Line", 10, (2, 2.5, 3, 2.5), status="Draft", dim_values=[("Service Line", "Cybersecurity")])
-        await db.flush()
-
-        # Leads
-        lead_rows = [
-            ("Nikhil Joshi", "Zenith Logistics India", "Head of IT", "Event / Conference", "priya", "New"),
-            ("Aisha Al-Harthy", "Muscat Ports Authority", "CIO", "Partner", "ahmed", "Contacted"),
-            ("Ravi Prakash", "Surya Power Ltd", "CTO", "Referral", "sneha", "Qualified"),
-            ("Lim Wei Jie", "Orchid Insurance Pte", "IT Director", "Website", "daniel", "Qualified"),
-            ("Salma Qureshi", "Emirates Retail Hub", "Head of Digital", "LinkedIn", "omar", "Contacted"),
-            ("Arun Kumar", "Vertex Auto Components", "Plant IT Head", "Cold Outreach", "rajesh", "New"),
-            ("Farah Al-Mutairi", "Najd Healthcare Group", "CIO", "Event / Conference", "fatima", "Unqualified"),
-            ("Meenakshi Iyer", "Coastal Bank of India", "VP Digital Banking", "Referral", "vikram", "Qualified"),
-            ("Tan Siew Ling", "Lion City Retail", "Head of eCommerce", "Website", "meilin", "New"),
-            ("Karan Mehta", "Deccan Manufacturing Ltd", "CFO", "Inbound Call", "ananya", "Converted"),
-        ]
-        leads = []
-        for i, (name, company, designation, source, owner, status) in enumerate(lead_rows):
-            created = TODAY - timedelta(days=8 + i * 9)
-            domain = "".join(ch for ch in company.lower().split(" ")[0] if ch.isalpha())
-            notes = (
-                "Budget confirmed for next FY; decision maker engaged." if status == "Qualified"
-                else "No budget this year; revisit in 6 months." if status == "Unqualified" else "Initial interest captured."
-            )
-            lead = Lead(
-                id=uuid4(), name=name, company=company, designation=designation, email=f"{name.lower().split(' ')[0]}@{domain}.com",
-                phone=f"+91 98450 {10000 + i * 37}", source_id=lk(LookupCategory.LEAD_SOURCE, source), owner_id=users[owner],
-                status=status, notes=notes, remarks=None, created_by=users[owner], created_at=_at(created, 9, 30), updated_at=_at(created, 9, 30),
-                converted_at=_at(created + timedelta(days=12), 11) if status == "Converted" else None,
-                converted_account_id=accounts["dml"] if status == "Converted" else None,
-                converted_contact_id=contacts["dml"][0] if status == "Converted" else None,
-            )
-            db.add(lead)
-            leads.append(lead)
-        await db.flush()
-        dml_opp = next(o for o, k, _ in opps if k == "dml")
-        dml_opp.lead_id = leads[-1].id
-
-        # Sales interests
-        interest_rows = [
-            ("GenAI in customer service", "abc", "Converted", "CIO wants to explore GenAI assistants for retail banking contact centre."),
-            ("Data platform modernization roadmap", "ifc", "Active", "Discussing a 3-year roadmap to retire legacy warehouse."),
-            ("SAP S/4HANA upgrade discussions", "bsw", "Exploring", "Early conversations about ECC end-of-support."),
-            ("Hospital digital front door", "shc", "Active", "Patient app, appointment booking and tele-consult integration."),
-            ("OT security posture review", "oec", "Exploring", "Interest after regional OT incidents; wants an assessment."),
-            ("Loyalty platform revamp", "anr", "On Hold", "Paused until new CDO joins in Q4."),
-            ("Cloud cost optimisation", "smb", "Active", "FinOps review of Azure and AWS estates."),
-            ("Smart factory analytics", "dml", "Dropped", "Customer chose in-house team."),
-        ]
-        open_names = set(OPEN_ORDER)
-        interests = []
-        for i, (title, acc_key, status, description) in enumerate(interest_rows):
-            owner_id = users[acc_info[acc_key][4]]
-            created = TODAY - timedelta(days=30 + i * 11)
-            si = SalesInterest(
-                id=uuid4(), title=title, account_id=accounts[acc_key], owner_id=owner_id, description=description, status=status,
-                remarks=None, created_by=owner_id, created_at=_at(created), updated_at=_at(created),
+        # --- Sales Initiatives -----------------------------------------------------------
+        initiatives: list[SalesInitiative] = []
+        practices = list(PRACTICE_SBU)
+        for n, (main_status, final_stage, offset) in enumerate(PLAN):
+            key = approved[(n * 7) % len(approved)]
+            acc = accounts[key]
+            owner_key = next(k for k, v in users.items() if v == acc.owner_id)
+            practice = practices[n % len(practices)]
+            offering = offerings[practice][n % len(offerings[practice])]
+            terminal = final_stage.startswith("Closed")
+            close = TODAY + timedelta(days=offset) if offset is not None else None
+            stage_date = close if terminal else TODAY - timedelta(days=rnd.choice((6, 18, 35, 52, 70, 98, 125)))
+            created = (close if terminal else stage_date) - timedelta(days=rnd.randint(40, 120))
+            value = float(rnd.choice((80, 120, 180, 250, 400, 650, 900, 1400)) * 1000)
+            rate = {"INR": 0.012, "AED": 0.2723, "SAR": 0.2667, "OMR": 2.6}.get(acc.currency, 1.0)
+            si = SalesInitiative(
+                id=uuid4(), code=await generate_code(db, "INITIATIVE"),
+                name=f"{acc.name.split()[0]} – {offering_names[offering]}", account_id=acc.id, main_status=main_status,
+                sub_stage_id=stage(final_stage), stage_effective_date=stage_date, owner_id=acc.owner_id,
+                sales_team_id=first_team[owner_key], geography_id=acc.geography_id, region_id=acc.region_id,
+                lead_type_id=lk(LC.LEAD_TYPE, "Existing Account New Lead" if n % 3 else "Green Field Lead"),
+                lead_source_id=lk(LC.LEAD_SOURCE, ["Referral", "Website", "Partner", "Event / Conference"][n % 4]),
+                business_category_id=lk(LC.BUSINESS_CATEGORY, [
+                    "Existing Customer – Existing Business", "Existing Customer – New Business", "New Customer – New Business"][n % 3])
+                if main_status == "Opportunity" else None,
+                currency=acc.currency, provisional_value=round(value / rate, -3), estimated_value=round(value / rate, -3),
+                probability=0, probability_overridden=False, probability_justification=None,
+                expected_close_date=close if main_status == "Opportunity" else None,
+                actual_close_date=close if terminal else None,
+                next_step=None if terminal else "Schedule follow-up meeting",
+                next_follow_up_date=None if terminal else TODAY + timedelta(days=7 + n % 10),
+                description=f"{offering_names[offering]} for {acc.name}.", bant_budget="Approved" if n % 2 else None,
+                bant_authority="CIO" if n % 3 else None, bant_need=f"{offering_names[offering]} requirement" if main_status != "Prospect" else None,
+                bant_timeline="This FY" if n % 2 else None, qualification_remarks=None,
+                loss_reason_id=lk(LC.LOSS_REASON, LOSS_REASONS[n % 5]) if final_stage == "Closed Lost" else None,
+                closure_remarks=None, on_hold=False, hold_reason_id=None, hold_remarks=None, hold_resume_date=None,
+                disposition=None, disposition_remarks=None, disposition_date=None, origin_initiative_id=None,
+                origin_type=None, origin_at=None, created_by=acc.owner_id, updated_by=acc.owner_id,
+                created_at=_at(created), updated_at=_at(stage_date),
             )
             db.add(si)
             await db.flush()
-            interests.append(si)
-            db.add(SalesInterestHistory(id=uuid4(), interest_id=si.id, text="Sales interest created", created_by=owner_id, created_at=_at(created)))
-            acc_open = [o for o, k, s in opps if k == acc_key and s in open_names and o.sales_interest_id is None]
-            linked = acc_open[:2] if status == "Converted" else acc_open[:1] if status == "Active" else []
-            for k, o in enumerate(linked):
-                o.sales_interest_id = si.id
-                db.add(SalesInterestHistory(
-                    id=uuid4(), interest_id=si.id, text=f"Linked to opportunity {o.code}", created_by=owner_id,
-                    created_at=_at(created + timedelta(days=14 + k * 5)),
-                ))
-            if status not in ("Exploring", "Active"):
-                db.add(SalesInterestHistory(
-                    id=uuid4(), interest_id=si.id, text=f"Status changed to {status}", created_by=owner_id,
-                    created_at=_at(created + timedelta(days=25)),
-                ))
+            initiatives.append(si)
+            # Classifications: SBU, Practice, Offering, Technology, Vertical (from the account).
+            for cls_code, v_code in (("SBU", PRACTICE_SBU[practice]), ("PRACTICE", practice), ("OFFERING", offering),
+                                     ("TECHNOLOGY", PRACTICE_TECH[practice])):
+                db.add(InitiativeClassificationValue(id=uuid4(), initiative_id=si.id, classification_id=base.classifications[cls_code],
+                                                     value_id=values[v_code]))
+            if acc.vertical_value_id:
+                db.add(InitiativeClassificationValue(id=uuid4(), initiative_id=si.id, classification_id=base.classifications["VERTICAL"],
+                                                     value_id=acc.vertical_value_id))
+            # Line items for opportunities: services + (sometimes) licences.
+            if main_status == "Opportunity":
+                services = round(si.estimated_value * 0.6, -2)
+                items = [(LC.SALES_ITEM_CATEGORY, "Professional Services", "Implementation services", services, "One-time")]
+                items.append((LC.SALES_ITEM_CATEGORY, "Subscriptions" if n % 2 else "Support", "Subscriptions and support",
+                              si.estimated_value - services, "Recurring"))
+                for line, (_, cat, desc, line_value, stream) in enumerate(items, start=1):
+                    db.add(InitiativeLineItem(id=uuid4(), initiative_id=si.id, line_number=line, category_id=lk(LC.SALES_ITEM_CATEGORY, cat),
+                                              description=desc, quantity=None, unit_price=None, line_value=line_value,
+                                              revenue_stream_id=lk(LC.REVENUE_STREAM, stream),
+                                              arr=line_value if stream == "Recurring" else None, remarks=None))
+            # Contacts with roles, contributors.
+            if contacts[key]:
+                link = InitiativeContact(id=uuid4(), initiative_id=si.id, contact_id=contacts[key][0].id)
+                db.add(link)
+                await db.flush()
+                db.add(InitiativeContactRole(id=uuid4(), initiative_contact_id=link.id, role_id=lk(LC.CONTACT_ROLE, "Decision Maker")))
+            if main_status == "Opportunity" and n % 2 == 0:
+                db.add(InitiativeContributor(id=uuid4(), initiative_id=si.id, user_id=users["ravi"],
+                                             role_id=lk(LC.CONTRIBUTOR_ROLE, "Presales Lead")))
+            # History: walk a plausible path to the final stage.
+            path = [s for s in STAGE_PATH[main_status] if s != final_stage] + [final_stage]
+            path = path[-3:] if len(path) > 3 else path
+            dates = [created + (stage_date - created) * i / max(len(path) - 1, 1) for i in range(len(path))]
+            prev_stage = prev_status = None
+            for s_name, d in zip(path, dates, strict=True):
+                s_status, probability = STAGE_STATUS[s_name], STAGE_PROBABILITY[s_name]
+                db.add(InitiativeHistory(id=uuid4(), initiative_id=si.id, from_main_status=prev_status, from_sub_stage_id=prev_stage,
+                                         to_main_status=s_status, to_sub_stage_id=stage(s_name), effective_date=d, probability=probability,
+                                         is_backward=False, remarks="Sales Initiative created" if prev_stage is None else None,
+                                         changed_by=si.owner_id, recorded_at=_at(d, 11)))
+                prev_stage, prev_status = stage(s_name), s_status
+            si.probability = probability
+
+        # Hold one negotiation and dispose one lead; one probability override.
+        negotiation = next(si for si in initiatives if si.sub_stage_id == stage("Commercial Negotiation"))
+        negotiation.on_hold, negotiation.hold_reason_id = True, lk(LC.HOLD_REASON, "Customer deferred")
+        negotiation.hold_remarks, negotiation.hold_resume_date = "Customer budget freeze until next quarter", TODAY + timedelta(days=45)
+        lead = next(si for si in initiatives if si.main_status == "Lead")
+        lead.disposition, lead.disposition_remarks, lead.disposition_date = "Unqualified", "No budget this year", TODAY - timedelta(days=10)
+        proposal = next(si for si in initiatives if si.sub_stage_id == stage("Proposal Submission"))
+        proposal.probability, proposal.probability_overridden = 70, True
+        proposal.probability_justification = "Preferred vendor after technical evaluation"
         await db.flush()
 
-        # Activities
-        subjects = {
-            "Customer Visit": ["On-site workshop with IT leadership", "Quarterly business review"],
-            "Phone Call": ["Follow-up call on proposal", "Clarification call with procurement"],
-            "Virtual Meeting": ["Solution demo", "Architecture deep-dive"],
-            "Email": ["Shared revised commercials", "Sent case studies"],
-            "Internal Meeting": ["Deal review with presales", "Pricing approval discussion"],
-        }
-        types = list(subjects)
-        purposes = ["Discovery / Requirements", "Solution Presentation", "Proposal Discussion", "Negotiation", "Follow-up", "Relationship Building", "Internal Review"]
-        n = 0
-
-        def log(context_type: str, context_id: UUID, by: UUID, offset: int, k: int) -> None:
-            nonlocal n
-            n += 1
-            kind = types[(k + n) % len(types)]
-            when = TODAY + timedelta(days=offset)
-            hour = 9 + (k * 3 + n) % 8
-            created = (TODAY - timedelta(days=2)) if offset > 0 else when
-            db.add(Activity(
-                id=uuid4(), type_id=lk(LookupCategory.ACTIVITY_TYPE, kind),
-                purpose_id=lk(LookupCategory.ACTIVITY_PURPOSE, purposes[(k + n) % len(purposes)]),
-                subject=subjects[kind][n % 2], activity_at=_at(when, hour, 30 if n % 2 else 0), context_type=context_type,
-                context_id=context_id,
-                notes="Aligned on win themes, pricing guardrails and delivery model." if kind == "Internal Meeting"
-                else "Customer shared priorities and timelines; agreed next steps and owners.",
-                remarks=None, created_by=by, created_at=_at(created, hour, 45), updated_at=_at(created, hour, 45),
+        # --- Customer orders: Draft for every win, most confirmed; plus historical orders ----------------
+        for i, si in enumerate(s for s in initiatives if s.actual_close_date and s.sub_stage_id in (stage("Closed Won"), stage("Closed Won – Extension"))):
+            confirmed = i % 4 != 3
+            completed = confirmed and si.actual_close_date < TODAY - timedelta(days=200)
+            db.add(CustomerOrder(
+                id=uuid4(), code=await generate_code(db, "ORDER"), account_id=si.account_id, initiative_id=si.id,
+                customer_reference=f"PO-{1000 + i}" if confirmed else None,
+                order_date=si.actual_close_date + timedelta(days=7) if confirmed else None,
+                order_value=round(si.estimated_value * (0.95 if i % 2 else 1.0), -2), currency=si.currency,
+                status="Completed" if completed else "Open" if confirmed else "Draft", order_type="Current",
+                expected_completion_date=si.actual_close_date + timedelta(days=180),
+                actual_completion_date=si.actual_close_date + timedelta(days=150) if completed else None,
+                salesperson_id=si.owner_id, cancellation_reason=None,
+                remarks=f"Created automatically when {si.code} was Closed Won.", created_by=si.owner_id,
+                created_at=_at(si.actual_close_date), updated_at=now,
             ))
+        for key, year, value in (("ifc", 2019, 450_000), ("ifc", 2022, 320_000), ("gnb", 2023, 210_000)):
+            acc = accounts[key]
+            db.add(CustomerOrder(
+                id=uuid4(), code=await generate_code(db, "ORDER"), account_id=acc.id, initiative_id=None,
+                customer_reference=f"LEGACY-{year}", order_date=date(year, 6, 1), order_value=value, currency="USD",
+                status="Completed", order_type="Historical", expected_completion_date=None,
+                actual_completion_date=date(year, 12, 31), salesperson_id=acc.owner_id, cancellation_reason=None,
+                remarks="Migrated from the legacy order book.", created_by=users["neha"], created_at=now, updated_at=now,
+            ))
+        await db.flush()
 
-        open_opps = [o for o, _, s in opps if s in open_names]
-        closed_opps = [o for o, _, s in opps if s not in open_names]
-        for k, o in enumerate(open_opps[:16]):
-            log("opportunity", o.id, o.owner_id, -(k * 3 + 1), k)
-            if k % 2 == 0:
-                log("opportunity", o.id, o.owner_id, k + 2 if k < 6 else -(k * 4 + 10), k + 1)
-        for k, o in enumerate(closed_opps[:4]):
-            log("opportunity", o.id, o.owner_id, -(40 + k * 10), k)
-        for k, lead in enumerate(leads[:6]):
-            log("lead", lead.id, lead.owner_id, -(k * 2 + 1), k)
-        for k, si in enumerate(interests[:5]):
-            log("interest", si.id, si.owner_id, -(k * 5 + 3), k)
-        for k, acc_key in enumerate(["abc", "ifc", "smb", "oec", "shc"]):
-            log("account", accounts[acc_key], users[acc_info[acc_key][4]], -(k * 6 + 2), k + 2)
+        # --- Targets (current FY, quarterly) -----------------------------------------------------
+        fy = fys[0]
 
-        # Tasks
-        task_rows = [
-            ("Prepare commercial proposal", "rajesh", "Sales", 3, "High", "In Progress", "opportunity", 0),
-            ("Solution architecture review", "ravi", "Presales", 2, "High", "Not Started", "opportunity", 1),
-            ("Legal review of MSA redlines", "lakshmi", "Legal", -3, "High", "In Progress", "opportunity", 2),
-            ("Customer credit check", "neha", "Finance", -1, "Medium", "Not Started", "opportunity", 3),
-            ("Delivery staffing plan", "john", "Delivery", 9, "Medium", "Not Started", "opportunity", 4),
-            ("Send meeting minutes", "priya", "Sales", -5, "Low", "Completed", "opportunity", 5),
-            ("Book executive sponsor meeting", "ahmed", "Sales", 6, "Medium", "In Progress", "opportunity", 6),
-            ("Update effort estimates", "ravi", "Presales", -2, "Medium", "In Progress", "opportunity", 7),
-            ("Prepare reference case studies", "fatima", "Sales", 12, "Low", "Not Started", "opportunity", 8),
-            ("Pricing approval from finance", "neha", "Finance", 4, "High", "Not Started", "opportunity", 9),
-            ("Qualify lead budget & timeline", "sneha", "Sales", 1, "Medium", "In Progress", "lead", 2),
-            ("Call back on website enquiry", "daniel", "Sales", -4, "Medium", "Not Started", "lead", 3),
-            ("Draft discovery questionnaire", "ravi", "Presales", 8, "Low", "Not Started", "interest", 1),
-            ("Share FinOps assessment approach", "meilin", "Sales", 5, "Medium", "In Progress", "interest", 6),
-            ("Account plan refresh", "vikram", "Sales", 15, "Low", "Not Started", "account", 0),
-            ("NDA execution", "lakshmi", "Legal", -8, "Medium", "Completed", "account", 1),
-            ("Raise PO acknowledgement", "neha", "Finance", -10, "Low", "Completed", None, 0),
-            ("Internal win/loss review", "khalid", "Sales", 10, "Medium", "Not Started", None, 0),
-            ("Transition plan for managed services", "john", "Delivery", -6, "High", "Cancelled", "opportunity", 10),
-            ("Update CRM forecast before QBR", "omar", "Sales", 2, "Medium", "Not Started", None, 0),
-        ]
-        acc_ctx = ["abc", "ifc", "smb"]
-        for title, assignee, dept, due, priority, status, ctx, idx in task_rows:
-            if ctx == "opportunity":
-                ctx_id, creator = open_opps[idx % len(open_opps)].id, open_opps[idx % len(open_opps)].owner_id
-            else:
-                ctx_id = {"lead": lambda: leads[idx].id, "interest": lambda: interests[idx].id, "account": lambda: accounts[acc_ctx[idx]]}.get(ctx, lambda: None)()
-                creator = users["suresh"]
-            due_date = TODAY + timedelta(days=due)
-            created = _at(TODAY + timedelta(days=min(due, 0) - 7), 9)
+        # Single-dimension targets: exactly one of geography / region / salesperson / classification value.
+        async def target(quarter: int, value: float, dimension: str, **dims) -> None:
+            db.add(Target(id=uuid4(), code=await generate_code(db, "TARGET"), fy_id=fy.id, quarter=quarter,
+                          dimension=dimension, target_value=value, currency="USD", remarks=None,
+                          created_by=users["arvind"], updated_by=users["arvind"], created_at=now, updated_at=now, **dims))
+            await db.flush()
+
+        for q in (1, 2, 3, 4):
+            for person in ("priya", "sneha", "vikram", "ahmed", "fatima", "daniel"):
+                await target(q, 250_000 + 50_000 * (q % 2), "salesperson", salesperson_id=users[person])
+            for code in geo_ids:
+                await target(q, 1_500_000 if code != "APAC" else 600_000, "geography", geography_id=geo_ids[code])
+            for sbu in ("DIG", "INF", "EAP"):
+                await target(q, 1_000_000, "classification", classification_id=base.classifications["SBU"],
+                             classification_value_id=values[sbu])
+
+        # --- Activities and tasks ------------------------------------------------------------
+        types = ["Customer / Prospect Visit", "Phone Call", "Virtual Meeting", "Email", "Messaging", "Event / Conference"]
+        purposes = ["Introduction", "Discovery / Requirements", "Solution Presentation", "Proposal Discussion", "Negotiation", "Follow-up"]
+        activities: list[Activity] = []
+        for i in range(70):
+            si = initiatives[i % len(initiatives)] if i % 3 else None
+            acc = next(a for a in accounts.values() if a.id == (si.account_id if si else accounts[approved[i % len(approved)]].id))
+            when = _at(TODAY - timedelta(days=(i * 5) % 170 + 1), 9 + i % 8)
+            a = Activity(
+                id=uuid4(), code=await generate_code(db, "ACTIVITY"),
+                type_id=lk(LC.ACTIVITY_TYPE, "Internal Meeting" if i % 17 == 0 else types[i % len(types)]),
+                purpose_id=lk(LC.ACTIVITY_PURPOSE, purposes[i % len(purposes)]),
+                subject=f"{purposes[i % len(purposes)]} – {acc.name}", context_type="initiative" if si else "account",
+                account_id=acc.id, initiative_id=si.id if si else None, activity_at=when, owner_id=acc.owner_id,
+                notes="Discussed scope, timelines and next steps.", follow_up_required=i % 4 == 0, created_by=acc.owner_id,
+                created_at=when, updated_at=when,
+            )
+            db.add(a)
+            await db.flush()
+            activities.append(a)
+            key = next(k for k, v in accounts.items() if v.id == acc.id)
+            if contacts[key] and contacts[key][0].status == "Active":
+                db.add(ActivityContact(id=uuid4(), activity_id=a.id, contact_id=contacts[key][0].id))
+        assignees = ["ravi", "john", "neha", "lakshmi", "priya", "ahmed", "daniel"]
+        statuses = ["Not Started", "In Progress", "Completed", "Not Started", "Cancelled", "In Progress"]
+        for i in range(28):
+            src = activities[i * 2] if i % 2 == 0 else None
+            due = TODAY + timedelta(days=(i % 9) - 4)
+            status_ = statuses[i % len(statuses)]
+            assigner = src.owner_id if src else users["suresh"]
             db.add(Task(
-                id=uuid4(), title=title, description=None, assignee_id=users[assignee], department=dept, due_date=due_date,
-                priority=priority, status=status, context_type=ctx if ctx_id else None, context_id=ctx_id, created_by=creator,
-                completed_at=_at(due_date, 17) if status == "Completed" else None, created_at=created, updated_at=created,
+                id=uuid4(), code=await generate_code(db, "TASK"),
+                title=["Prepare commercial proposal", "Solution architecture review", "Credit check", "Contract redlines",
+                       "Send meeting minutes", "Arrange reference call", "Update BoQ"][i % 7],
+                description=None, account_id=src.account_id if src else accounts[approved[i % len(approved)]].id,
+                initiative_id=src.initiative_id if src else None, source_activity_id=src.id if src else None,
+                parent_task_id=None, assignee_id=users[assignees[i % len(assignees)]], assigned_by=assigner, due_date=due,
+                status=status_, completed_at=now if status_ == "Completed" else None, remarks=None, created_by=assigner,
+                updated_by=assigner, created_at=now - timedelta(days=10), updated_at=now,
             ))
+        await db.flush()
+
+        # --- Derived account figures --------------------------------------------------------------
+        for acc in accounts.values():
+            await account_svc.recalc_lifecycle(db, acc.id)
+            await account_svc.refresh_last_interaction(db, acc.id)
         await db.commit()
-    print(f"Seeded demo data: {len(USERS)} users, {len(PLAN)} opportunities, {len(lead_rows)} leads, {n} activities, {len(task_rows)} tasks")
+
+        total = len((await db.execute(select(SalesInitiative.id))).all())
+    print(f"Seeded {len(USERS)} users, {len(TEAMS)} teams, {len(accounts)} accounts, {total} Sales Initiatives.")
 
 
 if __name__ == "__main__":

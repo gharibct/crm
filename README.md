@@ -1,27 +1,29 @@
-# Nexus CRM
+# CRMpulse V1
 
-B2B enterprise sales CRM for an IT services company: **pipeline** (opportunities, stages, weighted forecast,
-bookings) and **performance against sales targets**, with configurable business dimensions, a sales organization
-tree, leads, sales interests, accounts, contacts, activities, tasks, reports and administration.
+B2B enterprise sales CRM for an IT services company, implementing the finalized CRM V1 scope
+(`docs/CRM_V1_Module_Functional_Requirements.docx`): one **Sales Initiative** covering Prospect, Lead and
+Opportunity; accounts with derived lifecycle / engagement and Customer Value; contacts; activities; tasks; a basic
+customer order register; sales structure (teams, geographies, regions, classifications); quarterly targets;
+pipeline & forecast and performance dashboards; 15 predefined reports with Excel export.
 
 Built on the App Framework stack (**FastAPI + async SQLAlchemy + PostgreSQL** behind **Next.js + Tailwind +
-shadcn/ui**), converted from the interactive prototype in `D:\BCT\projects\crm-proto`. Business rules and every
-decision taken in the conversion: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+shadcn/ui**). Business rules and every decision: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md); the V1 refactor
+assessment and cleanup report: [docs/V1-GAP-ANALYSIS.md](docs/V1-GAP-ANALYSIS.md).
 
 ## What you get
 
 | Area | Included |
 |---|---|
-| Home / Sales Pipeline | Target achievement (annual, quarter, booked, %, remaining, pipeline coverage), open / weighted / won KPIs, by stage, by close quarter, contribution by any dimension / salesperson / org unit, needs-attention and biggest deals. Every figure drills into the filtered opportunity list |
-| Opportunities | Server-side list (search, filters on every dimension, sort, paging, CSV export) and Kanban board; drawer form with dynamic dimensions, contributors, probability override with justification, attachments; detail page with stage path, stage history, activities, tasks, files |
-| Sales Business Planning | Annual + quarterly targets on any mix of org unit / salesperson / dimensions, allocation check, Draft / Published, achievement with drill-down, manager planning limits |
-| Leads, Sales Interests | Qualification path and conversion (account + contact + pre-filled opportunity); interests linked to many opportunities with history |
-| Accounts, Contacts | Shared customer master; account page with consolidated read-only activity timeline |
-| Activities, Tasks | One primary context per activity, 7-day edit window; tasks for any department, overdue, in-app reminders |
-| Reports | Salesperson performance, target attainment, bookings by quarter, win rate, loss analysis, pipeline aging, lead sources, activity summary |
-| Sales Organization, Administration | Unit tree and user assignments; dimensions, stages, dropdown lists, financial years, currencies, settings |
-| Framework | Password / Entra sign-in, roles + row-level scope (404 on out-of-scope), audit, notifications with daily scans, attachments on disk |
-| Tests | 88 backend tests covering every rule above per role and scope |
+| Dashboards | Sales Pipeline & Forecast (open / weighted pipeline, quarterly forecast, funnel L3-L0, by team, ageing, top opportunities) and Sales Performance (bookings vs target, win rate, deal size, by salesperson / team, won vs lost, loss reasons). Common filters; every figure drills into the Sales Initiative list |
+| Sales Initiatives | One record from Prospect to Opportunity: configurable sub-stages, BANT, classifications, line items, contacts with roles, probability override with justification, team attribution, forward / backward transitions with history, Closed Won / Lost, hold, disposition, split / duplicate, follow-on. List, Kanban, funnel, 360 detail, Excel export |
+| Accounts, Contacts | Fresh / Approved / Inactive, derived lifecycle and Active / Dormant engagement, Customer Value (USD), duplicate detection, ownership transfer, Account 360 with consolidated timeline |
+| Activities, Tasks | Account or initiative context, optional contacts, 7-day edit window, follow-up tasks; cross-functional tasks with reassignment, overdue and in-app reminders |
+| Customer Orders | Draft on Closed Won, confirm with PO, multiple orders per opportunity, historical orders |
+| Targets | Quarterly targets on any dimension combination, derived annual view, independent target vs achievement |
+| Reports | 15 predefined reports, viewer with drill-down, Excel export |
+| Sales Structure, Administration | Teams, geographies, regions, classifications with relationships; sub-stages, probabilities, funnel codes, lists, financial years, currencies (USD reporting), settings |
+| Framework | Password / Entra sign-in, roles + row-level scope (404 on out-of-scope), audit with previous / new values, notifications with daily scans, attachments on disk |
+| Tests | 140 backend tests covering the rules per role and scope |
 
 ## Run it locally
 
@@ -32,7 +34,7 @@ python -m venv .venv && .venv/Scripts/activate      # source .venv/bin/activate 
 pip install -r requirements.txt
 cp .env.example .env                                # then set DATABASE_URL=sqlite+aiosqlite:///./dev.db
 python -m scripts.bootstrap_sqlite
-python -m scripts.seed_sqlite_dev                   # baseline config + full demo dataset (users, org, ~42 deals, targets, ...)
+python -m scripts.seed_sqlite_dev                   # baseline config + V1 demo dataset (users, teams, ~43 initiatives, orders, targets, ...)
 uvicorn app.main:app --reload --port 8000
 
 # frontend (separate terminal)
@@ -48,23 +50,24 @@ Sign in at http://localhost:3000 (no password in `no_password` mode) as, for exa
 |---|---|---|
 | `meera` | Administrator | everything, plus Administration and Users |
 | `arvind` | Sales Head | the whole pipeline; plans any target |
-| `suresh` | Sales Manager (India) | his teams' deals; plans for India units |
-| `khalid` | Sales Manager (Middle East) | his teams' deals |
-| `rajesh` | Salesperson (sells across geographies) | his own deals |
-| `ravi` | Presales | deals he contributes to, his tasks |
+| `suresh` | Sales Manager, India Geography Head | their teams' initiatives and all of India |
+| `khalid` | Sales Manager, Middle East Geography Head | their teams' initiatives and all of the Middle East |
+| `rajesh` | Salesperson in two teams | their own initiatives |
+| `ravi` | Presales | initiatives they contribute to, their tasks |
+| `neha` | Finance | all customer orders |
 
 All demo users are `<name>@example.com`; the full list is in `backend/scripts/seed_sqlite_dev.py`.
 
 Checks: `cd backend && pytest`, `cd frontend && npm run typecheck && npm run lint && npm run build`.
 
-For PostgreSQL, apply `db/run_all.sql` then `db/seed_deployment.sql` (roles + baseline stages, lists, INR, settings; see the comments in those files), then add financial years, dimensions and the org tree in Administration / Sales Organization.
+For PostgreSQL, apply `db/run_all.sql` then `db/seed_deployment.sql` (roles + baseline sub-stages, lists, classifications, USD, settings), then add financial years in Administration and geographies, regions, teams and classification values in Sales Structure. A development database built from the pre-V1 schema is reset with `db/reset_v1.sql` (destructive; read its header first).
 
 ## Start a new product from this
 
 1. Copy this folder, `git init`, and rename: `APP_NAME` in `backend/.env`, `frontend/src/lib/app-config.ts`, the cookie name in `backend/app/core/session.py`, `SESSION_STORAGE_KEY`, the DB name, and the package name in `frontend/package.json`.
 2. Set real secrets (`API_KEY`, `SESSION_SECRET`) per environment; never commit `.env`. Point `DOCUMENT_STORAGE_DIR` (attachments) at a persistent, backed-up location.
 3. Replace the roles in `schemas/enums.py`, `core/labels.py`, `lib/api/auth.ts`, `lib/role-labels.ts` and `db/seed_deployment.sql` with your own.
-4. Add your first real entity by copying the `Item` slice ([docs/EXTENDING.md](docs/EXTENDING.md)), then delete `Item`.
+4. Add your first real entity by copying the Customer Order slice ([docs/EXTENDING.md](docs/EXTENDING.md)).
 
 [docs/SOURCE-MAP.md](docs/SOURCE-MAP.md) lists what was copied from the original app, how each file changed, and where to find the features left behind.
 

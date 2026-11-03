@@ -6,10 +6,11 @@ from app.api.v1.endpoints import (
     attachments,
     config,
     engagement,
-    leads,
+    history,
+    initiatives,
     notifications,
-    opportunities,
-    org,
+    orders,
+    sales_structure,
     targets,
     users,
 )
@@ -20,11 +21,12 @@ api_router = APIRouter()
 api_router.include_router(users.router)
 api_router.include_router(notifications.router)
 api_router.include_router(config.router)
-api_router.include_router(org.router)
+api_router.include_router(sales_structure.router)
 api_router.include_router(accounts.router)
-api_router.include_router(leads.router)
-api_router.include_router(opportunities.router)
-api_router.include_router(targets.router)
+api_router.include_router(initiatives.router)
+api_router.include_router(orders.router)
 api_router.include_router(engagement.router)
+api_router.include_router(targets.router)
 api_router.include_router(analytics.router)
+api_router.include_router(history.router)
 api_router.include_router(attachments.router)

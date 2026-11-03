@@ -1,5 +1,5 @@
-"""Admin-maintained configuration: settings, currencies, financial years,
-stages, simple dropdown lists and the business-dimension framework.
+"""Admin-maintained configuration: settings, currencies, financial years, the
+configurable Sub-Stages of the fixed Main Statuses and simple dropdown lists.
 See db/tables/05_configuration.sql."""
 
 import uuid
@@ -19,12 +19,11 @@ class AppSettings(Base, UUIDPrimaryKey):
     __tablename__ = "app_settings"
 
     company_name: Mapped[str]
-    base_currency: Mapped[str]
-    close_date_required_from_stage_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stages.id"))
     current_fy_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("financial_years.id"))
-    probability_override_roles: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)  # [] is stored as NULL
-    planning_roles: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)  # [] is stored as NULL
-    org_level_names: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)  # [] is stored as NULL
+    probability_override_roles: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)
+    planning_roles: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)
+    # An Account with no qualifying interaction for this long (and no open order) is Dormant.
+    engagement_inactivity_months: Mapped[int]
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -33,8 +32,8 @@ class Currency(Base, UUIDPrimaryKey):
 
     code: Mapped[str] = mapped_column(unique=True)
     symbol: Mapped[str]
-    # 1 unit of this currency = rate_to_base units of the base currency.
-    rate_to_base: Mapped[float] = mapped_column(Numeric(18, 6, asdecimal=False))
+    # 1 unit of this currency = rate_to_usd US dollars (USD is the reporting currency).
+    rate_to_usd: Mapped[float] = mapped_column(Numeric(18, 6, asdecimal=False))
     is_active: Mapped[bool]
 
 
@@ -47,45 +46,36 @@ class FinancialYear(Base, UUIDPrimaryKey):
     is_active: Mapped[bool]
 
 
-class Stage(Base, UUIDPrimaryKey):
-    __tablename__ = "stages"
+class SubStage(Base, UUIDPrimaryKey):
+    """A configurable Sub-Stage of one fixed Main Status. Closed Won / Closed Lost
+    are terminal Opportunity sub-stages (stage_type won / lost)."""
 
+    __tablename__ = "sub_stages"
+
+    main_status: Mapped[str]  # schemas.enums.MainStatus
     name: Mapped[str]
+    description: Mapped[str | None]
     sort_order: Mapped[int]
     probability: Mapped[int]
     stage_type: Mapped[str]  # schemas.enums.StageType
+    funnel_code: Mapped[str | None]  # schemas.enums.FunnelCode, Opportunity sub-stages only
     color: Mapped[str]
+    # Mandatory from this sub-stage onwards (services/initiatives.required_fields).
+    close_date_required: Mapped[bool]
+    business_category_required: Mapped[bool]
+    line_items_required: Mapped[bool]
     is_active: Mapped[bool]
 
 
 class LookupValue(Base, UUIDPrimaryKey):
-    """Loss reasons, activity types/purposes, lead sources, contributor roles."""
+    """Simple configurable lists (schemas.enums.LookupCategory)."""
 
     __tablename__ = "lookup_values"
 
-    category: Mapped[str]  # schemas.enums.LookupCategory
+    category: Mapped[str]
     label: Mapped[str]
-    sort_order: Mapped[int]
-    is_active: Mapped[bool]
-
-
-class Dimension(Base, UUIDPrimaryKey):
-    """A configurable business dimension (Geography, Vertical, ...). Deactivated,
-    never deleted, so historical opportunities and targets keep their values."""
-
-    __tablename__ = "dimensions"
-
-    name: Mapped[str] = mapped_column(unique=True)
     description: Mapped[str | None]
     sort_order: Mapped[int]
-    is_active: Mapped[bool]
-    is_mandatory: Mapped[bool]
-
-
-class DimensionValue(Base, UUIDPrimaryKey):
-    __tablename__ = "dimension_values"
-
-    dimension_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dimensions.id"))
-    label: Mapped[str]
-    sort_order: Mapped[int]
+    # ACTIVITY_TYPE only: an activity of this type is a qualifying customer interaction.
+    is_interaction: Mapped[bool]
     is_active: Mapped[bool]
