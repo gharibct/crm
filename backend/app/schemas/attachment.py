@@ -12,4 +12,5 @@ class AttachmentRead(BaseModel):
     file_name: str
     file_size: int
     uploaded_by: UUID | None = None
+    uploaded_by_name: str = ""  # display only; filled by the endpoint
     created_at: datetime

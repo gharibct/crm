@@ -79,7 +79,7 @@ function Detail({ account: a }: { account: Account }) {
             <CheckCircle2 className="size-4" /> Change status
           </Button>
           <Button
-            onClick={() => router.push(`/initiatives?create=1&account=${a.id}&account_name=${encodeURIComponent(a.name)}`)}
+            onClick={() => router.push(`/initiatives/new?account=${a.id}&account_name=${encodeURIComponent(a.name)}`)}
             disabled={!approved || !canSell}
             title={approved ? undefined : "Only Approved accounts can be used in Sales Initiatives"}
           >

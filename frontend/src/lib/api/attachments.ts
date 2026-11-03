@@ -11,6 +11,7 @@ export type Attachment = {
   file_name: string;
   file_size: number;
   uploaded_by: string | null;
+  uploaded_by_name: string;
   created_at: string;
 };
 

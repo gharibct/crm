@@ -209,6 +209,23 @@ def normalize_name(name: str) -> str:
     return " ".join(w for w in words if w not in _SUFFIXES)
 
 
+def short_name(name: str) -> str:
+    """Display name without legal / group suffixes, original casing kept: "Al Noor Retail
+    Group LLC" -> "Al Noor Retail". Used for the suggested initiative name (decision
+    2026-11-03, redesign). Only leading "The" and trailing suffix words go, so inner words
+    stay; falls back to the full name if nothing would be left."""
+    words = name.split()
+
+    def bare(w: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", w.lower())
+
+    while words and bare(words[-1]) in _SUFFIXES:
+        words.pop()
+    while words and bare(words[0]) == "the":
+        words.pop(0)
+    return " ".join(words).rstrip(",.&-– ") or name.strip()
+
+
 def _domain(website: str | None) -> str | None:
     if not website:
         return None

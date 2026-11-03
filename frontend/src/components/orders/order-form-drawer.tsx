@@ -9,7 +9,7 @@ import { ButtonSpinner, Field, Segmented } from "@/components/forms/form-primiti
 import { InitiativeCombo } from "@/components/forms/initiative-combo";
 import { ResourcePicker } from "@/components/forms/resource-picker";
 import { StatusBadge } from "@/components/forms/status-badge";
-import { Section } from "@/components/initiatives/initiative-form-drawer";
+import { Section } from "@/components/forms/form-section";
 import { HistoryPanel } from "@/components/shared/history-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

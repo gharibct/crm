@@ -3,11 +3,14 @@ line items, contacts, team attribution, closure, hold, disposition, split, histo
 access control and audit."""
 
 from datetime import date, timedelta
+from uuid import UUID
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import select, update
 
 from app.core.db import AsyncSessionLocal
 from app.models.audit import UserActivityLog
+from app.models.initiative import InitiativeHistory, SalesInitiative
 from app.models.sales_structure import SalesTeam, SalesTeamMember
 from tests.helpers import API, create_opportunity, create_si, lose, move, opportunity_payload, si_payload, win
 
@@ -91,6 +94,106 @@ async def test_progression_skipping_stages_and_history(seller, seeded_db):
     ]
 
 
+async def test_history_days_in_stage_and_journey_totals(seller, seller2, seeded_db):
+    si = await create_si(seller, seeded_db)
+    await move(seller, si["id"], seeded_db, "Qualified", "Lead")
+    await seller.patch(f"{API}/initiatives/{si['id']}", json={"bant_need": "Contact centre automation"})
+    await move(seller, si["id"], seeded_db, "Solution Development")
+    # Transitions can't be dated before the previous one, so back-date the rows directly.
+    today = date.today()
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(
+            select(InitiativeHistory).where(InitiativeHistory.initiative_id == UUID(si["id"])).order_by(InitiativeHistory.recorded_at)
+        )).scalars().all()
+        for row, days_ago in zip(rows, (20, 15, 5), strict=True):
+            row.effective_date = today - timedelta(days=days_ago)
+        await db.commit()
+
+    history = (await seller.get(f"{API}/initiatives/{si['id']}/history")).json()
+    assert [(h["days_in_stage"], h["is_current"]) for h in history] == [(5, False), (10, False), (5, True)]
+    summary = (await seller.get(f"{API}/initiatives/{si['id']}/history/summary")).json()
+    assert summary["outcome"] == "open" and summary["end_date"] is None and summary["total_days"] == 20
+    assert summary["created_as"] == "Prospect" and summary["skipped_statuses"] == []
+    assert [(s["main_status"], s["days"], s["stages"]) for s in summary["by_status"]] == [
+        ("Prospect", 5, 1), ("Lead", 10, 1), ("Opportunity", 5, 1),
+    ]
+    assert (summary["longest_stage"], summary["longest_days"]) == ("Qualified", 10)
+
+    assert (await win(seller, si["id"], seeded_db))["sub_stage_name"] == "Closed Won"
+    history = (await seller.get(f"{API}/initiatives/{si['id']}/history")).json()
+    # The won row has no duration; the stage before it ran until the close.
+    assert [h["days_in_stage"] for h in history] == [5, 10, 5, None] and history[-1]["to_stage_type"] == "won"
+    summary = (await seller.get(f"{API}/initiatives/{si['id']}/history/summary")).json()
+    assert summary["outcome"] == "won" and summary["end_date"] == today.isoformat() and summary["total_days"] == 20
+    assert summary["by_status"][-1] == {"main_status": "Opportunity", "days": 5, "stages": 1}
+
+    # Created straight as an Opportunity: Prospect and Lead were skipped.
+    opp = await create_opportunity(seller, seeded_db)
+    summary = (await seller.get(f"{API}/initiatives/{opp['id']}/history/summary")).json()
+    assert summary["created_as"] == "Opportunity" and summary["skipped_statuses"] == ["Prospect", "Lead"]
+    # Same scope as the initiative: out of scope is a 404.
+    assert (await seller2.get(f"{API}/initiatives/{si['id']}/history/summary")).status_code == 404
+
+
+async def test_list_summary_cards_totals_and_needs_attention(seller, seller2, seeded_db):
+    """Lifecycle cards, totals and the server-side "Need attention" filter (decision 2026-11-03:
+    the Pipeline dashboard's rule, for every open record not on hold)."""
+    prospect = await create_si(seller, seeded_db)
+    lead = await create_si(seller, seeded_db)
+    await move(seller, lead["id"], seeded_db, "Qualified", "Lead")
+    fresh, stale, late, held = [await create_opportunity(seller, seeded_db) for _ in range(4)]
+    won, lost = await create_opportunity(seller, seeded_db), await create_opportunity(seller, seeded_db)
+    await win(seller, won["id"], seeded_db)
+    await lose(seller, lost["id"], seeded_db)
+    await seller.post(f"{API}/initiatives/{held['id']}/hold", json={"reason_id": str(seeded_db["HOLD_REASON:Customer deferred"]), "remarks": "Budget freeze"})
+    today = date.today()
+    async with AsyncSessionLocal() as db:
+        for si_id, field_, value in (
+            (stale["id"], "stage_effective_date", today - timedelta(days=31)),
+            (late["id"], "expected_close_date", today - timedelta(days=1)),
+            (held["id"], "stage_effective_date", today - timedelta(days=60)),  # on hold: not flagged
+            (fresh["id"], "stage_effective_date", today - timedelta(days=30)),  # exactly 30: not yet
+        ):
+            await db.execute(update(SalesInitiative).where(SalesInitiative.id == UUID(si_id)).values({field_: value}))
+        await db.commit()
+
+    summary = (await seller.get(f"{API}/initiatives/summary", params={"state": "open"})).json()
+    counts = {k: v["count"] for k, v in summary["cards"].items()}
+    assert counts == {"open": 6, "prospect": 1, "lead": 1, "opportunity": 4, "won": 1, "lost": 1, "all": 8}
+    assert summary["cards"]["opportunity"]["value_usd"] == 400_000
+    assert summary["total"]["count"] == 6 and summary["attention_count"] == 2
+    # Opportunities at 20% each; a Prospect / Lead at their own defaults.
+    assert summary["total"]["weighted_usd"] == pytest.approx(sum(
+        si["estimated_value_usd"] * si["probability"] / 100
+        for si in (await seller.get(f"{API}/initiatives", params={"state": "open", "limit": 50})).json()["items"]
+    ))
+
+    flagged = (await seller.get(f"{API}/initiatives", params={"attention": "true"})).json()
+    assert {i["id"] for i in flagged["items"]} == {stale["id"], late["id"]}
+    # Cards ignore the attention toggle; the totals follow it.
+    narrowed = (await seller.get(f"{API}/initiatives/summary", params={"attention": "true"})).json()
+    assert narrowed["cards"]["open"]["count"] == 6 and narrowed["total"]["count"] == 2
+    # Scope: another salesperson counts nothing of this.
+    other = (await seller2.get(f"{API}/initiatives/summary")).json()
+    assert other["cards"]["all"]["count"] == 0 and other["attention_count"] == 0
+
+
+async def test_stage_totals_for_kanban_and_attention_flag(seller, seller2, seeded_db):
+    a, b = await create_opportunity(seller, seeded_db), await create_opportunity(seller, seeded_db)
+    await create_si(seller, seeded_db)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(SalesInitiative).where(SalesInitiative.id == UUID(b["id"])).values(stage_effective_date=date.today() - timedelta(days=45)))
+        await db.commit()
+    totals = {t["sub_stage_id"]: t for t in (await seller.get(f"{API}/initiatives/by-stage", params={"state": "open"})).json()}
+    opp = totals[str(seeded_db["stage:Opportunity Identification"])]
+    assert opp["count"] == 2 and opp["value_usd"] == 200_000 and opp["weighted_usd"] == pytest.approx(40_000)
+    assert totals[str(seeded_db["stage:Identified"])]["count"] == 1
+    # The same rule as the list filter, on each record.
+    flags = {i["id"]: i["needs_attention"] for i in (await seller.get(f"{API}/initiatives", params={"limit": 50})).json()["items"]}
+    assert flags[b["id"]] is True and flags[a["id"]] is False
+    assert (await seller2.get(f"{API}/initiatives/by-stage")).json() == []
+
+
 async def test_backward_move_requires_justification(seller, seeded_db):
     si = await create_opportunity(seller, seeded_db)
     resp = await move(seller, si["id"], seeded_db, "Qualification", "Lead")
@@ -120,6 +223,20 @@ async def test_close_date_mandatory_from_configured_substage(seller, seeded_db):
     assert resp.status_code == 200 and resp.json()["funnel_code"] == "L2"
     # Once required it cannot be cleared.
     assert (await seller.patch(f"{API}/initiatives/{si['id']}", json={"expected_close_date": None})).status_code == 422
+
+
+async def test_configured_mandatory_fields_apply_when_creating_directly_at_a_later_stage(seller, seeded_db):
+    """The New page's checklist shows these same rules; the API is the authority."""
+    body = opportunity_payload(seeded_db, "Proposal Preparation")  # seed: close date mandatory from here
+    body.pop("expected_close_date", None)
+    resp = await seller.post(f"{API}/initiatives", json=body)
+    assert resp.status_code == 422 and _code(resp) == "QUALIFICATION_REQUIRED"
+    assert "expected_close_date" in resp.json()["detail"]["missing"]
+    body["expected_close_date"] = (date.today() + timedelta(days=30)).isoformat()
+    resp = await seller.post(f"{API}/initiatives", json=body)
+    assert resp.status_code == 201 and resp.json()["funnel_code"] == "L2"
+    # An earlier Opportunity stage does not need it.
+    assert (await seller.post(f"{API}/initiatives", json=opportunity_payload(seeded_db))).status_code == 201
 
 
 # --- Probability ---------------------------------------------------------------------------
@@ -237,7 +354,9 @@ async def test_closed_won_creates_draft_order_sets_customer_and_locks(seller, se
     assert resp.status_code == 422 and _code(resp) == "INITIATIVE_CLOSED"
     resp = await seller.patch(f"{API}/initiatives/{si['id']}", json={"provisional_value": 5})
     assert resp.status_code == 422 and _code(resp) == "INITIATIVE_CLOSED"
-    assert (await seller.patch(f"{API}/initiatives/{si['id']}", json={"description": "Signed"})).status_code == 200
+    # Decision 2026-11-03 (rule 9): nothing on a closed record is editable any more.
+    resp = await seller.patch(f"{API}/initiatives/{si['id']}", json={"description": "Signed"})
+    assert resp.status_code == 422 and _code(resp) == "INITIATIVE_CLOSED"
 
 
 async def test_closed_won_extension_maps_to_l0x(seller, seeded_db):
@@ -347,10 +466,49 @@ async def test_reassignment_needs_assigning_role_and_notifies(seller, manager, s
     si = await create_si(seller, seeded_db)
     url = f"{API}/initiatives/{si['id']}"
     assert (await seller.patch(url, json={"owner_id": str(seeded_db["seller2"])})).status_code == 403
+    # Rule 9: a reason is required (role check first, then the reason).
     resp = await manager.patch(url, json={"owner_id": str(seeded_db["seller2"])})
+    assert resp.status_code == 422 and _code(resp) == "REASON_REQUIRED"
+    resp = await manager.patch(url, json={"owner_id": str(seeded_db["seller2"]), "owner_change_reason": "  "})
+    assert resp.status_code == 422 and _code(resp) == "REASON_REQUIRED"
+    resp = await manager.patch(url, json={"owner_id": str(seeded_db["seller2"]), "owner_change_reason": "Territory moved"})
     assert resp.status_code == 200 and resp.json()["sales_team_id"] == str(seeded_db["team_b"])
     async with as_user("seller2") as c:
         assert (await c.get("/api/v1/notifications")).json()["items"][0]["type"] == "initiative_assigned"
+    # The previous owner is told too, with the reason; the reason is audited.
+    mine = (await seller.get("/api/v1/notifications")).json()["items"]
+    assert mine[0]["type"] == "initiative_reassigned" and "Territory moved" in mine[0]["body"]
+    async with AsyncSessionLocal() as db:
+        rows = list((await db.execute(select(UserActivityLog).where(UserActivityLog.action == "initiative.update"))).scalars())
+    assert any(r.details.get("owner_change_reason") == "Territory moved" for r in rows)
+
+
+async def test_edit_locks_rule_9(seller, seeded_db):
+    """Decision 2026-11-03 (HANDOFF rule 9): what Edit may not change."""
+    # Stage fields can't be patched: they only change through the transition (history).
+    lead = await create_si(seller, seeded_db)
+    resp = await seller.patch(f"{API}/initiatives/{lead['id']}", json={"sub_stage_id": str(seeded_db["stage:Qualified"])})
+    assert resp.status_code == 422
+    # Before Opportunity the account may still change (to another Approved account) ...
+    assert (await seller.patch(f"{API}/initiatives/{lead['id']}", json={"account_id": str(seeded_db["account"])})).status_code == 200
+    # ... but not once it is an Opportunity.
+    opp = await create_opportunity(seller, seeded_db)
+    url = f"{API}/initiatives/{opp['id']}"
+    resp = await seller.patch(url, json={"account_id": str(seeded_db["fresh_account"])})
+    assert resp.status_code == 422 and _code(resp) == "ACCOUNT_LOCKED"
+    assert (await seller.patch(url, json={"account_id": opp["account_id"]})).status_code == 200  # unchanged is fine
+    # The value is read-only while line items exist.
+    cat = str(seeded_db["SALES_ITEM_CATEGORY:Professional Services"])
+    lines = [{"category_id": cat, "description": "Build", "line_value": 40_000}]
+    assert (await seller.put(f"{url}/line-items", json=lines)).status_code == 200
+    resp = await seller.patch(url, json={"provisional_value": 5})
+    assert resp.status_code == 422 and _code(resp) == "VALUE_FROM_LINE_ITEMS"
+    assert (await seller.patch(url, json={"next_step": "Workshop"})).status_code == 200  # other fields still edit
+    # Discontinued records are read-only.
+    gone = await create_si(seller, seeded_db)
+    await seller.post(f"{API}/initiatives/{gone['id']}/disposition", json={"disposition": "Not Interested", "remarks": "No fit"})
+    resp = await seller.patch(f"{API}/initiatives/{gone['id']}", json={"description": "x"})
+    assert resp.status_code == 422 and _code(resp) == "INITIATIVE_DISPOSED"
 
 
 async def test_inactive_account_blocks_progress_but_keeps_history(seller, head, seeded_db):

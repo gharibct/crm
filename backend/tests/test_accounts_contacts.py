@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from app.core.db import AsyncSessionLocal
 from app.models.accounts import Account
 from app.models.audit import UserActivityLog
-from app.services.accounts import recalc_all_engagement
+from app.services.accounts import recalc_all_engagement, short_name
 from tests.helpers import API, create_opportunity, create_si, move
 
 
@@ -29,6 +29,19 @@ async def test_new_account_is_fresh_prospect_and_active(seller, seeded_db):
     assert acc["code"].startswith("ACC-") and acc["account_status"] == "Fresh"
     assert acc["lifecycle_status"] == "Prospect" and acc["engagement_status"] == "Active"
     assert acc["owner_id"] == str(seeded_db["seller"]) and acc["currency"] == "USD"
+
+
+def test_short_name_drops_legal_suffixes_only():
+    assert short_name("Al Noor Retail Group LLC") == "Al Noor Retail"
+    assert short_name("Deccan Manufacturing Pvt. Ltd.") == "Deccan Manufacturing"
+    assert short_name("The Gulf National Bank") == "Gulf National Bank"
+    assert short_name("Straits Energy Pte Ltd") == "Straits Energy Pte"  # 'pte' is not a listed suffix
+    assert short_name("Group") == "Group"  # never empty
+
+
+async def test_account_read_carries_short_name(seller, seeded_db):
+    acc = (await seller.get(f"{API}/accounts/{seeded_db['account']}")).json()
+    assert acc["name"] == "ABC Bank" and acc["short_name"] == "ABC Bank"
 
 
 async def test_duplicate_detection_before_creation(seller, seeded_db):

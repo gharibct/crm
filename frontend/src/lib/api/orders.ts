@@ -50,8 +50,9 @@ export type OrderPayload = {
 
 const KEY = ["orders"] as const;
 
-export function useOrders(f: UrlFilter, skip: number, limit: number) {
+export function useOrders(f: UrlFilter, skip: number, limit: number, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled,
     queryKey: [...KEY, "list", toQuery(f).toString(), skip, limit],
     queryFn: () => {
       const p = toQuery(f);

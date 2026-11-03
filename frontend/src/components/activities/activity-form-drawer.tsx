@@ -8,7 +8,7 @@ import { AccountCombo } from "@/components/forms/account-combo";
 import { ButtonSpinner, Field, Segmented } from "@/components/forms/form-primitives";
 import { InitiativeCombo } from "@/components/forms/initiative-combo";
 import { MultiSelectChecklist } from "@/components/forms/multi-select-checklist";
-import { Section } from "@/components/initiatives/initiative-form-drawer";
+import { Section } from "@/components/forms/form-section";
 import { TaskFormDrawer } from "@/components/tasks/task-form-drawer";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,7 +23,9 @@ import { lookupsOf, useConfig } from "@/lib/api/config";
 import { useCreateActivity, useUpdateActivity, type Activity, type ContextType } from "@/lib/api/engagement";
 import { usePageBanner } from "@/stores/page-banner";
 
-export type ActivityPreset = { context_type: ContextType; account_id?: string; account_name?: string; initiative_id?: string; initiative_label?: string };
+// `type_id` pre-selects the activity type (Log activity split button); `contact_ids` the
+// contacts (Log activity on a buying-committee card).
+export type ActivityPreset = { context_type: ContextType; account_id?: string; account_name?: string; initiative_id?: string; initiative_label?: string; type_id?: string; contact_ids?: string[] };
 
 function localNow(): string {
   const d = new Date();
@@ -58,13 +60,13 @@ function ActivityForm({ activity, preset, onClose }: { activity: Activity | null
   const [accountId, setAccountId] = React.useState<string | null>(activity?.account_id ?? preset?.account_id ?? null);
   const [initiativeId, setInitiativeId] = React.useState<string | null>(activity?.initiative_id ?? preset?.initiative_id ?? null);
   const [d, setD] = React.useState({
-    type_id: activity?.type_id ?? "",
+    type_id: activity?.type_id ?? preset?.type_id ?? "",
     purpose_id: activity?.purpose_id ?? "",
     subject: activity?.subject ?? "",
     activity_at: activity ? toLocalInput(activity.activity_at) : localNow(),
     notes: activity?.notes ?? "",
     follow_up_required: activity?.follow_up_required ?? false,
-    contact_ids: activity?.contacts.map((c) => c.id) ?? [],
+    contact_ids: activity?.contacts.map((c) => c.id) ?? preset?.contact_ids ?? [],
   });
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const contacts = useContacts({ account_id: accountId ?? "" }, 0, 200);

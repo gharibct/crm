@@ -9,7 +9,10 @@ numbers (docs/REQUIREMENTS.md, Pipeline / Forecast / Performance).
   estimated value at closing (Customer Order values are never added).
 - Attribution: Salesperson = owner, Sales Team = the team stored on the initiative.
 - Targets: only a target whose dimensions exactly equal the selected filter combination
-  is "applicable"; overlapping targets are never added together.
+  is "applicable"; overlapping targets are never added together. Exception: with no filter
+  at all, oversight roles get the company target = the sum of the geography targets
+  (geographies don't overlap, so nothing is double counted). Others' unfiltered view is
+  their own scope, so a company total would be a false comparison: it stays N/A.
 - Forecast category (Pipeline & Forecast dashboard): Commit = funnel L1, Best case = L2,
   Pipeline = L3. Quarter forecast = Closed Won in the quarter + Commit expected to close in it.
 - Needs attention: expected close date passed, or more than STALE_STAGE_DAYS in the stage.
@@ -25,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import PaginationParams, Scope
 from app.models.accounts import Account
-from app.models.initiative import SalesInitiative
+from app.models.initiative import InitiativeHistory, SalesInitiative
 from app.models.target import Target
 from app.schemas.analytics import (
     AttainmentRow,
@@ -138,8 +141,9 @@ class Row:
         return self.overdue_days(today) is not None or self.days > STALE_STAGE_DAYS
 
 
-# More days than this in one stage flags an open Opportunity as needing attention.
-STALE_STAGE_DAYS = 30
+# More days than this in one stage flags an open Opportunity as needing attention; the
+# initiative list's "Need attention" filter uses the same constant.
+STALE_STAGE_DAYS = si_svc.STALE_STAGE_DAYS
 
 _CATEGORY_BY_FUNNEL = {FunnelCode.L1.value: ForecastCategory.COMMIT, FunnelCode.L2.value: ForecastCategory.BEST_CASE}
 
@@ -307,7 +311,7 @@ async def pipeline_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope
 
     index = await target_index(db, cfg, {fy_id})
     sig = filter_signature(f)
-    targets = [index.total(sig, [(fy_id, i)]) for i in range(1, 5)]
+    targets = [index.total(sig, [(fy_id, i)], scope.is_oversight) for i in range(1, 5)]
     quarter_rows = quarter_forecasts(all_open, won, quarters, f, targets, today)
     # The selected quarter, else the current one when it is in the FY, else Q1.
     current = cfg.quarter_of(today)
@@ -392,7 +396,12 @@ class TargetIndex:
 
     by_signature: dict[tuple, dict[tuple[UUID, int], float]]
 
-    def total(self, signature: tuple, periods: list[tuple[UUID, int]]) -> float | None:
+    def total(self, signature: tuple, periods: list[tuple[UUID, int]], company: bool = False) -> float | None:
+        """company=True: the unfiltered signature resolves to the sum of the geography targets."""
+        if company and signature == NO_FILTER:
+            found = [values[p] for sig, values in self.by_signature.items()
+                     if sig[0] is not None and sig[1:] == NO_FILTER[1:] for p in periods if p in values]
+            return sum(found) if found else None
         values = self.by_signature.get(signature)
         if not values:
             return None
@@ -402,6 +411,12 @@ class TargetIndex:
 
 def signature(geography_id=None, region_id=None, salesperson_id=None, sales_team_id=None, classes: dict | None = None) -> tuple:
     return (geography_id, region_id, salesperson_id, sales_team_id, tuple(sorted((classes or {}).items())))
+
+
+NO_FILTER = signature()
+TARGET_NOTE = ("Sales Target is the target defined for exactly the selected filter combination; "
+               "overlapping targets are not added together.")
+TARGET_NOTE_COMPANY = "Sales Target with no filter is the company target: the sum of the geography targets."
 
 
 async def target_index(db: AsyncSession, cfg: ConfigSnapshot, fy_ids: set[UUID]) -> TargetIndex:
@@ -487,7 +502,7 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     won, lost = _won(closed), _lost(closed)
     booked = _sum(won)
     slots = period_slots(period, quarters)
-    target = index.total(sig, slots)
+    target = index.total(sig, slots, scope.is_oversight)
     won_drill = f.drill(state="won", closed_period=period.key)
     lost_drill = f.drill(state="lost", closed_period=period.key)
 
@@ -496,7 +511,7 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     for i, q in enumerate(quarters, start=1):
         q_won = [r for r in won_all if in_period(r.si.actual_close_date, q)]
         quarterly.append(PeriodBucket(
-            key=q.key, label=q.label, count=len(q_won), value=_sum(q_won), target=index.total(sig, [(fy_id, i)]),
+            key=q.key, label=q.label, count=len(q_won), value=_sum(q_won), target=index.total(sig, [(fy_id, i)], scope.is_oversight),
             drill=f.drill(state="won", closed_period=q.key), start=q.start.isoformat(), end=q.end.isoformat(),
             is_past=q.end < today, is_current=q.start <= today <= q.end,
         ))
@@ -542,7 +557,7 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     return PerformanceDashboard(
         reporting_currency=REPORTING_CURRENCY, period_label=period.label, period_start=period.start.isoformat(),
         period_end=period.end.isoformat(),
-        target_note="Sales Target is the target defined for exactly the selected filter combination; overlapping targets are not added together.",
+        target_note=TARGET_NOTE_COMPANY if scope.is_oversight and sig == NO_FILTER else TARGET_NOTE,
         elapsed_pct=round(elapsed / total_days * 100, 1), days_remaining=remaining,
         expected_to_date=target * elapsed / total_days if target is not None else None,
         kpis=[
@@ -600,3 +615,105 @@ async def performance_closed(
         for r in chunk
     ]
     return Page[ClosedRow](items=items, total=len(rows), skip=page.skip, limit=page.limit)
+
+
+# --- Sales Initiative funnel (list "Funnel" view) ---------------------------------------
+# Decision 2026-11-03 (redesign): "reached" comes from stage history. Stages may be skipped,
+# so an initiative reached a band when its FURTHEST stage ever recorded is that band or a
+# later one (monotonic: a funnel never widens). Lost and discontinued records count up to the
+# band they reached and are reported separately; they are never "here now".
+
+FUNNEL_BANDS: list[tuple[str, str, dict[str, str]]] = [
+    ("prospect", "Prospect", {"state": "open", "main_status": "Prospect"}),
+    ("lead", "Lead", {"state": "open", "main_status": "Lead"}),
+    ("l3", "Opportunity · L3", {"state": "open", "funnel_code": "L3"}),
+    ("l2", "Opportunity · L2", {"state": "open", "funnel_code": "L2"}),
+    ("l1", "Opportunity · L1", {"state": "open", "funnel_code": "L1"}),
+    ("won", "Closed won", {"state": "won"}),
+]
+_WON_BAND = len(FUNNEL_BANDS) - 1
+
+
+def funnel_band(cfg: ConfigSnapshot, sub_stage_id: UUID) -> int | None:
+    """Band index of a sub-stage; None for Closed Lost (no position in the funnel)."""
+    stage = cfg.sub_stages.get(sub_stage_id)
+    if stage is None or stage.stage_type == StageType.LOST.value:
+        return None
+    if stage.stage_type == StageType.WON.value:
+        return _WON_BAND
+    if stage.main_status == MainStatus.PROSPECT.value:
+        return 0
+    if stage.main_status == MainStatus.LEAD.value:
+        return 1
+    return {FunnelCode.L2.value: 3, FunnelCode.L1.value: 4}.get(stage.funnel_code or "", 2)
+
+
+async def initiative_funnel(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: si_svc.InitiativeFilters, today: date | None = None) -> dict:
+    today = today or date.today()
+    # The funnel spans every stage, so the list's stage / state filters don't apply here.
+    f = replace(f, state=None, main_status=None, sub_stage_id=None, funnel_code=None, attention=False)
+    conditions = si_svc.scoped_conditions(cfg, scope, f)
+    rows = list((await db.execute(select(SalesInitiative).where(*conditions))).scalars())
+    furthest: dict[UUID, int] = {}
+    history = await db.execute(
+        select(InitiativeHistory.initiative_id, InitiativeHistory.to_sub_stage_id)
+        .where(InitiativeHistory.initiative_id.in_(select(SalesInitiative.id).where(*conditions)))
+    )
+    for si_id, stage_id in history.tuples():
+        band = funnel_band(cfg, stage_id)
+        if band is not None:
+            furthest[si_id] = max(furthest.get(si_id, -1), band)
+
+    n = len(FUNNEL_BANDS)
+    reached = [0] * n
+    now_count, now_value = [0] * n, [0.0] * n
+    now_days: list[list[int]] = [[] for _ in range(n)]
+    won = lost = disposed = 0
+    won_value = lost_value = open_value = open_weighted = 0.0
+    open_days: list[int] = []
+    attention = 0
+    for si in rows:
+        usd = cfg.to_usd(si.estimated_value, si.currency)
+        current = funnel_band(cfg, si.sub_stage_id)
+        top = max(furthest.get(si.id, -1), -1 if current is None else current)
+        for k in range(top + 1):
+            reached[k] += 1
+        stage_type = cfg.stage(si.sub_stage_id).stage_type
+        days = max((today - si.stage_effective_date).days, 0)
+        if stage_type == StageType.WON.value:
+            won += 1
+            won_value += usd
+            now_count[_WON_BAND] += 1
+            now_value[_WON_BAND] += usd
+        elif stage_type == StageType.LOST.value:
+            lost += 1
+            lost_value += usd
+        elif si.disposition is not None:
+            disposed += 1
+        elif current is not None:
+            now_count[current] += 1
+            now_value[current] += usd
+            now_days[current].append(days)
+            open_value += usd
+            open_weighted += usd * si.probability / 100
+            open_days.append(days)
+            attention += si_svc.needs_attention(cfg, si, today)
+
+    def avg(values: list[int]) -> int | None:
+        return round(sum(values) / len(values)) if values else None
+
+    bands = [
+        {
+            "key": key, "label": label, "reached": reached[k],
+            "conversion": (reached[k + 1] / reached[k] if reached[k] else 0.0) if k < n - 1 else None,
+            "now_count": now_count[k], "now_value_usd": now_value[k],
+            "avg_days_in_stage": avg(now_days[k]) if k < _WON_BAND else None, "drill": drill,
+        }
+        for k, (key, label, drill) in enumerate(FUNNEL_BANDS)
+    ]
+    return {
+        "bands": bands, "won_count": won, "won_value_usd": won_value, "lost_count": lost, "lost_value_usd": lost_value,
+        "win_rate": won / (won + lost) if won + lost else None, "discontinued_count": disposed,
+        "open_count": sum(now_count[:_WON_BAND]), "open_value_usd": open_value, "open_weighted_usd": open_weighted,
+        "avg_days_in_stage": avg(open_days), "attention_count": attention,
+    }

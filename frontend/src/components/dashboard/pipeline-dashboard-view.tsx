@@ -304,7 +304,8 @@ function Body({
         Weighted value = value × probability. Forecast categories come from the
         stage&apos;s funnel code: Commit = L1, Best case = L2, Pipeline = L3.
         Forecast = Closed Won in the quarter + Commit. Targets apply only when
-        one is defined for exactly the selected filters.
+        one is defined for exactly the selected filters; with no filter, the
+        company target (sum of geography targets) applies for oversight roles.
       </p>
     </div>
   );

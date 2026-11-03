@@ -3,7 +3,7 @@ qualification, probability, team attribution, line items, contacts, transitions
 (forward / backward), closure, hold, disposition, split and history. Endpoints stay
 thin; every rule lives here once (docs/REQUIREMENTS.md, Sales Management)."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -41,9 +41,11 @@ from app.schemas.initiative import (
     InitiativeContactIn,
     InitiativeContactRead,
     InitiativeHistoryRead,
+    InitiativeJourneyRead,
     InitiativeRead,
     LineItemIn,
     LineItemRead,
+    StatusDuration,
 )
 from app.services.accounts import open_initiative_conditions
 from app.services.reference import (
@@ -60,6 +62,10 @@ LOCKED_EDITABLE_FIELDS = {"description", "closure_remarks", "qualification_remar
 
 
 # --- Filters --------------------------------------------------------------------
+
+# More days than this in one stage flags an open initiative as needing attention (the
+# Pipeline dashboard and the initiative list share this rule; REQUIREMENTS "Needs attention").
+STALE_STAGE_DAYS = 30
 
 
 @dataclass
@@ -82,6 +88,8 @@ class InitiativeFilters:
     closed_period: str | None = None
     ageing: AgeingBucket | None = None
     no_close_date: bool = False
+    # Open, not on hold, and expected close passed or more than STALE_STAGE_DAYS in the stage.
+    attention: bool = False
     classifications: dict[UUID, UUID] = field(default_factory=dict)
 
 
@@ -104,6 +112,7 @@ def filter_params(
     closed_period: str | None = Query(default=None, description="'<fy id>' or '<fy id>|Q1'..: actual close date."),
     ageing: AgeingBucket | None = Query(default=None, description="Days in the current stage."),
     no_close_date: bool = Query(default=False, description="Only records without an expected close date."),
+    attention: bool = Query(default=False, description="Only open records past their expected close or stale in stage."),
     cls: list[str] | None = Query(default=None, description="Repeatable '<classification id>:<value id>'."),
 ) -> InitiativeFilters:
     chosen: dict[UUID, UUID] = {}
@@ -118,7 +127,8 @@ def filter_params(
         owner_id=owner_id, sales_team_id=sales_team_id, account_id=account_id, geography_id=geography_id,
         region_id=region_id, lead_type_id=lead_type_id, lead_source_id=lead_source_id,
         business_category_id=business_category_id, loss_reason_id=loss_reason_id, expected_period=expected_period,
-        closed_period=closed_period, ageing=ageing, no_close_date=no_close_date, classifications=chosen,
+        closed_period=closed_period, ageing=ageing, no_close_date=no_close_date, attention=attention,
+        classifications=chosen,
     )
 
 
@@ -190,6 +200,8 @@ def filter_conditions(cfg: ConfigSnapshot, f: InitiativeFilters, today: date | N
         conditions.append(SalesInitiative.actual_close_date.between(period.start, period.end))
     if f.no_close_date:
         conditions.append(SalesInitiative.expected_close_date.is_(None))
+    if f.attention:
+        conditions.extend(attention_conditions(today))
     if f.ageing:
         low, high = _AGEING_DAYS[f.ageing]
         conditions.append(SalesInitiative.stage_effective_date <= today - timedelta(days=low))
@@ -204,8 +216,78 @@ def filter_conditions(cfg: ConfigSnapshot, f: InitiativeFilters, today: date | N
     return conditions
 
 
+def attention_conditions(today: date) -> list[ColumnElement]:
+    """Needs attention: open and not on hold, and the expected close date has passed or it
+    has been more than STALE_STAGE_DAYS in the current stage (same rule as analytics)."""
+    return [
+        *open_initiative_conditions(),
+        SalesInitiative.on_hold.is_(False),
+        or_(
+            SalesInitiative.expected_close_date < today,
+            SalesInitiative.stage_effective_date < today - timedelta(days=STALE_STAGE_DAYS),
+        ),
+    ]
+
+
+def needs_attention(cfg: ConfigSnapshot, si: SalesInitiative, today: date) -> bool:
+    """Python twin of attention_conditions, for a loaded record."""
+    if not is_open(cfg, si) or si.on_hold:
+        return False
+    overdue = si.expected_close_date is not None and si.expected_close_date < today
+    return overdue or (today - si.stage_effective_date).days > STALE_STAGE_DAYS
+
+
 def scoped_conditions(cfg: ConfigSnapshot, scope: Scope, f: InitiativeFilters) -> list[ColumnElement]:
     return initiative_scope_conditions(scope) + filter_conditions(cfg, f)
+
+
+# Lifecycle summary cards on the list (decision 2026-11-03, redesign). Each card is a
+# state / Main Status shortcut; its count ignores the card filters themselves.
+LIFECYCLE_CARDS: dict[str, tuple[InitiativeState | None, MainStatus | None]] = {
+    "open": (InitiativeState.OPEN, None),
+    "prospect": (InitiativeState.OPEN, MainStatus.PROSPECT),
+    "lead": (InitiativeState.OPEN, MainStatus.LEAD),
+    "opportunity": (InitiativeState.OPEN, MainStatus.OPPORTUNITY),
+    "won": (InitiativeState.WON, None),
+    "lost": (InitiativeState.LOST, None),
+    "all": (None, None),
+}
+
+
+async def stage_totals(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: InitiativeFilters) -> list[dict]:
+    """Count and USD value per sub-stage of exactly the filtered list. Kanban column headers
+    add these up (per stage group or per sub-stage), so they stay right when the board only
+    shows the largest cards."""
+    usd = value_usd_expr()
+    rows = await db.execute(
+        select(SalesInitiative.sub_stage_id, func.count(), func.coalesce(func.sum(usd), 0),
+               func.coalesce(func.sum(usd * SalesInitiative.probability / 100.0), 0))
+        .where(*scoped_conditions(cfg, scope, f))
+        .group_by(SalesInitiative.sub_stage_id)
+    )
+    return [{"sub_stage_id": s, "count": int(c), "value_usd": float(v), "weighted_usd": float(w)} for s, c, v, w in rows.tuples()]
+
+
+async def list_summary(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: InitiativeFilters) -> dict:
+    """Counts and USD values for the lifecycle cards (other filters applied, card filters
+    not), the totals of exactly the filtered list, and how many of those need attention."""
+    usd = value_usd_expr()
+
+    async def figures(filters: InitiativeFilters) -> dict:
+        row = (await db.execute(
+            select(func.count(), func.coalesce(func.sum(usd), 0), func.coalesce(func.sum(usd * SalesInitiative.probability / 100.0), 0))
+            .select_from(SalesInitiative)
+            .where(*scoped_conditions(cfg, scope, filters))
+        )).one()
+        return {"count": int(row[0]), "value_usd": float(row[1]), "weighted_usd": float(row[2])}
+
+    base = replace(f, state=None, main_status=None, attention=False)
+    cards = {key: await figures(replace(base, state=state, main_status=status)) for key, (state, status) in LIFECYCLE_CARDS.items()}
+    return {
+        "cards": cards,
+        "total": await figures(f),
+        "attention_count": (await figures(replace(f, attention=True)))["count"],
+    }
 
 
 def value_usd_expr():
@@ -309,6 +391,7 @@ async def serialize(
             ],
             "line_item_count": line_counts.get(si.id, 0),
             "is_open": open_, "is_pipeline": is_pipeline(cfg, si), "can_edit": can_edit(scope, si),
+            "needs_attention": needs_attention(cfg, si, today),
             "created_by_name": names.get(si.created_by, ""), "updated_by_name": names.get(si.updated_by, ""),
         }))
     return out
@@ -333,6 +416,28 @@ async def lock_reason(db: AsyncSession, cfg: ConfigSnapshot, si: SalesInitiative
     if account is not None and account.account_status == AccountStatus.INACTIVE.value:
         return "ACCOUNT_INACTIVE", "The account is Inactive: reactivate it before progressing this initiative."
     return None
+
+
+def check_edit_locks(cfg: ConfigSnapshot, si: SalesInitiative, changes: dict, line_item_count: int) -> None:
+    """Edit (PATCH) locks, decision 2026-11-03 (redesign, HANDOFF rule 9); one place for them:
+    - closed (won / lost) and discontinued records can't be edited at all;
+    - the account is fixed once the record is an Opportunity (Split / duplicate moves work);
+    - the value is read-only while line items exist (it is their sum);
+    - changing the owner needs a reason.
+    Stage changes never come through here (InitiativeUpdate forbids the fields)."""
+    if not changes:
+        return
+    stage = cfg.stage(si.sub_stage_id)
+    if stage.stage_type != StageType.OPEN.value:
+        raise unprocessable(f"This initiative is {stage.name}: closed initiatives can't be edited.", "INITIATIVE_CLOSED")
+    if si.disposition is not None:
+        raise unprocessable(f"This initiative was discontinued ({si.disposition}) and is read-only.", "INITIATIVE_DISPOSED")
+    if si.main_status == MainStatus.OPPORTUNITY.value and changes.get("account_id", si.account_id) != si.account_id:
+        raise unprocessable("The account can't change once it is an Opportunity. Use Split / duplicate instead.", "ACCOUNT_LOCKED")
+    if line_item_count and "provisional_value" in changes and changes["provisional_value"] != si.provisional_value:
+        raise unprocessable("The value is the sum of the line items: edit the line items instead.", "VALUE_FROM_LINE_ITEMS")
+    if changes.get("owner_id", si.owner_id) != si.owner_id and not (changes.get("owner_change_reason") or "").strip():
+        raise unprocessable("Give a reason for changing the owner.", "REASON_REQUIRED")
 
 
 async def require_workable(db: AsyncSession, cfg: ConfigSnapshot, si: SalesInitiative) -> None:
@@ -660,9 +765,12 @@ async def last_effective_date(db: AsyncSession, si: SalesInitiative) -> date:
     return max(latest, si.stage_effective_date) if latest else si.stage_effective_date
 
 
-async def history(db: AsyncSession, cfg: ConfigSnapshot, si: SalesInitiative) -> list[InitiativeHistoryRead]:
+async def history(
+    db: AsyncSession, cfg: ConfigSnapshot, si: SalesInitiative, today: date | None = None
+) -> list[InitiativeHistoryRead]:
     """Own rows, plus (for a split) the origin's rows recorded up to the split,
-    recursively: shared pre-split history, independent afterwards."""
+    recursively: shared pre-split history, independent afterwards. Each row carries its
+    days in stage (see with_durations)."""
     chain: list[tuple[UUID, datetime | None, bool]] = [(si.id, None, False)]
     current = si
     while current.origin_initiative_id and current.origin_type == "Split" and current.origin_at:
@@ -684,16 +792,74 @@ async def history(db: AsyncSession, cfg: ConfigSnapshot, si: SalesInitiative) ->
     def stage_name(stage_id: UUID | None) -> str:
         return cfg.sub_stages[stage_id].name if stage_id in cfg.sub_stages else ""
 
-    return [
+    def stage_attr(stage_id: UUID, attr: str, default):
+        return getattr(cfg.sub_stages[stage_id], attr) if stage_id in cfg.sub_stages else default
+
+    reads = [
         InitiativeHistoryRead(
             id=r.id, initiative_id=r.initiative_id, inherited=inherited,
             from_main_status=r.from_main_status, from_sub_stage=stage_name(r.from_sub_stage_id),
             to_main_status=r.to_main_status, to_sub_stage=stage_name(r.to_sub_stage_id), effective_date=r.effective_date,
             probability=r.probability, is_backward=r.is_backward, remarks=r.remarks,
             changed_by_name=names.get(r.changed_by, "") if r.changed_by else "", recorded_at=r.recorded_at,
+            to_stage_type=stage_attr(r.to_sub_stage_id, "stage_type", StageType.OPEN.value),
+            to_funnel_code=stage_attr(r.to_sub_stage_id, "funnel_code", None),
         )
         for r, inherited in rows
     ]
+    return with_durations(si, reads, today or date.today())
+
+
+def with_durations(si: SalesInitiative, rows: list[InitiativeHistoryRead], today: date) -> list[InitiativeHistoryRead]:
+    """Days in each stage = next row's effective date - this row's. The last row runs to
+    today while the initiative is open (is_current), to the disposition date once
+    discontinued, and has no duration when it is the Closed Won / Lost row itself.
+    Effective dates never go backwards (transition rule), so the differences are >= 0."""
+    for i, row in enumerate(rows):
+        if i + 1 < len(rows):
+            row.days_in_stage = (rows[i + 1].effective_date - row.effective_date).days
+        elif row.to_stage_type != StageType.OPEN.value:
+            row.days_in_stage = None
+        elif si.disposition:
+            row.days_in_stage = ((si.disposition_date or today) - row.effective_date).days
+        else:
+            row.days_in_stage = (today - row.effective_date).days
+            row.is_current = True
+    return rows
+
+
+def journey_summary(si: SalesInitiative, rows: list[InitiativeHistoryRead], today: date) -> InitiativeJourneyRead:
+    """Totals of the Stage history tab, from the rows with_durations produced."""
+    start = rows[0].effective_date if rows else si.created_at.date()
+    last_type = rows[-1].to_stage_type if rows else StageType.OPEN.value
+    if last_type != StageType.OPEN.value:
+        outcome, end = str(last_type), si.actual_close_date or rows[-1].effective_date
+    elif si.disposition:
+        outcome, end = "disposed", si.disposition_date or today
+    else:
+        outcome, end = "open", None
+    order = list(MainStatus)
+    visited = {r.to_main_status for r in rows}
+    by_status = [
+        StatusDuration(
+            main_status=ms,
+            days=sum(r.days_in_stage or 0 for r in rows if r.to_main_status == ms),
+            stages=sum(1 for r in rows if r.to_main_status == ms and r.to_stage_type == StageType.OPEN.value),
+        )
+        for ms in order
+        if ms in visited
+    ]
+    furthest = max((order.index(ms) for ms in visited), default=0)
+    timed = [r for r in rows if r.days_in_stage is not None]
+    longest = max(timed, key=lambda r: r.days_in_stage or 0, default=None)  # the first wins a tie
+    return InitiativeJourneyRead(
+        start_date=start, end_date=end, total_days=((end or today) - start).days, outcome=outcome,
+        created_as=rows[0].to_main_status if rows else None,
+        skipped_statuses=[ms for ms in order[:furthest] if ms not in visited],
+        by_status=by_status,
+        longest_stage=longest.to_sub_stage if longest else "",
+        longest_days=longest.days_in_stage if longest else None,
+    )
 
 
 # --- Transition ----------------------------------------------------------------------------

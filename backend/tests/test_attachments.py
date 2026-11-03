@@ -17,8 +17,11 @@ async def test_upload_list_download_delete(seller, seeded_db):
     assert up.status_code == 201, up.text
     att = up.json()
     assert att["file_name"] == "notes.txt" and att["file_size"] == 5
+    assert att["uploaded_by_name"]  # shown in the file list beside size and date
 
-    assert [a["id"] for a in (await seller.get(_url(opp_id))).json()] == [att["id"]]
+    listed = (await seller.get(_url(opp_id))).json()
+    assert [a["id"] for a in listed] == [att["id"]]
+    assert listed[0]["uploaded_by_name"] == att["uploaded_by_name"]
     dl = await seller.get(_url(opp_id, att["id"]))
     assert dl.status_code == 200 and dl.content == b"hello"
 

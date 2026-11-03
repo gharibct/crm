@@ -120,6 +120,8 @@ export type Initiative = {
   line_item_count: number;
   is_open: boolean;
   is_pipeline: boolean;
+  // Server-computed (same rule as the list's "Need attention" filter).
+  needs_attention: boolean;
   can_edit: boolean;
   created_by_name: string;
   updated_by_name: string;
@@ -184,6 +186,26 @@ export type HistoryRow = {
   remarks: string | null;
   changed_by_name: string;
   recorded_at: string;
+  // Server-derived (services/initiatives.with_durations): null for the Closed Won / Lost row.
+  days_in_stage: number | null;
+  is_current: boolean;
+  to_stage_type: StageType;
+  to_funnel_code: FunnelCode | null;
+};
+
+export type StatusDuration = { main_status: MainStatus; days: number; stages: number };
+
+/** Stage history totals (GET /initiatives/{id}/history/summary). */
+export type Journey = {
+  start_date: string;
+  end_date: string | null;
+  total_days: number;
+  outcome: "open" | "won" | "lost" | "disposed";
+  created_as: MainStatus | null;
+  skipped_statuses: MainStatus[];
+  by_status: StatusDuration[];
+  longest_stage: string;
+  longest_days: number | null;
 };
 
 /** href of the initiative list showing exactly the records behind a figure. */
@@ -196,8 +218,9 @@ export function initiativesHref(f: UrlFilter): string {
 
 const KEY = ["initiatives"] as const;
 
-export function useInitiatives(f: UrlFilter, opts: { skip: number; limit: number; sort?: string }) {
+export function useInitiatives(f: UrlFilter, opts: { skip: number; limit: number; sort?: string; enabled?: boolean }) {
   return useQuery({
+    enabled: opts.enabled ?? true,
     queryKey: [...KEY, "list", toQuery(f).toString(), opts.skip, opts.limit, opts.sort ?? ""],
     queryFn: () => {
       const p = toQuery(f, ["view", "open", "tab", "sort"]);
@@ -206,6 +229,33 @@ export function useInitiatives(f: UrlFilter, opts: { skip: number; limit: number
       if (opts.sort) p.set("sort", opts.sort);
       return api.get<Page<Initiative>>(`/initiatives?${p.toString()}`);
     },
+    placeholderData: keepPreviousData,
+  });
+}
+
+export type ListFigures = { count: number; value_usd: number; weighted_usd: number };
+export type LifecycleCard = "open" | "prospect" | "lead" | "opportunity" | "won" | "lost" | "all";
+/** GET /initiatives/summary: lifecycle cards (other filters applied), the filtered list's
+ *  totals, and how many of those need attention. */
+export type InitiativeListSummary = { cards: Record<LifecycleCard, ListFigures>; total: ListFigures; attention_count: number };
+
+export type StageTotals = { sub_stage_id: string; count: number; value_usd: number; weighted_usd: number };
+
+/** Count and USD value per sub-stage of the filtered list (Kanban column headers). */
+export function useStageTotals(f: UrlFilter) {
+  const p = toQuery(f, ["view", "open", "tab", "sort", "group"]);
+  return useQuery({
+    queryKey: [...KEY, "by-stage", p.toString()],
+    queryFn: () => api.get<StageTotals[]>(`/initiatives/by-stage?${p.toString()}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useInitiativeSummary(f: UrlFilter) {
+  const p = toQuery(f, ["view", "open", "tab", "sort"]);
+  return useQuery({
+    queryKey: [...KEY, "summary", p.toString()],
+    queryFn: () => api.get<InitiativeListSummary>(`/initiatives/summary?${p.toString()}`),
     placeholderData: keepPreviousData,
   });
 }
@@ -222,6 +272,9 @@ export function useInitiative(id: string) {
 }
 export function useInitiativeHistory(id: string) {
   return useQuery({ queryKey: [...KEY, "history", id], queryFn: () => api.get<HistoryRow[]>(`/initiatives/${id}/history`) });
+}
+export function useInitiativeJourney(id: string) {
+  return useQuery({ queryKey: [...KEY, "history", id, "summary"], queryFn: () => api.get<Journey>(`/initiatives/${id}/history/summary`) });
 }
 export function useLineItems(id: string) {
   return useQuery({ queryKey: [...KEY, "lines", id], queryFn: () => api.get<LineItem[]>(`/initiatives/${id}/line-items`) });

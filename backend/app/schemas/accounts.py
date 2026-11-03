@@ -62,6 +62,7 @@ class AccountRead(BaseModel):
     id: UUID
     code: str
     name: str
+    short_name: str = ""  # derived: name without legal suffixes (services/accounts.short_name)
     owner_id: UUID
     owner_name: str = ""
     account_type_id: UUID | None = None

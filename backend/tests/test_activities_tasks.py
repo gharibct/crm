@@ -57,6 +57,26 @@ async def test_initiative_activity_follows_initiative_scope(seller, seller2, see
     assert resp.status_code == 404
 
 
+async def test_activity_type_counts_follow_filters_and_scope(seller, seller2, head, seeded_db):
+    si = await create_opportunity(seller, seeded_db)
+    visit, call = seeded_db["ACTIVITY_TYPE:Customer / Prospect Visit"], seeded_db["ACTIVITY_TYPE:Phone Call"]
+    for type_id in (visit, visit, call):
+        resp = await seller.post(f"{API}/activities", json=_activity(seeded_db, context_type="initiative", initiative_id=si["id"],
+                                                                      account_id=None, type_id=str(type_id)))
+        assert resp.status_code == 201, resp.text
+    await seller.post(f"{API}/activities", json=_activity(seeded_db))  # account-level: not on this initiative
+
+    params = {"initiative_id": si["id"]}
+    counts = {c["type_id"]: c["count"] for c in (await seller.get(f"{API}/activities/type-counts", params=params)).json()}
+    assert counts == {str(visit): 2, str(call): 1}
+    # Same totals as the list it labels, per type.
+    listed = (await seller.get(f"{API}/activities", params={**params, "type_id": str(visit)})).json()
+    assert listed["total"] == 2
+    # Scope: an unrelated salesperson counts nothing; oversight counts everything.
+    assert (await seller2.get(f"{API}/activities/type-counts", params=params)).json() == []
+    assert sum(c["count"] for c in (await head.get(f"{API}/activities/type-counts", params=params)).json()) == 3
+
+
 async def test_seven_day_edit_and_delete_window(seller, seller2, admin, seeded_db):
     created = (await seller.post(f"{API}/activities", json=_activity(seeded_db))).json()
     url = f"{API}/activities/{created['id']}"

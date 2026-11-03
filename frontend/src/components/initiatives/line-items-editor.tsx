@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Lock, Plus, Trash2 } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
 import { ButtonSpinner } from "@/components/forms/form-primitives";
+import { GatedButton } from "@/components/forms/gated-button";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError } from "@/lib/api/client";
 import { lookupsOf, useConfig } from "@/lib/api/config";
 import { useLineItems, useSaveLineItems, type Initiative, type LineItemInput } from "@/lib/api/initiatives";
-import { formatMoney } from "@/lib/money";
+import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { usePageBanner } from "@/stores/page-banner";
 
 type Row = Record<"category_id" | "description" | "quantity" | "unit_price" | "line_value" | "revenue_stream_id" | "arr" | "remarks", string>;
@@ -22,7 +23,8 @@ const num = (v: string) => (v.trim() === "" ? null : Number(v));
 const rowValue = (r: Row) => (r.quantity && r.unit_price ? Number(r.quantity) * Number(r.unit_price) : Number(r.line_value || 0));
 
 /** Commercial components of the initiative. Estimated Value = their sum (one currency). */
-export function LineItemsEditor({ si, editable }: { si: Initiative; editable: boolean }) {
+// `lockReason` (null = editable) comes from initiative-actions.ts.
+export function LineItemsEditor({ si, lockReason }: { si: Initiative; lockReason: string | null }) {
   const cfg = useConfig().data;
   const lines = useLineItems(si.id);
   const save = useSaveLineItems();
@@ -33,14 +35,15 @@ export function LineItemsEditor({ si, editable }: { si: Initiative; editable: bo
   if (lines.isError) return <QueryErrorState error={lines.error} onRetry={() => lines.refetch()} />;
   const editing = rows !== null;
   const s = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
-  const startEdit = () =>
-    setRows(
-      (lines.data ?? []).map((l) => ({
-        category_id: l.category_id, description: l.description, quantity: s(l.quantity), unit_price: s(l.unit_price),
-        line_value: s(l.line_value), revenue_stream_id: l.revenue_stream_id ?? "", arr: s(l.arr), remarks: l.remarks ?? "",
-      }))
-    );
   const blank: Row = { category_id: "", description: "", quantity: "", unit_price: "", line_value: "", revenue_stream_id: "", arr: "", remarks: "" };
+  const startEdit = () => {
+    const existing = (lines.data ?? []).map((l) => ({
+      category_id: l.category_id, description: l.description, quantity: s(l.quantity), unit_price: s(l.unit_price),
+      line_value: s(l.line_value), revenue_stream_id: l.revenue_stream_id ?? "", arr: s(l.arr), remarks: l.remarks ?? "",
+    }));
+    // "Add item" on an empty list opens straight onto one blank line.
+    setRows(existing.length ? existing : [blank]);
+  };
   const update = (i: number, patch: Partial<Row>) => setRows((rs) => rs!.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   const submit = () => {
@@ -67,49 +70,86 @@ export function LineItemsEditor({ si, editable }: { si: Initiative; editable: bo
 
   if (!editing) {
     const data = lines.data ?? [];
+    const addLabel = data.length ? "Edit line items" : "Add item";
+    const showArr = data.some((l) => !!l.arr);
+    const total = data.reduce((a, l) => a + l.line_value, 0);
+    const foreign = si.currency !== REPORTING_CURRENCY;
     return (
-      <div>
-        <div className="mb-3 flex items-center justify-between">
-          <p className="text-sm text-slate-500">
-            {data.length ? `Estimated Value = sum of ${data.length} line items: ${formatMoney(si.estimated_value, si.currency, false)}` : "No line items: the provisional value is used."}
-          </p>
-          <Button size="sm" variant="outline" disabled={!editable} onClick={startEdit} title={editable ? undefined : "Closed or read-only"}>
-            Edit line items
-          </Button>
+      <section aria-label="Line items" className="overflow-hidden rounded-xl border border-line bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5">
+          <div>
+            <h2 className="text-[15px] font-semibold text-ink">Line items</h2>
+            <p className="text-xs text-ink-muted">
+              {data.length ? "The initiative value is the sum of these items." : "No line items: the provisional value is used."}
+            </p>
+          </div>
+          <GatedButton reason={lockReason} variant="outline" size="lg" onClick={startEdit} className="border-brand font-semibold text-brand">
+            {lockReason ? <Lock className="size-3.5" /> : <Plus className="size-4" />} {addLabel}
+          </GatedButton>
         </div>
         {data.length === 0 ? (
-          <EmptyState>Line items are optional during Prospect and Lead.</EmptyState>
+          <div className="px-5 pb-5">
+            <EmptyState>
+              Line items are optional during Prospect and Lead. Until there are any, the provisional value
+              {si.provisional_value !== null ? ` (${formatMoney(si.provisional_value, si.currency, false)})` : ""} is the estimated value.
+            </EmptyState>
+          </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-slate-500 uppercase">
-              <tr>
-                <th className="py-2">#</th><th>Category</th><th>Description</th><th className="text-right">Qty</th>
-                <th className="text-right">Unit price</th><th className="text-right">Line value</th><th>Revenue stream</th><th className="text-right">ARR</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {data.map((l) => (
-                <tr key={l.id}>
-                  <td className="py-2">{l.line_number}</td>
-                  <td>{l.category}</td>
-                  <td>{l.description}</td>
-                  <td className="text-right tabular-nums">{l.quantity ?? "—"}</td>
-                  <td className="text-right tabular-nums">{l.unit_price !== null && l.unit_price !== undefined ? formatMoney(l.unit_price, si.currency, false) : "—"}</td>
-                  <td className="text-right tabular-nums">{formatMoney(l.line_value, si.currency, false)}</td>
-                  <td>{l.revenue_stream || "—"}</td>
-                  <td className="text-right tabular-nums">{l.arr ? formatMoney(l.arr, si.currency) : "—"}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-[13px]">
+              <thead>
+                <tr className="bg-surface-subtle text-left text-[11px] tracking-wide text-ink-muted uppercase">
+                  <th className="w-7 py-2.5 pr-3 pl-5 font-semibold">#</th>
+                  <th className="px-3 py-2.5 font-semibold">Item</th>
+                  <th className="px-3 py-2.5 font-semibold">Category · revenue stream</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Qty</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Unit price</th>
+                  {showArr ? <th className="px-3 py-2.5 text-right font-semibold">ARR</th> : null}
+                  <th className="py-2.5 pr-5 pl-3 text-right font-semibold">Amount</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.map((l) => (
+                  <tr key={l.id} className="border-t border-line-soft align-top">
+                    <td className="py-3 pr-3 pl-5 text-ink-muted tabular-nums">{l.line_number}</td>
+                    <td className="p-3">
+                      <div className="font-semibold text-ink">{l.description}</div>
+                      {l.remarks ? <div className="text-xs text-ink-muted">{l.remarks}</div> : null}
+                    </td>
+                    <td className="p-3 text-ink">
+                      {l.category}
+                      {l.revenue_stream ? <div className="text-xs text-ink-muted">{l.revenue_stream}</div> : null}
+                    </td>
+                    <td className="p-3 text-right tabular-nums">{l.quantity ?? "—"}</td>
+                    <td className="p-3 text-right tabular-nums">
+                      {l.unit_price !== null && l.unit_price !== undefined ? formatMoney(l.unit_price, si.currency, false) : "—"}
+                    </td>
+                    {showArr ? <td className="p-3 text-right tabular-nums">{l.arr ? formatMoney(l.arr, si.currency, false) : "—"}</td> : null}
+                    <td className="py-3 pr-5 pl-3 text-right font-semibold tabular-nums">{formatMoney(l.line_value, si.currency, false)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-line bg-surface-subtle">
+                  <td colSpan={showArr ? 6 : 5} className="py-3 pr-3 pl-5 text-right font-semibold">
+                    Total
+                  </td>
+                  <td className="py-3 pr-5 pl-3 text-right tabular-nums">
+                    <div className="text-[15px] font-bold text-ink">{formatMoney(total, si.currency, false)}</div>
+                    {foreign ? <div className="text-xs text-ink-muted">{formatMoney(si.estimated_value_usd)} USD</div> : null}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         )}
-      </div>
+      </section>
     );
   }
 
   const total = rows!.reduce((a, r) => a + rowValue(r), 0);
   return (
-    <div className="space-y-3">
+    <section aria-label="Edit line items" className="space-y-3 rounded-xl border border-line bg-surface p-5">
       {rows!.map((r, i) => (
         <div key={i} className="grid grid-cols-12 items-start gap-2 rounded-lg border border-slate-200 p-2">
           <NativeSelect aria-label="Category" wrapperClassName="col-span-3" value={r.category_id} onChange={(e) => update(i, { category_id: e.target.value })}>
@@ -145,6 +185,6 @@ export function LineItemsEditor({ si, editable }: { si: Initiative; editable: bo
         <Button variant="outline" onClick={() => setRows(null)} disabled={save.isPending}>Cancel</Button>
         <Button onClick={submit} disabled={save.isPending}>{save.isPending ? <ButtonSpinner /> : null}Save line items</Button>
       </div>
-    </div>
+    </section>
   );
 }

@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -30,6 +30,7 @@ from app.schemas.engagement import (
     ActivityContactRead,
     ActivityCreate,
     ActivityRead,
+    ActivityTypeCount,
     ActivityUpdate,
     TaskCreate,
     TaskRead,
@@ -40,7 +41,7 @@ from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import initiatives as initiative_svc
 from app.services import notifications as notify_svc
-from app.services.engagement import OPEN_TASK, task_filter_conditions
+from app.services.engagement import OPEN_TASK, activity_filter_conditions, task_filter_conditions
 from app.services.code_generator import generate_code
 from app.services.reference import ConfigSnapshot, load_config, require_active_user, require_lookup, unprocessable, user_names
 
@@ -180,27 +181,41 @@ async def list_activities(
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    conditions = activity_scope_conditions(scope)
-    if search and search.strip():
-        pattern = f"%{search.strip()}%"
-        conditions.append(or_(Activity.subject.ilike(pattern), Activity.code.ilike(pattern)))
-    for column, value in ((Activity.account_id, account_id), (Activity.initiative_id, initiative_id),
-                          (Activity.type_id, type_id), (Activity.purpose_id, purpose_id), (Activity.owner_id, owner_id)):
-        if value is not None:
-            conditions.append(column == value)
-    if context_type:
-        conditions.append(Activity.context_type == context_type.value)
-    if contact_id:
-        conditions.append(Activity.id.in_(select(ActivityContact.activity_id).where(ActivityContact.contact_id == contact_id)))
-    if date_from:
-        conditions.append(Activity.activity_at >= datetime.combine(date_from, datetime.min.time(), UTC))
-    if date_to:
-        conditions.append(Activity.activity_at < datetime.combine(date_to + timedelta(days=1), datetime.min.time(), UTC))
+    conditions = activity_filter_conditions(
+        scope, search=search, account_id=account_id, initiative_id=initiative_id, contact_id=contact_id,
+        context_type=context_type, type_id=type_id, purpose_id=purpose_id, owner_id=owner_id,
+        date_from=date_from, date_to=date_to,
+    )
     total = (await db.execute(select(func.count()).select_from(Activity).where(*conditions))).scalar_one()
     rows = list((await db.execute(
         select(Activity).where(*conditions).order_by(Activity.activity_at.desc()).offset(pagination.skip).limit(pagination.limit)
     )).scalars())
     return Page(items=await _activity_reads(db, await load_config(db), scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+# Declared before /activities/{activity_id} so "type-counts" is not parsed as an id.
+@router.get("/activities/type-counts", response_model=list[ActivityTypeCount])
+async def activity_type_counts(
+    search: str | None = None,
+    account_id: UUID | None = None,
+    initiative_id: UUID | None = None,
+    contact_id: UUID | None = None,
+    context_type: ContextType | None = None,
+    purpose_id: UUID | None = None,
+    owner_id: UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    scope: Scope = Depends(get_scope),
+    db: AsyncSession = Depends(get_db),
+):
+    """Activities per type for the same filters (and scope) as the list, without the type
+    filter: the counts on a timeline's type chips."""
+    conditions = activity_filter_conditions(
+        scope, search=search, account_id=account_id, initiative_id=initiative_id, contact_id=contact_id,
+        context_type=context_type, purpose_id=purpose_id, owner_id=owner_id, date_from=date_from, date_to=date_to,
+    )
+    rows = await db.execute(select(Activity.type_id, func.count()).where(*conditions).group_by(Activity.type_id))
+    return [ActivityTypeCount(type_id=type_id, count=count) for type_id, count in rows.tuples()]
 
 
 @router.get("/activities/{activity_id}", response_model=ActivityRead)

@@ -5,7 +5,7 @@ import * as React from "react";
 import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
-import { Section } from "@/components/initiatives/initiative-form-drawer";
+import { Section } from "@/components/forms/form-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";

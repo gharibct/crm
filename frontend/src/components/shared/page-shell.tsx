@@ -126,11 +126,43 @@ export function Tabs<T extends string>({
   tabs,
   active,
   onChange,
+  variant = "underline",
 }: {
   tabs: { id: T; label: string; count?: number }[];
   active: T;
   onChange: (id: T) => void;
+  // "pill": the redesign 2026-11 tab bar (white strip, solid brand pill for the active tab).
+  variant?: "underline" | "pill";
 }) {
+  if (variant === "pill") {
+    return (
+      <div role="tablist" aria-label="Record sections" className="flex gap-0.5 overflow-x-auto rounded-[10px] border border-line bg-surface p-1">
+        {tabs.map((t) => {
+          const on = active === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => onChange(t.id)}
+              className={cn(
+                "flex h-9 items-center rounded-[7px] px-3.5 text-sm whitespace-nowrap",
+                on ? "bg-brand font-semibold text-white" : "font-medium text-ink-body hover:bg-surface-subtle"
+              )}
+            >
+              {t.label}
+              {t.count !== undefined ? (
+                <span className={cn("ml-1.5 rounded-full px-1.5 text-[11px] tabular-nums", on ? "bg-surface text-brand" : "bg-line-soft text-ink-body")}>
+                  {t.count}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
   return (
     <div role="tablist" className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
       {tabs.map((t) => (

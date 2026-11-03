@@ -120,6 +120,7 @@ async def _serialize(
             AccountRead.model_validate(a).model_copy(
                 update={
                     "owner_name": names.get(a.owner_id, ""),
+                    "short_name": account_svc.short_name(a.name),
                     "account_type": cfg.lookup_label(a.account_type_id),
                     "parent_account_name": parent_names.get(a.parent_account_id, ""),
                     "geography_name": cfg.geographies[a.geography_id].name if a.geography_id in cfg.geographies else "",

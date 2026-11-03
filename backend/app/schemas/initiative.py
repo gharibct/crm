@@ -104,7 +104,10 @@ class InitiativeCreate(_InitiativeFields):
 
 
 class InitiativeUpdate(_InitiativeFields):
-    """Main Status / Sub-Stage change only through POST /initiatives/{id}/transition."""
+    """Main Status / Sub-Stage change only through POST /initiatives/{id}/transition, so
+    unknown fields (main_status, sub_stage_id, ...) are rejected rather than ignored."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=200)
     account_id: UUID | None = None
@@ -113,6 +116,8 @@ class InitiativeUpdate(_InitiativeFields):
     closure_remarks: str | None = None
     classifications: dict[UUID, UUID | None] | None = None
     contributors: list[ContributorIn] | None = None
+    # Required when owner_id changes (decision 2026-11-03, rule 9); audited, not stored.
+    owner_change_reason: str | None = Field(default=None, max_length=500)
 
 
 class TransitionRequest(BaseModel):
@@ -219,6 +224,9 @@ class InitiativeRead(BaseModel):
     line_item_count: int = 0
     is_open: bool = True
     is_pipeline: bool = False
+    # Open, not on hold, and past its expected close or more than STALE_STAGE_DAYS in the
+    # stage (services/initiatives.needs_attention; same rule as the list filter).
+    needs_attention: bool = False
     can_edit: bool = False
     created_by: UUID
     created_by_name: str = ""
@@ -242,3 +250,54 @@ class InitiativeHistoryRead(BaseModel):
     remarks: str | None = None
     changed_by_name: str = ""
     recorded_at: datetime
+    # Derived on the server (services/initiatives.with_durations): days from this row's
+    # effective date to the next row's (or to today / the disposition for the last row);
+    # None for the terminal Closed Won / Lost row, which has no duration.
+    days_in_stage: int | None = None
+    is_current: bool = False
+    to_stage_type: StageType = StageType.OPEN
+    to_funnel_code: FunnelCode | None = None
+
+
+class StageTotals(BaseModel):
+    """GET /initiatives/by-stage: the filtered list per sub-stage (Kanban column headers)."""
+
+    sub_stage_id: UUID
+    count: int
+    value_usd: float
+    weighted_usd: float
+
+
+class ListFigures(BaseModel):
+    count: int
+    value_usd: float
+    weighted_usd: float
+
+
+class InitiativeListSummary(BaseModel):
+    """GET /initiatives/summary: lifecycle cards (open, prospect, lead, opportunity, won,
+    lost, all), the filtered list's totals, and how many of those need attention."""
+
+    cards: dict[str, ListFigures]
+    total: ListFigures
+    attention_count: int
+
+
+class StatusDuration(BaseModel):
+    main_status: MainStatus
+    days: int
+    stages: int  # open-stage history rows (stage visits) in that Main Status
+
+
+class InitiativeJourneyRead(BaseModel):
+    """Stage history totals for the detail page's Stage history tab."""
+
+    start_date: date
+    end_date: date | None = None  # close / disposition date; None while open
+    total_days: int
+    outcome: str  # "open" | "won" | "lost" | "disposed"
+    created_as: MainStatus | None = None
+    skipped_statuses: list[MainStatus] = []
+    by_status: list[StatusDuration] = []
+    longest_stage: str = ""
+    longest_days: int | None = None

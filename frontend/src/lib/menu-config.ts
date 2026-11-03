@@ -1,5 +1,4 @@
 import {
-  Bell,
   Building2,
   CalendarCheck,
   ClipboardList,
@@ -99,13 +98,6 @@ export const MENU: readonly MenuEntry[] = [
     label: "Reports",
     href: "/reports",
     icon: FileSpreadsheet,
-    group: "Plan & report",
-  },
-  {
-    id: "notifications",
-    label: "Notifications",
-    href: "/notifications",
-    icon: Bell,
     group: "Plan & report",
   },
   {

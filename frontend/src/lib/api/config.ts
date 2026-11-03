@@ -183,6 +183,12 @@ export function fyQuarters(fy: FinancialYear): Period[] {
   });
 }
 
+/** The configured financial-year quarter an ISO date falls in (forecast quarter of a close date). */
+export function quarterOf(cfg: ConfigBundle | undefined, iso: string): Period | undefined {
+  const fy = (cfg?.financial_years ?? []).find((f) => f.start_date <= iso && iso <= f.end_date);
+  return fy ? fyQuarters(fy).find((q) => q.start <= iso && iso <= q.end) : undefined;
+}
+
 /** Options for a period filter: All, each FY, and its quarters (indented). */
 export function periodOptions(cfg: ConfigBundle | undefined): { value: string; label: string }[] {
   const out = [{ value: "", label: "All periods" }];

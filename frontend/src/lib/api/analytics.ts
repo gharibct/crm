@@ -278,3 +278,39 @@ export function useReport(id: string, f: UrlFilter) {
 
 export const exportReport = (id: string, f: UrlFilter) =>
   downloadFile(`/reports/${id}/export?${dashQuery(f)}`, `${id}.xlsx`);
+
+/** One band of the Sales Initiative funnel; "reached" comes from stage history (furthest stage). */
+export type FunnelBand = {
+  key: "prospect" | "lead" | "l3" | "l2" | "l1" | "won";
+  label: string;
+  reached: number;
+  conversion: number | null;
+  now_count: number;
+  now_value_usd: number;
+  avg_days_in_stage: number | null;
+  drill: Record<string, string>;
+};
+export type InitiativeFunnel = {
+  bands: FunnelBand[];
+  won_count: number;
+  won_value_usd: number;
+  lost_count: number;
+  lost_value_usd: number;
+  win_rate: number | null;
+  discontinued_count: number;
+  open_count: number;
+  open_value_usd: number;
+  open_weighted_usd: number;
+  avg_days_in_stage: number | null;
+  attention_count: number;
+};
+
+/** The list's Funnel view (GET /dashboards/initiative-funnel): the list's filters, stage / state ignored. */
+export function useInitiativeFunnel(f: UrlFilter) {
+  const q = toQuery(f, ["view", "open", "tab", "sort", "group"]).toString();
+  return useQuery({
+    queryKey: ["dashboards", "initiative-funnel", q],
+    queryFn: () => api.get<InitiativeFunnel>(`/dashboards/initiative-funnel?${q}`),
+    placeholderData: keepPreviousData,
+  });
+}

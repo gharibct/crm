@@ -37,6 +37,11 @@ class ActivityContactRead(BaseModel):
     status: str
 
 
+class ActivityTypeCount(BaseModel):
+    type_id: UUID
+    count: int
+
+
 class ActivityRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID

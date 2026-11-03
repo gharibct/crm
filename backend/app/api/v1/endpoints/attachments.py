@@ -10,11 +10,16 @@ from app.crud.audit import record_audit
 from app.models.users import User
 from app.schemas.attachment import AttachmentRead
 from app.services import attachments as svc
+from app.services.reference import user_names
 
 # Files on any entity that registered itself with services/attachments.py.
 # Visibility is whatever the owner's loader allows: an entity the caller cannot
 # see 404s here exactly as it does on its own endpoints.
 router = APIRouter(prefix="/attachments/{entity_type}/{entity_id}", tags=["Attachments"])
+
+
+def _read(obj, uploaded_by_name: str) -> AttachmentRead:
+    return AttachmentRead.model_validate(obj).model_copy(update={"uploaded_by_name": uploaded_by_name})
 
 
 @router.get("", response_model=list[AttachmentRead])
@@ -25,7 +30,9 @@ async def list_attachments(
     db: AsyncSession = Depends(get_db),
 ):
     await svc.get_target(entity_type).load(db, current_user, entity_id)
-    return await svc.list_for_entity(db, entity_type, entity_id)
+    rows = await svc.list_for_entity(db, entity_type, entity_id)
+    names = await user_names(db, [a.uploaded_by for a in rows])
+    return [_read(a, names.get(a.uploaded_by, "") if a.uploaded_by else "") for a in rows]
 
 
 @router.post("", response_model=AttachmentRead, status_code=status.HTTP_201_CREATED)
@@ -45,7 +52,7 @@ async def upload_attachment(
         db, user_id=current_user.id, action="attachment.upload", entity_type=entity_type, entity_id=entity_id,
         details={"file_name": obj.file_name},
     )
-    return obj
+    return _read(obj, current_user.full_name)
 
 
 @router.get("/{attachment_id}")

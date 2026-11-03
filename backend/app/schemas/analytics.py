@@ -175,3 +175,34 @@ class ReportInfo(BaseModel):
     description: str
     group: str
     params: list[str] = []
+
+
+class FunnelBand(BaseModel):
+    """One band of the Sales Initiative funnel (Prospect, Lead, L3, L2, L1, Closed won)."""
+
+    key: str
+    label: str
+    reached: int  # initiatives whose furthest stage (from stage history) is this band or later
+    conversion: float | None = None  # reached in the next band / reached here; None for the last band
+    now_count: int  # currently in this band (open, or won for the last band)
+    now_value_usd: float
+    avg_days_in_stage: int | None = None  # open records here now
+    drill: dict[str, str] = {}  # list filters for "in this band now"
+
+
+class InitiativeFunnel(BaseModel):
+    """GET /dashboards/initiative-funnel: reached per band and conversion from stage history,
+    over the caller's scope and the list's filters (stage / state filters ignored)."""
+
+    bands: list[FunnelBand]
+    won_count: int
+    won_value_usd: float
+    lost_count: int
+    lost_value_usd: float
+    win_rate: float | None = None  # won / (won + lost), by count
+    discontinued_count: int
+    open_count: int
+    open_value_usd: float
+    open_weighted_usd: float
+    avg_days_in_stage: int | None = None
+    attention_count: int

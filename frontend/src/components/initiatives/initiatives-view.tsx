@@ -3,30 +3,30 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, PauseCircle, Plus } from "lucide-react";
+import { AlertTriangle, Download, Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
-import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
 import { Segmented } from "@/components/forms/form-primitives";
+import { GatedButton } from "@/components/forms/gated-button";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { StatusBadge } from "@/components/forms/status-badge";
-import { DashFilterBar } from "@/components/shared/dash-filter-bar";
-import { Card, LoadingState, PageShell, QuickViews, StageBadge } from "@/components/shared/page-shell";
+import { LoadingState, PageShell, StageBadge } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useUrlFilter, type UrlFilter } from "@/hooks/use-url-filter";
-import { usePipelineDashboard } from "@/lib/api/analytics";
 import { SELLING_ROLES } from "@/lib/api/auth";
-import { FUNNEL_CODES, MAIN_STATUSES, periodOptions, stagesOf, useConfig, type MainStatus } from "@/lib/api/config";
-import { AGEING_LABELS, STATES, exportInitiatives, initiativesHref, useInitiatives, type Initiative } from "@/lib/api/initiatives";
+import { exportInitiatives, useInitiativeSummary, useInitiatives, type Initiative } from "@/lib/api/initiatives";
 import { formatDayMonYear } from "@/lib/format-date";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { useRole, useSession } from "@/stores/session";
-import { InitiativeFormDrawer, type InitiativePreset } from "./initiative-form-drawer";
+import { InitiativeBoard } from "./initiative-board";
+import { InitiativeFunnelView } from "./initiative-funnel";
+import { InitiativeListToolbar, LifecycleCards } from "./initiative-list-controls";
+import { activeCard, apiFilter, hasFilters } from "./initiative-list-model";
+import { InitiativeListTable } from "./initiative-list-table";
 
 const PAGE_SIZE = 25;
 const BOARD_LIMIT = 200;
@@ -42,7 +42,6 @@ type View = "list" | "board" | "funnel";
 
 export function InitiativesView() {
   const router = useRouter();
-  const cfg = useConfig().data;
   const role = useRole();
   const userId = useSession((s) => s.user?.id);
   const banner = usePageBanner();
@@ -50,52 +49,37 @@ export function InitiativesView() {
   const view = (filter.view as View) || "list";
   const sort = filter.sort || "-updated";
 
-  // ?create=1&account=<id> (from an account, or a follow-on) opens the drawer pre-filled.
+  // New Sales Initiative is a full page (/initiatives/new). Old ?create=1 links (account,
+  // follow-on, name presets) are forwarded there with the same parameters.
   const createRequested = filter.create === "1";
-  const [drawerOpen, setDrawerOpen] = React.useState(false);
-  const preset: InitiativePreset | undefined = createRequested
-    ? { account_id: filter.account, account_name: filter.account_name, follow_on_of_id: filter.follow_on, name: filter.name }
-    : undefined;
-  const listFilter: UrlFilter = Object.fromEntries(
+  React.useEffect(() => {
+    if (!createRequested) return;
+    const p = new URLSearchParams();
+    for (const k of ["account", "account_name", "follow_on", "name"]) if (filter[k]) p.set(k, filter[k]);
+    router.replace(`/initiatives/new${p.size ? `?${p.toString()}` : ""}`);
+  }, [createRequested, filter, router]);
+  const urlFilter: UrlFilter = Object.fromEntries(
     Object.entries(filter).filter(([k]) => !["create", "account", "account_name", "follow_on", "name"].includes(k))
   );
-  const closeDrawer = () => {
-    setDrawerOpen(false);
-    if (createRequested) setFilter(listFilter);
-  };
 
-  const [term, setTerm] = React.useState(filter.search ?? "");
-  const debounced = useDebouncedValue(term, 300);
-  React.useEffect(() => {
-    if ((filter.search ?? "") !== debounced) patch({ search: debounced });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to the debounced term
-  }, [debounced]);
+  // A visit without filters opens on "All open"; a drill-down link without a state keeps
+  // every state. Decided once, on arrival, so later filter changes don't flip the card.
+  const [defaultState] = React.useState<"open" | "any">(() => (hasFilters(urlFilter) ? "any" : "open"));
+  const api = apiFilter(urlFilter, defaultState);
+  const card = activeCard(api);
 
-  const resetFilters = () => {
-    setTerm("");
-    setFilter({ view: filter.view ?? "", sort: filter.sort ?? "" });
-  };
-
-  const filterKey = JSON.stringify(listFilter);
+  const filterKey = JSON.stringify(api);
   const [page, setPage] = React.useState({ key: filterKey, skip: 0 });
   const skip = page.key === filterKey ? page.skip : 0;
-  const list = useInitiatives(listFilter, view === "board" ? { skip: 0, limit: BOARD_LIMIT, sort: "-value" } : { skip, limit: PAGE_SIZE, sort });
+  const list = useInitiatives(api, view === "board" ? { skip: 0, limit: BOARD_LIMIT, sort: "-value" } : { skip, limit: PAGE_SIZE, sort });
+  const summary = useInitiativeSummary(api);
   const canCreate = !!role && SELLING_ROLES.includes(role);
+  const attentionOn = filter.attention === "true";
 
-  const quick = [
-    { value: "all", label: "All", patch: { state: "", main_status: "", owner_id: "" } },
-    { value: "mine", label: "My open", patch: { state: "open", main_status: "", owner_id: userId ?? "" } },
-    { value: "prospects", label: "Prospects", patch: { state: "open", main_status: "Prospect", owner_id: "" } },
-    { value: "leads", label: "Leads", patch: { state: "open", main_status: "Lead", owner_id: "" } },
-    { value: "opps", label: "Open opportunities", patch: { state: "active", main_status: "Opportunity", owner_id: "" } },
-    { value: "hold", label: "On hold", patch: { state: "on_hold", main_status: "", owner_id: "" } },
-    { value: "won", label: "Closed Won", patch: { state: "won", main_status: "", owner_id: "" } },
-    { value: "lost", label: "Closed Lost", patch: { state: "lost", main_status: "", owner_id: "" } },
-  ] as const;
-  const activeQuick = quick.find((q) => Object.entries(q.patch).every(([k, v]) => (filter[k] ?? "") === v))?.value ?? "";
-
+  // Reset always returns to the default card, "All open".
+  const resetFilters = () => setFilter({ view: filter.view ?? "", state: "open" });
   const exportXlsx = () =>
-    exportInitiatives(listFilter).then(
+    exportInitiatives(api).then(
       () => banner.showSuccess("Export downloaded."),
       () => banner.showError("Could not export the Sales Initiatives.")
     );
@@ -104,126 +88,95 @@ export function InitiativesView() {
     <PageShell
       crumbs={[{ label: "Sales" }, { label: "Sales Initiatives" }]}
       title="Sales Initiatives"
-      subtitle="Prospects, Leads and Opportunities as one record, from first interest to closure."
+      subtitle="Prospects, leads and opportunities as one record, from first interest to closure."
       actions={
         <>
           <Button variant="outline" onClick={exportXlsx} disabled={!list.data?.total}>
             <Download className="size-4" /> Export to Excel
           </Button>
-          <Button onClick={() => setDrawerOpen(true)} disabled={!canCreate} title={canCreate ? undefined : "Only sales roles create Sales Initiatives"}>
+          <GatedButton reason={canCreate ? null : "Only sales roles create Sales Initiatives."} onClick={() => router.push("/initiatives/new")}>
             <Plus className="size-4" /> New Sales Initiative
-          </Button>
+          </GatedButton>
         </>
       }
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <QuickViews options={quick.map((q) => ({ value: q.value, label: q.label }))} value={activeQuick} onChange={(v) => patch({ ...quick.find((q) => q.value === v)!.patch })} />
-        <Segmented<View>
-          options={[{ value: "list", label: "List" }, { value: "board", label: "Kanban" }, { value: "funnel", label: "Funnel" }]}
-          value={view}
-          onChange={(v) => patch({ view: v === "list" ? "" : v })}
-        />
+      <LifecycleCards summary={summary} active={card} onPick={(c) => patch({ state: c.state, main_status: c.status, sub_stage_id: "" })} />
+
+      <InitiativeListToolbar filter={urlFilter} api={api} me={userId} patch={patch} setFilter={(next) => setFilter({ ...next, view: filter.view ?? "" })} onReset={resetFilters} />
+
+      {/* Totals of exactly the filtered list (server-side), the attention toggle, sort and view. */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3 text-sm text-ink-body tabular-nums">
+          {summary.data ? (
+            <span>
+              <b className="text-ink">{summary.data.total.count}</b> initiative{summary.data.total.count === 1 ? "" : "s"} · <b className="text-ink">{formatMoney(summary.data.total.value_usd)}</b> total value ·{" "}
+              <span className="font-semibold text-brand">{formatMoney(summary.data.total.weighted_usd)}</span> weighted
+            </span>
+          ) : (
+            <span className="text-ink-muted">Counting…</span>
+          )}
+          <button
+            type="button"
+            aria-pressed={attentionOn}
+            onClick={() => patch({ attention: attentionOn ? "" : "true" })}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold",
+              attentionOn ? "border-danger bg-danger text-white" : "border-warning-border bg-warning-wash text-attention-fg hover:border-warning-strong"
+            )}
+            title="Open, not on hold, and the expected close date has passed or more than 30 days in the stage"
+          >
+            <AlertTriangle className="size-3.5" aria-hidden />
+            Need attention{summary.data ? ` (${summary.data.attention_count})` : ""}
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {view === "list" ? (
+            <NativeSelect aria-label="Sort" wrapperClassName="w-56" className="h-9 text-sm" value={sort} onChange={(e) => patch({ sort: e.target.value })}>
+              {SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  Sort: {s.label}
+                </option>
+              ))}
+            </NativeSelect>
+          ) : null}
+          <Segmented<View>
+            options={[{ value: "list", label: "List" }, { value: "board", label: "Kanban" }, { value: "funnel", label: "Funnel" }]}
+            value={view}
+            onChange={(v) => patch({ view: v === "list" ? "" : v })}
+          />
+        </div>
       </div>
 
-      <FilterToolbar className="mb-3" active={Object.entries(listFilter).some(([k, v]) => v && !["view", "sort"].includes(k))} onReset={resetFilters}>
-        <SearchFilter aria-label="Search" placeholder="ID, name, account or owner…" value={term} onChange={(e) => setTerm(e.target.value)} />
-        <SelectFilter aria-label="Main Status" value={filter.main_status ?? ""} onChange={(e) => patch({ main_status: e.target.value, sub_stage_id: "" })}>
-          <option value="">Main Status [All]</option>
-          {MAIN_STATUSES.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </SelectFilter>
-        <SelectFilter width="xl" aria-label="Sub-Stage" value={filter.sub_stage_id ?? ""} onChange={(e) => patch({ sub_stage_id: e.target.value })}>
-          <option value="">Sub-Stage [All]</option>
-          {(cfg?.sub_stages ?? [])
-            .filter((s) => !filter.main_status || s.main_status === filter.main_status)
-            .map((s) => (
-              <option key={s.id} value={s.id}>
-                {filter.main_status ? s.name : `${s.main_status} · ${s.name}`}
-              </option>
-            ))}
-        </SelectFilter>
-        <SelectFilter aria-label="State" value={filter.state ?? ""} onChange={(e) => patch({ state: e.target.value })}>
-          <option value="">State [All]</option>
-          {STATES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </SelectFilter>
-        <SelectFilter aria-label="Funnel code" value={filter.funnel_code ?? ""} onChange={(e) => patch({ funnel_code: e.target.value })}>
-          <option value="">Funnel code [All]</option>
-          {FUNNEL_CODES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </SelectFilter>
-        <SelectFilter width="xl" aria-label="Expected close" value={filter.expected_period ?? ""} onChange={(e) => patch({ expected_period: e.target.value })}>
-          {periodOptions(cfg).map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.value ? `Expected close: ${o.label.trim()}` : "Expected close [All]"}
-            </option>
-          ))}
-        </SelectFilter>
-      </FilterToolbar>
-      <DashFilterBar filter={listFilter} onChange={(next) => setFilter({ ...next, view: filter.view ?? "" })} showPeriod={false} showReset={false} />
-      <DrillChips filter={listFilter} onClear={(k) => patch({ [k]: "" })} />
-
       {view === "funnel" ? (
-        <FunnelView filter={listFilter} />
+        <InitiativeFunnelView api={api} />
       ) : list.isLoading ? (
         <LoadingState />
       ) : list.isError ? (
         <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : !list.data?.items.length ? (
-        <EmptyState>No Sales Initiatives match these filters.</EmptyState>
+        <EmptyState>
+          No Sales Initiatives match these filters.{" "}
+          <button type="button" onClick={resetFilters} className="font-semibold text-link hover:underline">
+            Clear filters
+          </button>
+        </EmptyState>
       ) : view === "board" ? (
-        <Board items={list.data.items} status={(filter.main_status as MainStatus) || "Opportunity"} onStatus={(m) => patch({ main_status: m })} total={list.data.total} />
+        <InitiativeBoard
+          items={list.data.items}
+          total={list.data.total}
+          api={api}
+          grouping={filter.group === "sub" ? "sub" : "group"}
+          onGrouping={(g) => patch({ group: g === "sub" ? "sub" : "" })}
+        />
       ) : (
-        <>
-          <div className="mb-2 flex items-center justify-between text-sm text-slate-500">
-            <span>{list.data.total} Sales Initiatives</span>
-            <NativeSelect aria-label="Sort" wrapperClassName="w-56" value={sort} onChange={(e) => patch({ sort: e.target.value })}>
-              {SORTS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </NativeSelect>
+        <section aria-label="Initiatives" className="overflow-hidden rounded-xl border border-line bg-surface">
+          <InitiativeListTable items={list.data.items} />
+          <div className="border-t border-line-soft px-4 py-1">
+            <PaginationBar skip={skip} limit={PAGE_SIZE} total={list.data.total} onPageChange={(next) => setPage({ key: filterKey, skip: next })} />
           </div>
-          <InitiativeTable items={list.data.items} onOpen={(si) => router.push(`/initiatives/${si.id}`)} />
-          <PaginationBar skip={skip} limit={PAGE_SIZE} total={list.data.total} onPageChange={(next) => setPage({ key: filterKey, skip: next })} />
-        </>
+        </section>
       )}
-
-      <InitiativeFormDrawer open={drawerOpen || createRequested} si={null} preset={preset} onClose={closeDrawer} onSaved={(si) => router.push(`/initiatives/${si.id}`)} />
     </PageShell>
-  );
-}
-
-/** Filters that arrive from a dashboard drill-down but have no control above. */
-function DrillChips({ filter, onClear }: { filter: UrlFilter; onClear: (key: string) => void }) {
-  const labels: Record<string, (v: string) => string> = {
-    ageing: (v) => `In stage ${AGEING_LABELS[v as keyof typeof AGEING_LABELS] ?? v}`,
-    closed_period: () => "Closed in the selected period",
-    no_close_date: () => "No expected close date",
-    account_id: () => "One account",
-    loss_reason_id: () => "One loss reason",
-    lead_source_id: () => "One lead source",
-  };
-  const chips = Object.entries(filter).filter(([k, v]) => v && labels[k]);
-  if (!chips.length) return null;
-  return (
-    <div className="mb-3 flex flex-wrap gap-2">
-      {chips.map(([k, v]) => (
-        <button key={k} type="button" onClick={() => onClear(k)} className="rounded-full border border-link bg-info-soft px-3 py-1 text-xs font-semibold text-brand">
-          {labels[k](v)} ✕
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -280,95 +233,6 @@ export function InitiativeTable({ items, onOpen, compact = false }: { items: Ini
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function Board({ items, status, onStatus, total }: { items: Initiative[]; status: MainStatus; onStatus: (m: MainStatus) => void; total: number }) {
-  const cfg = useConfig().data;
-  const columns = stagesOf(cfg, status, { includeInactive: true }).filter((s) => s.is_active || items.some((i) => i.sub_stage_id === s.id));
-  return (
-    <>
-      <div className="mb-3 flex items-center justify-between">
-        <Segmented<MainStatus> options={MAIN_STATUSES.map((m) => ({ value: m, label: m }))} value={status} onChange={onStatus} />
-        {total > BOARD_LIMIT ? <span className="text-xs text-slate-500">Showing the {BOARD_LIMIT} largest of {total}; narrow the filters to see the rest.</span> : null}
-      </div>
-      <div className="flex gap-3 overflow-x-auto pb-3">
-        {columns.map((col) => {
-          const cards = items.filter((i) => i.sub_stage_id === col.id);
-          return (
-            <div key={col.id} className="w-64 shrink-0 rounded-xl border border-slate-200 bg-slate-100/60">
-              <div className="border-b border-slate-200 px-3 py-2">
-                <StageBadge name={col.name} color={col.color} />
-                <div className="mt-1 text-xs text-slate-500">
-                  {cards.length} · {formatMoney(cards.reduce((a, c) => a + c.estimated_value_usd, 0))}
-                </div>
-              </div>
-              <div className="space-y-2 p-2">
-                {cards.map((si) => (
-                  <Link key={si.id} href={`/initiatives/${si.id}`} className={cn("block rounded-lg border border-slate-200 bg-white p-2.5 text-sm shadow-sm hover:border-slate-300", si.on_hold && "opacity-70")}>
-                    <div className="font-semibold text-slate-900">{si.name}</div>
-                    <div className="text-xs text-slate-500">
-                      {si.code} · {si.account_name}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-xs">
-                      <span className="tabular-nums">{formatMoney(si.estimated_value_usd)}</span>
-                      <span className="flex items-center gap-1 text-slate-500">
-                        {si.on_hold ? <PauseCircle className="size-3.5 text-amber-600" /> : null}
-                        {si.days_in_stage}d · {si.owner_name.split(" ")[0]}
-                      </span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </>
-  );
-}
-
-/** Sales Funnel view: open, active Opportunities by stage and funnel code (dashboard figures). */
-function FunnelView({ filter }: { filter: UrlFilter }) {
-  const data = usePipelineDashboard(filter);
-  if (data.isLoading) return <LoadingState />;
-  if (data.isError) return <QueryErrorState error={data.error} onRetry={() => data.refetch()} />;
-  const d = data.data!;
-  const max = Math.max(1, ...d.funnel.map((b) => b.value));
-  return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <Card title="Opportunities by stage" subtitle={`Open, active Opportunities · ${REPORTING_CURRENCY}`} className="lg:col-span-2">
-        <div className="space-y-2">
-          {d.funnel.map((b) => (
-            <Link key={b.key} href={initiativesHref(b.drill)} className="block rounded-lg p-1 hover:bg-slate-50">
-              <div className="flex justify-between text-sm">
-                <span className="font-medium text-slate-800">{b.label}</span>
-                <span className="text-slate-500 tabular-nums">
-                  {b.count} · {formatMoney(b.value)} · weighted {formatMoney(b.weighted)}
-                </span>
-              </div>
-              <div className="mt-1 h-3 rounded bg-slate-100">
-                <div className="h-3 rounded" style={{ width: `${(b.value / max) * 100}%`, background: b.color ?? undefined }} />
-              </div>
-            </Link>
-          ))}
-        </div>
-      </Card>
-      <Card title="Funnel codes" subtitle="Closed records are reported separately">
-        <ul className="space-y-2 text-sm">
-          {[...d.funnel_codes, ...d.closed].map((b) => (
-            <li key={b.key}>
-              <Link href={initiativesHref(b.drill)} className="flex justify-between rounded p-1 hover:bg-slate-50">
-                <span className="font-semibold">{b.label}</span>
-                <span className="text-slate-500 tabular-nums">
-                  {b.count} · {formatMoney(b.value)}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </Card>
     </div>
   );
 }

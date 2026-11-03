@@ -8,6 +8,36 @@
  *
  * `static` makes Tailwind emit every variable, including ones read only through var()
  * (the global error page).
+ *
+ * Redesign 2026-11 (design-ideas/redesign-2026-11): every colour the mockups use maps to a
+ * token. When building a screen from a mockup, look up its hex here; never paste it.
+ *   brand          #0F766E  (also funnel-l1, stage-current, next-border, activity-call-fg)
+ *   brand-dark     #115E59   brand-light #14B8A6 (= nav-active)   brand-soft #E6F5F3
+ *   brand-wash     #F0FAF8, #F2FAFB, #F5FBFA                       brand-border #99D6CF
+ *   brand-border-soft #B7E4DE (= next-divider)  brand-disabled #A7C4C0  brand-divider #0B5B55
+ *   surface #FFFFFF   page-bg #F4F6F8   surface-subtle #F8FAFB, #F8FAFC   lane-bg #EAEEF2
+ *   line #E2E8F0, #DCE3EA, #D7EAF0      line-soft #EEF2F5 (= stage-todo-bg, activity-note-bg)
+ *   field-border #CBD5E1 (also forecast-pipeline)
+ *   ink #0F172A   ink-body #334155   ink-muted #5B6472 (= stage-todo-fg)
+ *   nav-bg #0B3B3C  nav-fg #E6F2F1  nav-fg-muted #CFE3E1  nav-active-fg #04201F
+ *   nav-section #8FB3B0  nav-badge / danger-strong #DC2626
+ *   success #166534 / success-soft #DCFCE7   success-strong #16A34A (= stage-won)
+ *   warning #92400E / warning-soft #FEF3C7   warning-strong #D97706   warning-wash #FFF7E6
+ *   warning-border #F5C77A   attention-bg #FDE68A / attention-fg #78350F
+ *   upcoming #F59E0B  upcoming-ring #FCD34D  upcoming-fg #B45309 (= activity meeting / reminder fg)
+ *   danger #B42318 / danger-soft #FEE4E2   danger-wash #FFF8F7
+ *   lost / perf-below #E07B39   lost-strong #C2410C   lost-ink #2A1300
+ *   status-lost-bg #FDE7D9 / status-lost-fg #9A3412   status-*-bg / -fg: see "status labels"
+ *   group-prospect #64748B  group-lead #0284C7  group-lead-strong #0369A1
+ *   group-opportunity #7C3AED  group-opportunity-l2 #6D28D9
+ *   funnel-prospect #B9E3DD  funnel-lead #8FD1C7  funnel-l3 / timeline-open #5DB8AC  funnel-l2 / forecast-commit #2A9D8F
+ *   funnel-won #15803D   forecast-won #134E4A   forecast-best #F2B544   forecast-commit-soft #CCFBF1
+ *   stage-done-bg #CCEDE8   stage-progress / perf-progress #7FC8BE   perf-prior #B8C2CE
+ *   bar-gross #B7E4DE   bar-track #F1F5F7   next-bg #ECF8F6   road #3F4A56   road-bg #F3F7F4
+ *   activity-email #E8E6FB / #5B4BD6   activity-meeting-bg #FDEFD3   activity-note-fg #475569
+ *   sentiment-neutral #94A3B8   file-pdf #FDE7E4 / #B42318   file-slides #FFEDD5 / #9A3412
+ *   Not mapped on purpose: #E0E7FF / #3730A3 belong to Main.dc.html's wrong "L0 Prospect … L4"
+ *   funnel, which the handoff says not to implement.
  */
 
 @theme static {
@@ -17,22 +47,35 @@
   --color-link: #0f766e; /* text links, Reset / Clear actions */
   --color-highlight: #0d9488; /* accent icons, card accent bar */
   --color-label-pill: #0f766e; /* definition-list label pills (white text) */
+  --color-brand-dark: #115e59; /* text on brand-soft surfaces, done stages */
+  --color-brand-light: #14b8a6; /* light teal accents */
+  --color-brand-soft: #e6f5f3; /* avatars, account initials, soft brand pills */
+  --color-brand-wash: #f0faf8; /* selected tile / expanded card background, drop zones */
+  --color-brand-border: #99d6cf; /* brand-tinted borders (chips, counters, drop zone) */
+  --color-brand-border-soft: #b7e4de; /* dividers inside brand-tinted panels */
+  --color-brand-disabled: #a7c4c0; /* disabled primary button */
+  --color-brand-divider: #0b5b55; /* separator inside a split primary button */
 
   /* ---- Page surfaces -------------------------------------------------------- */
-  --color-page-bg: #f8faf9; /* page background */
+  --color-page-bg: #f4f6f8; /* page background */
   --color-surface: #ffffff; /* cards / panels */
   --color-line: #e2e8f0; /* borders / dividers */
+  --color-line-soft: #eef2f5; /* table row dividers, separators inside cards */
+  --color-surface-subtle: #f8fafb; /* table header rows, secondary buttons, inset fields */
+  --color-lane-bg: #eaeef2; /* Kanban column background */
 
   /* ---- Text ----------------------------------------------------------------- */
   --color-ink: #0f172a; /* primary text */
-  --color-ink-muted: #64748b; /* secondary text, icons, empty-table text */
+  --color-ink-body: #334155; /* body text in tables, unselected tabs and toggles */
+  --color-ink-muted: #5b6472; /* secondary text, icons, empty-table text */
 
   /* ---- Sidebar (left menu) -------------------------------------------------- */
-  --color-nav-bg: #064e52;
-  --color-nav-fg: #ffffff; /* white text on dark teal */
+  --color-nav-bg: #0b3b3c;
+  --color-nav-fg: #e6f2f1; /* link text on dark teal */
+  --color-nav-fg-muted: #cfe3e1; /* other sidebar text */
   --color-nav-hover: #0d9488; /* top-level item hover */
   --color-nav-active: #14b8a6; /* selected top-level item (solid pill) */
-  --color-nav-active-fg: #042f2e; /* dark text on the bright active pill, for contrast */
+  --color-nav-active-fg: #04201f; /* dark text on the bright active pill, for contrast */
   --color-nav-badge: #dc2626; /* overdue count badge */
   --color-nav-section: #8fb3b0; /* section labels: DASHBOARDS, SALES, ... */
 
@@ -61,19 +104,107 @@
   --color-table-row-hover: #f0fdfa;
 
   /* ---- Status tones (badges, notices) --------------------------------------- */
-  --color-success: #16a34a;
-  --color-success-soft: #f0fdf4;
-  --color-warning: #d97706;
-  --color-warning-soft: #fffbeb;
-  --color-danger: #dc2626;
-  --color-danger-soft: #fef2f2;
+  --color-success: #166534;
+  --color-success-soft: #dcfce7;
+  --color-warning: #92400e;
+  --color-warning-soft: #fef3c7;
+  --color-danger: #b42318;
+  --color-danger-soft: #fee4e2;
   --color-info: #0f766e;
   --color-info-soft: #f0fdfa;
+  /* Stronger fills and companions for the same tones (dots, icons, highlighted rows) */
+  --color-success-strong: #16a34a; /* won dots, current Closed Won arrow */
+  --color-warning-strong: #d97706; /* warning icons */
+  --color-warning-wash: #fff7e6; /* warning notice / "not set" pill background */
+  --color-warning-border: #f5c77a; /* warning notice border, attention list accent */
+  --color-danger-strong: #dc2626; /* alert dots */
+  --color-danger-wash: #fff8f7; /* overdue table row */
+  /* "Longest in stage" / days-in-stage highlight */
+  --color-attention-bg: #fde68a;
+  --color-attention-fg: #78350f;
+  /* Upcoming items (activities timeline) */
+  --color-upcoming: #f59e0b; /* timeline dot */
+  --color-upcoming-ring: #fcd34d;
+  --color-upcoming-fg: #b45309; /* upcoming date text */
+
+  /* ---- Initiative status labels (Main Status, closed outcome) -------------- */
+  --color-status-prospect-bg: #f1f5f9;
+  --color-status-prospect-fg: #334155;
+  --color-status-lead-bg: #e0f2fe;
+  --color-status-lead-fg: #075985;
+  --color-status-opportunity-bg: #ede9fe;
+  --color-status-opportunity-fg: #5b21b6;
+  --color-status-won-bg: #dcfce7;
+  --color-status-won-fg: #166534;
+  --color-status-lost-bg: #fde7d9;
+  --color-status-lost-fg: #9a3412;
+  --color-lost: #e07b39; /* lost / below target fills */
+  --color-lost-strong: #c2410c; /* current Closed Lost arrow, lost column marker */
+  --color-lost-ink: #2a1300; /* text on a lost fill */
+
+  /* ---- Stage group markers (list summary cards, Kanban column dots) -------- */
+  --color-group-prospect: #64748b;
+  --color-group-lead: #0284c7;
+  --color-group-lead-strong: #0369a1; /* lead figures on summary cards */
+  --color-group-opportunity: #7c3aed;
+  --color-group-opportunity-l2: #6d28d9;
+
+  /* ---- Funnel bands (Funnel view, Prospect → Won) -------------------------- */
+  --color-funnel-prospect: #b9e3dd;
+  --color-funnel-lead: #8fd1c7;
+  --color-funnel-l3: #5db8ac;
+  --color-funnel-l2: #2a9d8f;
+  --color-funnel-l1: #0f766e;
+  --color-funnel-won: #15803d;
+  --color-funnel-lost: #c2410c;
+
+  /* ---- Compact stage arrows and stage progress ----------------------------- */
+  --color-stage-current: #0f766e; /* white text */
+  --color-stage-done-bg: #ccede8;
+  --color-stage-done-fg: #115e59;
+  --color-stage-todo-bg: #eef2f5;
+  --color-stage-todo-fg: #5b6472;
+  --color-stage-won: #16a34a; /* current Closed Won (white text) */
+  --color-stage-lost: #c2410c; /* current Closed Lost (white text) */
+  --color-stage-progress: #7fc8be; /* passed cells of the 13-step progress bar */
+
+  /* ---- Next steps card ----------------------------------------------------- */
+  --color-next-bg: #ecf8f6;
+  --color-next-border: #0f766e;
+  --color-next-divider: #b7e4de;
+
+  /* ---- Stage history "road" ------------------------------------------------ */
+  --color-road: #3f4a56;
+  --color-road-bg: #f3f7f4;
+
+  /* ---- Activity types ------------------------------------------------------ */
+  --color-activity-call-bg: #ddf3ef;
+  --color-activity-call-fg: #0f766e;
+  --color-activity-email-bg: #e8e6fb;
+  --color-activity-email-fg: #5b4bd6;
+  --color-activity-meeting-bg: #fdefd3;
+  --color-activity-meeting-fg: #b45309;
+  --color-activity-note-bg: #eef2f5;
+  --color-activity-note-fg: #475569;
+  --color-activity-reminder-bg: #fef3c7;
+  --color-activity-reminder-fg: #b45309;
+  --color-sentiment-neutral: #94a3b8;
+  --color-timeline-open: #5db8ac; /* border of the expanded timeline card */
+
+  /* ---- Attachment file types ----------------------------------------------- */
+  --color-file-pdf-bg: #fde7e4;
+  --color-file-pdf-fg: #b42318;
+  --color-file-sheet-bg: #dcfce7;
+  --color-file-sheet-fg: #166534;
+  --color-file-doc-bg: #e0f2fe;
+  --color-file-doc-fg: #075985;
+  --color-file-slides-bg: #ffedd5;
+  --color-file-slides-fg: #9a3412;
 
   /* ---- Filter chips --------------------------------------------------------- */
-  --color-chip-fg: #0f766e;
-  --color-chip-bg: #f0fdfa;
-  --color-chip-border: #99f6e4;
+  --color-chip-fg: #115e59;
+  --color-chip-bg: #e6f5f3;
+  --color-chip-border: #99d6cf;
   --color-chip-hover-fg: #115e59;
   --color-chip-hover-bg: #ccfbf1;
   --color-chip-hover-border: #5eead4;
@@ -100,8 +231,8 @@
   /* ---- Sales Performance (attainment bars, year-on-year) ------------------- */
   --color-perf-met: #0f766e; /* quarter / row met its target */
   --color-perf-below: #e07b39; /* below target or behind pace */
-  --color-perf-progress: #7fcdc1; /* current period, on pace */
-  --color-perf-prior: #cbd5e1; /* previous financial year */
+  --color-perf-progress: #7fc8be; /* current period, on pace */
+  --color-perf-prior: #b8c2ce; /* previous financial year */
   --color-perf-won: #0f766e;
   --color-perf-lost: #e07b39;
 

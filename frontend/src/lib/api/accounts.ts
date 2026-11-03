@@ -17,6 +17,8 @@ export type Account = {
   id: string;
   code: string;
   name: string;
+  // Server-derived: name without legal suffixes (suggested initiative names).
+  short_name: string;
   owner_id: string;
   owner_name: string;
   account_type_id: string | null;
@@ -141,7 +143,7 @@ export const fetchAccounts = (search: string, limit = 25, selectable = false) =>
 export const fetchAccount = (id: string) => api.get<Account>(`/accounts/${id}`);
 
 export function useAccount(id: string) {
-  return useQuery({ queryKey: [...KEY, "one", id], queryFn: () => fetchAccount(id) });
+  return useQuery({ queryKey: [...KEY, "one", id], queryFn: () => fetchAccount(id), enabled: !!id });
 }
 
 export const fetchAccountDuplicates = (name: string, website?: string, excludeId?: string) => {

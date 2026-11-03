@@ -4,7 +4,9 @@ drill-down queries and Excel export."""
 
 from datetime import date, timedelta
 
-from tests.helpers import API, create_opportunity, create_si, current_quarter, lose, win
+import pytest
+
+from tests.helpers import API, create_opportunity, create_si, current_quarter, lose, move, win
 
 
 def _kpis(body) -> dict:
@@ -155,6 +157,35 @@ async def test_performance_lists_target_only_rows(head, seeded_db):
     assert all(t["target"] is None for t in body["by_team"])  # there are no sales team targets
 
 
+async def test_unfiltered_target_is_sum_of_geography_targets_for_oversight(head, seller, manager, seeded_db):
+    q = current_quarter()
+
+    async def target(dimension: str, value: str, amount: int) -> None:
+        resp = await head.post(f"{API}/targets", json={"fy_id": str(seeded_db["fy"]), "quarter": q, "dimension": dimension,
+                                                       "value_id": str(seeded_db[value]), "target_value": amount})
+        assert resp.status_code in (200, 201), resp.text
+
+    await target("geography", "geo:ME", 400_000)
+    await target("geography", "geo:IN", 600_000)
+    # Regions, salespeople and classifications overlap the geographies: never added in.
+    await target("region", "reg:UAE", 250_000)
+    await target("salesperson", "seller", 90_000)
+    won = await create_opportunity(seller, seeded_db, provisional_value=200_000)
+    await win(seller, won["id"], seeded_db)
+
+    body = (await head.get(f"{API}/dashboards/performance")).json()
+    k = _kpis(body)
+    assert k["target"] == 1_000_000 and k["achievement"] == 20.0 and k["variance"] == -800_000
+    assert body["quarterly"][q - 1]["target"] == 1_000_000 and "sum of the geography targets" in body["target_note"]
+    assert (await head.get(f"{API}/dashboards/pipeline")).json()["quarters"][q - 1]["target"] == 1_000_000
+    # A single geography still shows only its own target.
+    me = _kpis((await head.get(f"{API}/dashboards/performance", params={"geography_id": str(seeded_db["geo:ME"])})).json())
+    assert me["target"] == 400_000
+    # Non-oversight roles see only their scope, so a company total would mislead: N/A unfiltered.
+    for client in (seller, manager):
+        assert _kpis((await client.get(f"{API}/dashboards/performance")).json())["target"] is None
+
+
 async def test_performance_closed_list(head, seller, seller2, seeded_db):
     w = await create_opportunity(seller, seeded_db, provisional_value=100_000)
     lo = await create_opportunity(seller, seeded_db, provisional_value=50_000)
@@ -214,3 +245,34 @@ async def test_classification_performance_report(head, seller, seeded_db):
                            params={"classification_id": str(seeded_db["cls:SBU"])})).json()
     row = next(r for r in body["rows"] if r["name"] == "Digital")
     assert row["bookings"] == 70_000 and row["target"] == 140_000 and row["achievement_pct"] == 50.0
+
+
+async def test_initiative_funnel_reached_from_stage_history(seller, seller2, seeded_db):
+    """Decision 2026-11-03: reached = furthest stage in the history at or past the band; lost
+    and discontinued records count up to where they got, never "here now"."""
+    close = (date.today() + timedelta(days=40)).isoformat()
+    await create_si(seller, seeded_db)  # Prospect only
+    lead = await create_si(seller, seeded_db)
+    await move(seller, lead["id"], seeded_db, "Qualified", "Lead")
+    await create_opportunity(seller, seeded_db)  # created straight at L3: Prospect and Lead count as reached
+    l2 = await create_opportunity(seller, seeded_db)
+    assert (await move(seller, l2["id"], seeded_db, "Proposal Submission", expected_close_date=close)).status_code == 200
+    won = await create_opportunity(seller, seeded_db)
+    await win(seller, won["id"], seeded_db)  # L3 straight to won: L2 and L1 count as reached
+    lost = await create_opportunity(seller, seeded_db)
+    assert (await move(seller, lost["id"], seeded_db, "Commercial Negotiation", expected_close_date=close)).status_code == 200
+    await lose(seller, lost["id"], seeded_db)  # got to L1, then lost
+    gone = await create_si(seller, seeded_db)
+    await seller.post(f"{API}/initiatives/{gone['id']}/disposition", json={"disposition": "Not Interested", "remarks": "No fit"})
+
+    body = (await seller.get(f"{API}/dashboards/initiative-funnel", params={"state": "open"})).json()  # state ignored
+    bands = {b["key"]: b for b in body["bands"]}
+    assert [bands[k]["reached"] for k in ("prospect", "lead", "l3", "l2", "l1", "won")] == [7, 5, 4, 3, 2, 1]
+    assert bands["prospect"]["conversion"] == pytest.approx(5 / 7) and bands["won"]["conversion"] is None
+    assert [bands[k]["now_count"] for k in ("prospect", "lead", "l3", "l2", "l1", "won")] == [1, 1, 1, 1, 0, 1]
+    assert bands["l3"]["drill"] == {"state": "open", "funnel_code": "L3"}
+    assert (body["won_count"], body["lost_count"], body["discontinued_count"], body["open_count"]) == (1, 1, 1, 4)
+    assert body["win_rate"] == 0.5
+    # Scope: another salesperson's funnel is empty.
+    other = (await seller2.get(f"{API}/dashboards/initiative-funnel")).json()
+    assert other["bands"][0]["reached"] == 0 and other["win_rate"] is None

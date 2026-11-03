@@ -7,7 +7,7 @@ import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
 import { MultiSelectChecklist } from "@/components/forms/multi-select-checklist";
 import { ResourcePicker } from "@/components/forms/resource-picker";
 import { StatusBadge } from "@/components/forms/status-badge";
-import { Section } from "@/components/initiatives/initiative-form-drawer";
+import { Section } from "@/components/forms/form-section";
 import { HistoryPanel } from "@/components/shared/history-panel";
 import { Card, LoadingState, PageShell, ScreenState, Tabs } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";

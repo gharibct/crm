@@ -9,15 +9,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import PaginationParams, Scope, get_scope, pagination_params
 from app.core.db import get_db
-from app.schemas.analytics import ClosedRow, DealRow, PerformanceDashboard, PipelineDashboard, ReportInfo, ReportResult
+from app.schemas.analytics import ClosedRow, DealRow, InitiativeFunnel, PerformanceDashboard, PipelineDashboard, ReportInfo, ReportResult
 from app.schemas.common import Page
 from app.schemas.enums import AgeingBucket, ClosedOutcome, InitiativeState, MainStatus, PipelineSort
 from app.services import analytics as svc
+from app.services import initiatives as si_svc
 from app.services import reports as report_svc
 from app.services.excel import workbook_response
 from app.services.reference import REPORTING_CURRENCY, load_config
 
 router = APIRouter(tags=["Dashboards & Reports"])
+
+
+@router.get("/dashboards/initiative-funnel", response_model=InitiativeFunnel)
+async def initiative_funnel(
+    f: si_svc.InitiativeFilters = Depends(si_svc.filter_params), scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
+):
+    """Sales Initiative funnel (list Funnel view): reached per band and conversion from stage
+    history, with the list's filters except stage / state."""
+    return await svc.initiative_funnel(db, await load_config(db), scope, f)
 
 
 @router.get("/dashboards/pipeline", response_model=PipelineDashboard)

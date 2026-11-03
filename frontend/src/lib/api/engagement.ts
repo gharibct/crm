@@ -115,6 +115,17 @@ function useListQuery<T>(path: string, key: string, f: UrlFilter, skip: number, 
 export const useActivities = (f: UrlFilter, skip: number, limit: number) => useListQuery<Activity>("/activities", "activities", f, skip, limit);
 export const useTasks = (f: UrlFilter, skip: number, limit: number) => useListQuery<Task>("/tasks", "tasks", f, skip, limit);
 
+export type ActivityTypeCount = { type_id: string; count: number };
+
+/** Activities per type for the same filters as the list (type filter ignored). */
+export function useActivityTypeCounts(f: UrlFilter) {
+  const p = toQuery(f, ["view", "open", "tab", "type_id"]);
+  return useQuery({
+    queryKey: ["activities", "type-counts", p.toString()],
+    queryFn: () => api.get<ActivityTypeCount[]>(`/activities/type-counts?${p.toString()}`),
+  });
+}
+
 export function useActivity(id: string | null) {
   return useQuery({ queryKey: ["activities", "one", id], queryFn: () => api.get<Activity>(`/activities/${id}`), enabled: !!id });
 }

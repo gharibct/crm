@@ -35,8 +35,11 @@ from app.schemas.initiative import (
     InitiativeContactRead,
     InitiativeCreate,
     InitiativeHistoryRead,
+    InitiativeJourneyRead,
+    InitiativeListSummary,
     InitiativeRead,
     InitiativeUpdate,
+    StageTotals,
     LineItemIn,
     LineItemRead,
     ResumeRequest,
@@ -132,6 +135,27 @@ async def list_initiatives(
     return Page(items=await svc.serialize(db, cfg, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
 
 
+@router.get("/by-stage", response_model=list[StageTotals])
+async def initiatives_by_stage(
+    f: svc.InitiativeFilters = Depends(svc.filter_params),
+    scope: Scope = Depends(get_scope),
+    db: AsyncSession = Depends(get_db),
+):
+    """Count and USD value per sub-stage of the filtered list (Kanban column headers)."""
+    return await svc.stage_totals(db, await load_config(db), scope, f)
+
+
+@router.get("/summary", response_model=InitiativeListSummary)
+async def initiatives_summary(
+    f: svc.InitiativeFilters = Depends(svc.filter_params),
+    scope: Scope = Depends(get_scope),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lifecycle card counts, list totals and the needs-attention count, over the caller's
+    scope with the same filters as the list. Declared before /{si_id}."""
+    return await svc.list_summary(db, await load_config(db), scope, f)
+
+
 @router.get("/export")
 async def export_initiatives(
     f: svc.InitiativeFilters = Depends(svc.filter_params),
@@ -169,6 +193,14 @@ async def get_initiative(si_id: UUID, scope: Scope = Depends(get_scope), db: Asy
 async def initiative_history(si_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     si = await svc.get_scoped(db, scope, si_id)
     return await svc.history(db, await load_config(db), si)
+
+
+@router.get("/{si_id}/history/summary", response_model=InitiativeJourneyRead)
+async def initiative_history_summary(si_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Totals for the Stage history tab (total journey, time per Main Status, longest stage)."""
+    si = await svc.get_scoped(db, scope, si_id)
+    today = date.today()
+    return svc.journey_summary(si, await svc.history(db, await load_config(db), si, today), today)
 
 
 @router.get("/{si_id}/line-items", response_model=list[LineItemRead])
@@ -257,16 +289,22 @@ async def update_initiative(
     for required in ("name", "account_id", "owner_id", "currency", "classifications", "contributors"):
         if required in changes and changes[required] is None:
             changes.pop(required)
+    # Authorization before the edit locks, so a role without the right gets 403, not a 422.
+    owner_id = changes.get("owner_id", si.owner_id)
+    reassigned = owner_id != si.owner_id
+    if reassigned and scope.role not in ASSIGNING_ROLES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a Sales Manager, Sales Head or Administrator can reassign initiatives.")
+    line_item_count = await db.scalar(
+        select(func.count()).select_from(InitiativeLineItem).where(InitiativeLineItem.initiative_id == si.id)
+    ) or 0
+    svc.check_edit_locks(cfg, si, changes, line_item_count)
+    owner_reason = (changes.pop("owner_change_reason", None) or "").strip()
+    if reassigned:
+        await svc.check_owner(db, scope, owner_id, si.owner_id)
     lock = await svc.lock_reason(db, cfg, si)
     if lock and set(changes) - svc.LOCKED_EDITABLE_FIELDS:
         raise unprocessable(lock[1] + " Only description, remarks and contributors can be edited.", lock[0])
 
-    owner_id = changes.get("owner_id", si.owner_id)
-    reassigned = owner_id != si.owner_id
-    if reassigned:
-        if scope.role not in ASSIGNING_ROLES:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a Sales Manager, Sales Head or Administrator can reassign initiatives.")
-        await svc.check_owner(db, scope, owner_id, si.owner_id)
     if "account_id" in changes and changes["account_id"] != si.account_id:
         if await db.scalar(select(exists().where(InitiativeContact.initiative_id == si.id))):
             raise unprocessable("Remove the initiative's contacts before moving it to another account.")
@@ -312,17 +350,17 @@ async def update_initiative(
         raise unprocessable("The new owner is a contributor: remove them from contributors first.")
 
     old_account = si.account_id
+    previous_owner = si.owner_id
     delta = diff(si, changes)
     for name, value in changes.items():
         setattr(si, name, value.strip() if name == "name" else value)
     if "provisional_value" in changes:
         await svc.recompute_value(db, si)
     if not lock:
-        count = await db.scalar(select(func.count()).select_from(InitiativeLineItem).where(InitiativeLineItem.initiative_id == si.id))
         svc.check_stage_requirements(cfg, si.sub_stage_id, values={
             "bant_need": si.bant_need, "estimated_value": si.estimated_value,
             "expected_close_date": si.expected_close_date, "business_category_id": si.business_category_id,
-        }, line_item_count=count or 0)
+        }, line_item_count=line_item_count)
     si.updated_by = scope.user_id
     si.updated_at = datetime.now(UTC)
     await db.flush()
@@ -330,9 +368,16 @@ async def update_initiative(
         await account_svc.recalc_lifecycle(db, old_account)
         await account_svc.recalc_lifecycle(db, si.account_id)
     if delta or audit_extra:
-        await _audit(db, scope, si, "update", changes={**delta, **audit_extra})
+        extra = {"owner_change_reason": owner_reason} if reassigned else {}
+        await _audit(db, scope, si, "update", changes={**delta, **audit_extra}, **extra)
     if reassigned:
         await _notify_assigned(db, scope, si)
+        # Rule 9: the previous owner hears about it too, with the reason.
+        await notify_svc.notify(
+            db, recipient_id=previous_owner, actor_id=scope.user_id, type="initiative_reassigned",
+            title=f"{si.code} was reassigned", body=f"{si.name}: {owner_reason}", link=f"/initiatives/{si.id}",
+            entity_type="initiative", entity_id=si.id,
+        )
     return await _read(db, scope, si)
 
 

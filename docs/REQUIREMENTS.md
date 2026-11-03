@@ -122,8 +122,9 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - **Owner and team**: one Sales Owner; contributors with a contribution role (no booking credit). One accountable
   Sales Team stored on the initiative. *Decision A12:* auto-assigned when the owner is in exactly one active team;
   must be chosen among the owner's teams when in several (`422 TEAM_REQUIRED`); may stay empty when the owner has
-  none. Membership changes never touch existing initiatives. Reassignment needs an assigning role and notifies
-  the new owner.
+  none. Membership changes never touch existing initiatives. Reassignment needs an assigning role and **a reason**
+  (`owner_change_reason`, `422 REASON_REQUIRED`; *decision 2026-11-03, rule 9*). The reason is audited with the
+  change, and both the new owner and the previous owner are notified.
 - **Classifications** (SBU, Practice, Offering, Technology, Vertical and any added ones): one value each;
   inactive values kept on existing records but not newly selectable; a dependent classification (Offering →
   Practice) only accepts values linked to the chosen parent (unlinked values apply to all). Changes audited.
@@ -131,6 +132,10 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   default, cannot be reopened (`422 INITIATIVE_CLOSED`), and lock everything except description, remarks and
   contributors. Closed Lost needs a Loss Reason (`422 LOSS_REASON_REQUIRED`). **Closed Won creates one Draft
   customer order** and notifies the owner, the team's manager and every Sales Head.
+  *Decision 2026-11-03 (redesign, HANDOFF rule 9):* **closed initiatives can't be edited at all.** Edit is disabled
+  with "Closed initiatives can't be edited", and the API rejects every change with `422 INITIATIVE_CLOSED`. This
+  replaces the earlier exception for description, remarks and contributors. Closure remarks are entered with the
+  closing stage change.
 - **Hold** (*Decision A4*): any open initiative; reason (list), remarks and optional resumption date; excluded from
   the active pipeline and forecast until resumed (resume needs remarks).
 - **Disposition** (*Decision A4*): Unqualified / Not Interested, only for Prospect or Lead, with remarks; terminal
@@ -142,6 +147,169 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - Admin delete only for open records with no orders, activities, tasks or splits.
 - Views: list (server-side search and filters on every attribute, sort, paging, Excel export), Kanban by Main
   Status and Sub-Stage, Sales Funnel, detail / 360°.
+- **List view** (`/initiatives`, *decision 2026-11-03, redesign*):
+  - **Lifecycle cards** (All open, Prospects, Leads, Open opportunities, Closed won, Closed lost, All) replace the
+    quick-filter chips.
+    - Count and USD value per card come from `GET /initiatives/summary`, with the other filters applied but not the
+      card's own state / Main Status filter.
+    - A visit without filters opens on **All open**, and Reset returns there. A drill-down link without a state
+      shows every state.
+  - **Toolbar:** search, Everyone / My initiatives, sales team and expected close on the line. "More filters" holds
+    sub-stage, funnel code, state, owner, geography, region, lead type, lead source, business category and each
+    classification. Every active filter shows as a removable chip.
+  - **Totals** of exactly the filtered list (count, value, weighted, all USD) come from the server.
+  - **Table:** one stage column (status label, sub-stage, funnel code, a progress bar over every sub-stage in
+    journey order, days in stage) and a Next step column ("No next step" flagged on open records, plus the
+    follow-up date). Overdue expected close dates are shown in red.
+  - Paging and sorting stay on the server.
+  - **Need attention** (*decision 2026-11-03: the existing rule, one definition*) is a server-side filter
+    (`attention=true`). It means open, not on hold, and the expected close date has passed or more than 30 days in
+    the current stage (`STALE_STAGE_DAYS`). It's the same rule as the Pipeline dashboard, and the toggle shows the
+    count.
+- **Kanban view** (*decision 2026-11-03, redesign*):
+  - **Columns:** by stage group (Prospect, Lead, Opportunity L3 / L2 / L1 by funnel code, Closed won incl. L0-X,
+    Closed lost) or by every sub-stage. Only columns the filters can contain are shown; "All open", for
+    example, hides Won and Lost.
+  - **Column totals:** count, value, and weighted or booked value, computed on the server per sub-stage
+    (`GET /initiatives/by-stage`) for every record in the filter. The cards are the 200 largest.
+  - **Dropping a card** on another column opens the existing Change stage dialog, pre-set to that column's first
+    stage. Nothing changes until the dialog is confirmed, so every transition rule and Stage history apply.
+  - Cards that can't move are not draggable and show why. Each card also has a Change stage button, so keyboard
+    users don't need to drag.
+  - The attention note on a card uses the server's `needs_attention` (the list rule).
+- **Funnel view** (*decision 2026-11-03, redesign*), calculated on the server in `services/analytics.initiative_funnel`
+  (`GET /dashboards/initiative-funnel`):
+  - **Bands:** Prospect, Lead, L3, L2, L1, Closed won.
+  - **Reached** = initiatives whose **furthest stage in Stage history** is that band or later. Stages may be
+    skipped, so a skipped band counts as passed and the funnel never widens.
+  - **Conversion** = reached in the next band ÷ reached here.
+  - **"Here now"** (count, value, average days in stage) covers open records, plus won records for the last band.
+  - Lost and discontinued records count up to the band they reached and are never "here now".
+  - The list's filters apply except stage / state / attention.
+  - Totals: win rate by count, lost, open pipeline, weighted, average days in stage, need attention.
+  - Selecting a band lists what is in it now (the list endpoint with the band's drill filters, paged).
+- **New Sales Initiative page** (*decision 2026-11-03, redesign*), a full page at `/initiatives/new`:
+  - **Sections:**
+    - status cards and sub-stage choice;
+    - account and owner;
+    - offering and name;
+    - value with currency, USD equivalent at the configured rate, and the close date's forecast quarter
+      (configured financial years);
+    - probability, defaulting to the sub-stage's, with Reset; an override needs a reason and a permitted role;
+    - Next step and follow-up date;
+    - BANT;
+    - a collapsed "Classification, team & notes" section.
+  - **Required fields: the existing rules only, no new ones.** These are:
+    - name, an Approved account, the owner, and every mandatory classification (SBU);
+    - for an Opportunity, Need and an estimated value;
+    - the Administrator's "mandatory from" flags for the chosen sub-stage (close date, business category, line
+      items; Decision A10).
+    The checklist shows exactly these, and Create stays disabled until they're met. The API enforces the same
+    rules with `422 QUALIFICATION_REQUIRED` and is the authority; they're tested, including creation directly at a
+    later sub-stage.
+  - **Suggested name** = the account's short name + " – " + the Offering, editable. The short name is the account
+    name without legal or group suffixes (`short_name` on the account API, the same list as duplicate detection).
+  - **Duplicate warning** (non-blocking): the account's open initiatives that the caller can see (server-side,
+    scoped). It warns more strongly when one has the same Offering.
+  - **No other account defaults:** geography, region, currency, lead type and business category aren't filled
+    from the account. The vertical still defaults on the server.
+  - **Next step quick picks** = the approved Next steps labels for the chosen sub-stage (`lib/next-steps.ts`).
+- **Edit locks** (*decision 2026-11-03, HANDOFF rule 9*), enforced by the API in one place
+  (`services/initiatives.check_edit_locks`) and shown on the Edit page:
+  - **Stage** never changes through Edit. The update endpoint rejects unknown fields such as `main_status` /
+    `sub_stage_id`; stage changes go through Change stage, which writes Stage history.
+  - **Account** is fixed once the record is an Opportunity (`422 ACCOUNT_LOCKED`); use Split / duplicate to move
+    the business. Earlier statuses may still change account (only to an Approved account, and not while contacts
+    are linked).
+  - **Value** is read-only while line items exist, because it is their sum (`422 VALUE_FROM_LINE_ITEMS`).
+  - **Owner** changes need a reason (see Owner and team).
+  - **Closed** records (`422 INITIATIVE_CLOSED`) and **discontinued** records (`422 INITIATIVE_DISPOSED`) can't be
+    edited.
+  - On an Inactive account only description, qualification remarks and contributors can change (unchanged).
+- **Edit page** (`/initiatives/[id]/edit`, *decision 2026-11-03, redesign*): the same full-page form as New.
+  - The stage is read-only, with a Change stage link; the link is disabled while there are unsaved changes.
+  - Locked fields show the reason.
+  - Changed fields are marked ● with their old value, and "What you changed" lists before → after with notes:
+    owner reason, forecast quarter moves, the probability default.
+  - "Ready for <next sub-stage>" shows what the next stage needs. These are the same rules Change stage checks:
+    Need and value to enter Opportunity, plus the Administrator's mandatory-from flags.
+  - A sticky unsaved-changes bar shows what is blocking Save. Discard asks for confirmation, and leaving the page
+    with unsaved changes asks first.
+  - Only the changed fields are sent.
+- **Detail page** (*decision 2026-11-03, redesign*):
+  - Tabs: Overview, Line items, Contacts, Activities, Tasks, Stage history, Attachments.
+  - **No Orders tab:** a won initiative's Overview links to its orders in the Customer Order register.
+  - **No Audit tab:** initiative audit rows stay in `user_activity_log` and `/history/initiative/{id}`, but this
+    page doesn't show them.
+  - Unavailable actions are shown disabled with the reason. Create customer order needs Closed Won; Follow-on needs
+    a closed record; Discontinue needs Prospect or Lead; stage changes need an open record that isn't on hold, with
+    an active account.
+  - **Line items tab:** a table with a total, plus the USD equivalent when the currency isn't USD. Editing needs an
+    open, editable record on an active account.
+  - **Tasks tab:** the tasks the caller may see, grouped Overdue / Due this week (today to Sunday) / Later /
+    Completed / Cancelled. A quick-add row (title, due date, assignee, defaulting to the caller) creates a task
+    linked to the initiative; "More options" opens the full task form.
+    - Ticking a task completes it. The assignee or whoever may manage the task can do this, and a completed task
+      can't be reopened.
+  - **Contacts tab:** a buying-committee chart of the linked contacts, built from their existing initiative roles.
+    - Contacts with a decision-maker role sit on top; the others are connected beneath.
+    - Each card shows designation, role pills, last interaction and the number of this initiative's activities
+      naming the contact, email and call links, and Log activity with the contact pre-selected.
+    - Adding and removing contacts and roles uses the existing editor ("Edit contacts & roles"). Like line items,
+      it isn't available on closed or discontinued records.
+    - **Contact sentiment and buying-committee coverage aren't approved** (no decision recorded), so the chart
+      has no sentiment dot or coverage row and the schema is unchanged. Adding them later needs a decision and a
+      migration (`initiative_contacts`).
+  - **Activities tab:** a timeline of the initiative's activities (the caller's activity scope), newest first,
+    split into **Upcoming** (dated after now) and **Past**.
+    - Type filters are applied on the server; each chip's count comes from `GET /activities/type-counts`.
+    - Each card expands to show date and time, owner and contacts, notes, purpose and follow-ups, plus Open and
+      Delete. Delete is disabled with the reason outside the 7-day window.
+    - **Log activity** is a split button: the main part opens the activity drawer, the menu opens it with a type
+      chosen. Logging needs an Approved account.
+  - **Stage history tab:** summary tiles, plus a **Road** view (one numbered stop per history row on a winding
+    road, with the days between stops) and a **List** view (stage, entered, days in stage, probability, changed
+    by, remarks). Moved-back and pre-split rows are marked.
+    - Everything is calculated on the server from the history rows: `days_in_stage` per row on
+      `/initiatives/{id}/history`, and the totals on `/initiatives/{id}/history/summary`.
+    - **Days in stage** = the next row's effective date minus this row's. The last row runs to today while the
+      initiative is open (marked current), or to the disposition date once discontinued. The Closed Won / Lost row
+      itself has no duration.
+    - **Totals:**
+      - total journey = first effective date to the close or disposition date, or to today while open;
+      - days and stage count per Main Status;
+      - the longest stage (the first one on a tie);
+      - the status it was created in;
+      - Main Statuses skipped before the furthest one reached.
+  - **Attachments tab:** drop zone, file list (type, size, uploader, date) and a file-type filter (Documents,
+    Spreadsheets, Presentations, Images). Attachments have no category, so the type comes from the file extension.
+    - Only the uploader or an oversight role can remove a file. Removing asks for confirmation.
+- **Next steps** (*decision 2026-11-03, redesign; wording approved as designed*):
+  - The detail page shows three steps for the current sub-stage, plus one primary action:
+    - open: "Move to <next sub-stage>", or "Mark as won" before Closed Won;
+    - Closed Won: "Create customer order";
+    - Closed Lost: none.
+  - The steps live in `frontend/src/lib/next-steps.ts`, matched by sub-stage name. A renamed or new sub-stage shows
+    none; "Closed Won – Extension" uses the Closed Won steps.
+  - Nothing is stored. A step marked † below is ticked when the record's data shows it; the others are guidance only.
+
+  | Sub-stage | Steps |
+  |---|---|
+  | Identified | Research the account · Make first contact · Set a follow-up date † (follow-up date set) |
+  | Initial Contact | Book a discovery call · Add client contacts † (≥ 1 linked contact) · Set a follow-up date † |
+  | Engaged | Capture the client's need † (BANT Need) · Identify the decision maker · Convert to lead |
+  | Active Dialogue | Confirm the requirement † (BANT Need) · Book a qualification meeting · Log the latest activity |
+  | Qualification | Complete BANT † (all four) · Estimate the value † (value > 0) · Set the expected close date † |
+  | Qualified | Convert to opportunity · Add line items † · Assign contributors † |
+  | Opportunity Identification | Define the scope · Schedule the client meeting · Add contributors † |
+  | Client Meeting / Scope Discussion | Document requirements · Agree the solution approach · Book the next meeting |
+  | Solution Development | Build the solution and estimate · Hold an internal review · Confirm the pricing approach |
+  | Proposal Preparation | Prepare proposal and commercials · Get internal approval · Set the submission date |
+  | Proposal Submission | Submit the proposal · Schedule a walkthrough · Answer clarifications |
+  | Commercial Negotiation | Agree final price and terms · Get discount approvals · Confirm the decision date |
+  | Contract Finalization | Complete legal review · Get the contract signed · Prepare the delivery handover |
+  | Closed Won | Create the customer order † (≥ 1 order) · Record why we won † (closure remarks) · Plan a follow-on initiative |
+  | Closed Lost | Record the loss reason † · Note the competitor and price · Set a nurture follow-up |
 
 ## Sales Activities
 
@@ -219,7 +387,8 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   - The *close quarter* filter keeps only records expected to close in that quarter (KPIs, stages, teams, ageing,
     attention, list); the per-quarter chart always shows the whole FY. The team breakdown ignores the team filter so
     users can switch teams.
-  - **Needs attention** = expected close date passed, or more than 30 days in the current stage.
+  - **Needs attention** = expected close date passed, or more than 30 days in the current stage. The Sales
+    Initiative list's "Need attention" filter uses the same rule (open records, not on hold).
   - Selecting a stage, ageing bucket or "needs attention" narrows the opportunity list on the dashboard (paged and
     sorted server-side by value, close date or days in stage); the list links to the Sales Initiative list.
 - **Sales Performance dashboard** (*decision 2026-11-03, redesign*): the target stays the **applicable target
@@ -238,6 +407,9 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   (N/A without closures), average deal size (N/A without wins). The **applicable target** is the target(s) defined
   for exactly the selected filter combination (e.g. filter by salesperson → that salesperson's own targets);
   without a matching definition the target is N/A. Per-salesperson / per-team rows use that dimension's own targets.
+  *Decision 2026-11-03:* with **no filter at all**, Administrator and Sales Head see the **company target = the sum
+  of the geography targets** (geographies don't overlap; region, salesperson and classification targets are never
+  added in). Other roles' unfiltered view covers only their own scope, so it stays N/A for them.
 - Both dashboards share the filters (FY, quarter, salesperson, team, geography, region, any classification) and
   every figure drills into the filtered Sales Initiative list. 15 predefined reports (catalogue + viewer) reuse
   the same calculations and export to Excel; report rows link to the record.

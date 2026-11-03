@@ -25,7 +25,8 @@ const signed = (v: number) =>
   v < 0 ? `−${formatMoney(-v)}` : `+${formatMoney(v)}`;
 
 /** Bookings in the period against the applicable target, with the linear pace expected by today.
- *  Without an applicable target (spec: exact filter combination only) the target figures read N/A. */
+ *  Without an applicable target (exact filter combination, or the company total of geography targets
+ *  when unfiltered for oversight roles) the target figures read N/A. */
 export function AttainmentHero({
   d,
   scopeLabel,
