@@ -31,8 +31,8 @@ export function MultiSelectChecklist({
         "flex max-h-56 flex-col gap-2 overflow-y-auto rounded-lg border p-3 transition-colors",
         options.length === 0 && "items-center justify-center",
         disabled
-          ? "border-[#D5DAE0] bg-[#F1F3F5]"
-          : "border-[#5B9BE6] bg-white hover:border-[#4F91D1] focus-within:border-[#2F80ED]"
+          ? "border-field-disabled-border bg-field-disabled-bg"
+          : "border-field-border bg-white hover:border-field-hover-border focus-within:border-field-focus"
       )}
     >
       {options.length === 0 ? (
@@ -51,14 +51,14 @@ export function MultiSelectChecklist({
               onCheckedChange={() => toggle(option.value)}
               disabled={disabled}
               className={cn(
-                "border-[#5B9BE6] bg-white hover:border-[#4F91D1] focus-visible:border-[#2F80ED] data-checked:border-[#2F80ED] data-checked:bg-[#2F80ED]",
-                "disabled:border-[#D5DAE0] disabled:bg-[#F1F3F5] disabled:opacity-100"
+                "border-field-border bg-white hover:border-field-hover-border focus-visible:border-field-focus data-checked:border-field-focus data-checked:bg-field-focus",
+                "disabled:border-field-disabled-border disabled:bg-field-disabled-bg disabled:opacity-100"
               )}
             />
             <Label
               className={cn(
                 "text-sm font-normal",
-                disabled ? "cursor-not-allowed text-[#98A2B3]" : "cursor-pointer text-[#000000]"
+                disabled ? "cursor-not-allowed text-field-disabled-fg" : "cursor-pointer text-field-fg"
               )}
             >
               {option.label}

@@ -85,7 +85,7 @@ export function KpiTile({
 }) {
   const accent = {
     slate: "border-l-slate-300",
-    blue: "border-l-[#2f6fb5]",
+    blue: "border-l-highlight",
     green: "border-l-emerald-500",
     amber: "border-l-amber-500",
     red: "border-l-red-500",
@@ -143,7 +143,7 @@ export function Tabs<T extends string>({
           className={cn(
             "-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold transition-colors",
             active === t.id
-              ? "border-[#1a6fc4] text-[#1a4a7a]"
+              ? "border-link text-brand"
               : "border-transparent text-slate-500 hover:text-slate-800"
           )}
         >
@@ -191,7 +191,7 @@ export function QuickViews<T extends string>({
           className={cn(
             "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
             value === o.value
-              ? "border-[#1a6fc4] bg-[#E8F2FC] text-[#1a4a7a]"
+              ? "border-link bg-info-soft text-brand"
               : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
           )}
         >

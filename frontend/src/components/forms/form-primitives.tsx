@@ -114,7 +114,7 @@ export function FieldInfoButton({
         <button
           type="button"
           aria-label={ariaLabel}
-          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-[5px] rounded-[13px] border border-[#B8E6EC] bg-[#E6F7FA] px-[9px] text-xs font-normal text-[#087F8C] transition-colors hover:border-[#8FD5DE] hover:bg-[#D7F1F5] hover:text-[#066B76]"
+          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-[5px] rounded-[13px] border border-chip-border bg-chip-bg px-[9px] text-xs font-normal text-chip-fg transition-colors hover:border-chip-hover-border hover:bg-chip-hover-bg hover:text-chip-hover-fg"
         >
           <Info className="size-3.5" />
           Explain
@@ -124,7 +124,7 @@ export function FieldInfoButton({
         <dl className="flex flex-col gap-3">
           {entries.map((entry) => (
             <div key={entry.label}>
-              <dt className="w-fit rounded-full bg-[#174F7E] px-2.5 py-0.5 text-[11px] font-bold text-white">
+              <dt className="w-fit rounded-full bg-label-pill px-2.5 py-0.5 text-[11px] font-bold text-white">
                 {entry.label}
               </dt>
               <dd className="mt-1">
@@ -175,8 +175,8 @@ export function Segmented<T extends string>({
       role="radiogroup"
       aria-disabled={disabled || undefined}
       className={cn(
-        "inline-flex h-11 items-center gap-1 rounded-lg border border-[#5B9BE6] bg-[#F7FAFF] p-1",
-        disabled && "border-[#D5DAE0] bg-[#F1F3F5]",
+        "inline-flex h-11 items-center gap-1 rounded-lg border border-field-border bg-field-bg p-1",
+        disabled && "border-field-disabled-border bg-field-disabled-bg",
         className
       )}
     >

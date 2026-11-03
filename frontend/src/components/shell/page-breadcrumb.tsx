@@ -12,7 +12,7 @@ export function PageBreadcrumb({ items }: { items: BreadcrumbItem[] }) {
           <span key={`${i}-${item.label}`} className="flex items-center gap-1.5">
             {i > 0 ? <ChevronRight className="size-4 text-slate-400" /> : null}
             {item.href ? (
-              <Link href={item.href} className="font-semibold text-[#1a6fc4] hover:underline">
+              <Link href={item.href} className="font-semibold text-link hover:underline">
                 {item.label}
               </Link>
             ) : (

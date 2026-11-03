@@ -1,18 +1,17 @@
 import {
-  BarChart3,
   Bell,
-  Briefcase,
   Building2,
   CalendarCheck,
   ClipboardList,
   Contact,
-  Home,
-  Lightbulb,
+  FileSpreadsheet,
+  Gauge,
+  Layers,
   Network,
+  Receipt,
   Settings,
   Target,
   TrendingUp,
-  UserPlus,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -32,22 +31,110 @@ export type MenuEntry = {
 };
 
 export const MENU: readonly MenuEntry[] = [
-  { id: "dashboard", label: "Home", href: "/dashboard", icon: Home, group: "Overview" },
-  { id: "pipeline", label: "Sales Pipeline", href: "/pipeline", icon: TrendingUp, group: "Overview" },
-  { id: "opportunities", label: "Opportunities", href: "/opportunities", icon: Briefcase, group: "Sell" },
-  { id: "leads", label: "Leads", href: "/leads", icon: UserPlus, group: "Sell" },
-  { id: "interests", label: "Sales Interests", href: "/interests", icon: Lightbulb, group: "Sell" },
-  { id: "accounts", label: "Accounts", href: "/accounts", icon: Building2, group: "Customers" },
-  { id: "contacts", label: "Contacts", href: "/contacts", icon: Contact, group: "Customers" },
-  { id: "activities", label: "Activities", href: "/activities", icon: CalendarCheck, group: "Engage" },
-  { id: "tasks", label: "Tasks", href: "/tasks", icon: ClipboardList, group: "Engage" },
-  { id: "planning", label: "Sales Business Planning", href: "/planning", icon: Target, group: "Plan & analyse" },
-  { id: "reports", label: "Reports", href: "/reports", icon: BarChart3, group: "Plan & analyse" },
-  { id: "notifications", label: "Notifications", href: "/notifications", icon: Bell, group: "Plan & analyse" },
-  { id: "org", label: "Sales Organization", href: "/org", icon: Network, group: "Setup" },
-  { id: "admin", label: "Administration", href: "/admin", icon: Settings, group: "Setup", roles: ["ADMIN"] },
-  { id: "users", label: "Users", href: "/users", icon: Users, group: "Setup", roles: ["ADMIN"] },
+  {
+    id: "pipeline",
+    label: "Pipeline & Forecast",
+    href: "/dashboards/pipeline",
+    icon: TrendingUp,
+    group: "Dashboards",
+  },
+  {
+    id: "performance",
+    label: "Sales Performance",
+    href: "/dashboards/performance",
+    icon: Gauge,
+    group: "Dashboards",
+  },
+  {
+    id: "initiatives",
+    label: "Sales Initiatives",
+    href: "/initiatives",
+    icon: Layers,
+    group: "Sales",
+  },
+  {
+    id: "activities",
+    label: "Activities",
+    href: "/activities",
+    icon: CalendarCheck,
+    group: "Sales",
+  },
+  {
+    id: "tasks",
+    label: "Tasks",
+    href: "/tasks",
+    icon: ClipboardList,
+    group: "Sales",
+  },
+  {
+    id: "accounts",
+    label: "Accounts",
+    href: "/accounts",
+    icon: Building2,
+    group: "Customers",
+  },
+  {
+    id: "contacts",
+    label: "Contacts",
+    href: "/contacts",
+    icon: Contact,
+    group: "Customers",
+  },
+  {
+    id: "orders",
+    label: "Customer Orders",
+    href: "/orders",
+    icon: Receipt,
+    group: "Customers",
+  },
+  {
+    id: "targets",
+    label: "Sales Targets",
+    href: "/targets",
+    icon: Target,
+    group: "Plan & report",
+  },
+  {
+    id: "reports",
+    label: "Reports",
+    href: "/reports",
+    icon: FileSpreadsheet,
+    group: "Plan & report",
+  },
+  {
+    id: "notifications",
+    label: "Notifications",
+    href: "/notifications",
+    icon: Bell,
+    group: "Plan & report",
+  },
+  {
+    id: "structure",
+    label: "Sales Structure",
+    href: "/sales-structure",
+    icon: Network,
+    group: "Setup",
+  },
+  {
+    id: "admin",
+    label: "Administration",
+    href: "/admin",
+    icon: Settings,
+    group: "Setup",
+    roles: ["ADMIN"],
+  },
+  {
+    id: "users",
+    label: "Users",
+    href: "/users",
+    icon: Users,
+    group: "Setup",
+    roles: ["ADMIN"],
+  },
 ];
+
+// Groups whose entries show their icon in the sidebar; the others are plain indented links.
+export const ICON_GROUPS: ReadonlySet<string> = new Set(["Dashboards"]);
 
 export function menuForRole(role: RoleCode | undefined): MenuEntry[] {
   if (!role) return [];
@@ -55,7 +142,9 @@ export function menuForRole(role: RoleCode | undefined): MenuEntry[] {
 }
 
 /** Entries grouped in declaration order, for the sidebar's section headings. */
-export function groupedMenuForRole(role: RoleCode | undefined): { group: string; entries: MenuEntry[] }[] {
+export function groupedMenuForRole(
+  role: RoleCode | undefined,
+): { group: string; entries: MenuEntry[] }[] {
   const groups: { group: string; entries: MenuEntry[] }[] = [];
   for (const entry of menuForRole(role)) {
     const last = groups[groups.length - 1];

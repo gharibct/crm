@@ -185,7 +185,7 @@ export function ProfileMenu() {
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label="Profile menu"
-          className="flex size-9 items-center justify-center rounded-full bg-[#1a6fc4] text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-[#1a6fc4] focus-visible:ring-offset-2"
+          className="flex size-9 items-center justify-center rounded-full bg-link text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-link focus-visible:ring-offset-2"
         >
           {initials(user.full_name)}
         </DropdownMenuTrigger>

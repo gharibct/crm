@@ -33,7 +33,7 @@ export default function LoginCallbackPage() {
   return (
     <div className="flex min-h-dvh flex-1 items-center justify-center bg-white px-6 py-12">
       <div className="w-full max-w-md text-center">
-        <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-[#101f33] ring-1 ring-white/15">
+        <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-login-from ring-1 ring-white/15">
           <ShieldCheck className="size-6 text-white" />
         </div>
 

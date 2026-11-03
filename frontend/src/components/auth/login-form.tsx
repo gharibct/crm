@@ -77,7 +77,7 @@ export function LoginForm() {
           onClick={() => {
             window.location.href = "/api/v1/auth/entra/login";
           }}
-          className="mt-8 h-12 w-full rounded-lg bg-[#16283e] text-sm font-semibold tracking-[0.08em] text-white uppercase hover:bg-[#1d3350]"
+          className="mt-8 h-12 w-full rounded-lg bg-login-button text-sm font-semibold tracking-[0.08em] text-white uppercase hover:bg-login-button-hover"
         >
           Sign in with Microsoft
         </Button>
@@ -158,7 +158,7 @@ export function LoginForm() {
 
         <Button
           type="submit"
-          className="mt-8 h-12 w-full gap-2 rounded-lg bg-[#16283e] text-sm font-semibold tracking-[0.08em] text-white uppercase hover:bg-[#1d3350]"
+          className="mt-8 h-12 w-full gap-2 rounded-lg bg-login-button text-sm font-semibold tracking-[0.08em] text-white uppercase hover:bg-login-button-hover"
         >
           Sign in
           <ArrowRight className="size-4" />

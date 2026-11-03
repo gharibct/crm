@@ -1,5 +1,7 @@
-// Money and percentage formatting. Amounts reaching the UI are usually already in
-// the base currency (value_base, target amounts, analytics).
+// Money and percentage formatting. Dashboard, report, target and Customer Value
+// figures arrive in the reporting currency (USD); transaction values keep their own.
+
+export const REPORTING_CURRENCY = "USD";
 
 const SYMBOLS: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
 
@@ -7,12 +9,13 @@ export function currencySymbol(code: string): string {
   return SYMBOLS[code] ?? `${code} `;
 }
 
-/** INR: ₹2.50 Cr / ₹45.0 L / ₹12,000. Other currencies: $1.2M / $45K. */
-export function formatMoney(amount: number, currency = "INR", compact = true): string {
+/** $1.25M / $45.0K / $900. INR keeps Cr / L. `compact = false` shows the full amount. */
+export function formatMoney(amount: number | null | undefined, currency = REPORTING_CURRENCY, compact = true): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) return "N/A";
   const sign = amount < 0 ? "-" : "";
   const a = Math.abs(amount);
   const symbol = currencySymbol(currency);
-  if (!compact) return `${sign}${symbol}${a.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  if (!compact) return `${sign}${symbol}${a.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   if (currency === "INR") {
     if (a >= 1e7) return `${sign}${symbol}${(a / 1e7).toFixed(2)} Cr`;
     if (a >= 1e5) return `${sign}${symbol}${(a / 1e5).toFixed(1)} L`;
@@ -24,12 +27,8 @@ export function formatMoney(amount: number, currency = "INR", compact = true): s
   return `${sign}${symbol}${a.toFixed(0)}`;
 }
 
-/** The unit targets are entered in: crore for INR, million otherwise. */
-export function planningUnit(currency: string): { label: string; factor: number } {
-  return currency === "INR" ? { label: "Cr", factor: 1e7 } : { label: "M", factor: 1e6 };
-}
-
+/** N/A when the value is unavailable (e.g. achievement against a zero target). */
 export function formatPct(value: number | null | undefined, digits = 0): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  if (value === null || value === undefined || !Number.isFinite(value)) return "N/A";
   return `${value.toFixed(digits)}%`;
 }

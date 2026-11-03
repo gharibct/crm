@@ -2,158 +2,164 @@
 
 import * as React from "react";
 
-import { ContextPicker } from "@/components/forms/context-picker";
+import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
+import { AccountCombo } from "@/components/forms/account-combo";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
+import { InitiativeCombo } from "@/components/forms/initiative-combo";
 import { ResourcePicker } from "@/components/forms/resource-picker";
+import { StatusBadge } from "@/components/forms/status-badge";
+import { Section } from "@/components/initiatives/initiative-form-drawer";
+import { HistoryPanel } from "@/components/shared/history-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
+import { TASK_STATUSES, useCreateTask, useUpdateTask, type Task, type TaskStatus } from "@/lib/api/engagement";
 import { todayIso } from "@/lib/api/config";
-import {
-  DEPARTMENTS,
-  TASK_PRIORITIES,
-  TASK_STATUSES,
-  useCreateTask,
-  useUpdateTask,
-  type ContextType,
-  type Department,
-  type Task,
-  type TaskPriority,
-  type TaskStatus,
-} from "@/lib/api/engagement";
 import { usePageBanner } from "@/stores/page-banner";
-import { useSession } from "@/stores/session";
 
-export function TaskFormDrawer({
-  open,
-  task,
-  preset,
-  onClose,
-}: {
-  open: boolean;
-  task: Task | null;
-  preset?: { contextType: ContextType; contextId: string; label?: string };
-  onClose: () => void;
-}) {
+export type TaskPreset = {
+  account_id?: string;
+  account_name?: string;
+  initiative_id?: string;
+  initiative_label?: string;
+  source_activity_id?: string;
+  source_label?: string;
+};
+
+export function TaskFormDrawer({ open, task, preset, onClose }: { open: boolean; task: Task | null; preset?: TaskPreset; onClose: () => void }) {
   return (
     <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <SheetContent>
-        <TaskForm task={task} preset={preset} onClose={onClose} />
-      </SheetContent>
+      <SheetContent className="lg:w-[44%]">{open ? <TaskForm key={task?.id ?? "new"} task={task} preset={preset} onClose={onClose} /> : null}</SheetContent>
     </Sheet>
   );
 }
 
-function TaskForm({
-  task,
-  preset,
-  onClose,
-}: {
-  task: Task | null;
-  preset?: { contextType: ContextType; contextId: string; label?: string };
-  onClose: () => void;
-}) {
-  const userId = useSession((s) => s.user?.id ?? null);
-  const [title, setTitle] = React.useState(task?.title ?? "");
-  const [description, setDescription] = React.useState(task?.description ?? "");
-  const [assignee, setAssignee] = React.useState<string | null>(task?.assignee_id ?? userId);
-  const [department, setDepartment] = React.useState<Department>(task?.department ?? "Sales");
-  const [due, setDue] = React.useState(task?.due_date ?? todayIso());
-  const [priority, setPriority] = React.useState<TaskPriority>(task?.priority ?? "Medium");
-  const [status, setStatus] = React.useState<TaskStatus>(task?.status ?? "Not Started");
-  const [ctxType, setCtxType] = React.useState<ContextType | null>(task?.context_type ?? preset?.contextType ?? null);
-  const [ctxId, setCtxId] = React.useState<string | null>(task?.context_id ?? preset?.contextId ?? null);
-  const [errors, setErrors] = React.useState<Record<string, string>>({});
+function TaskForm({ task, preset, onClose }: { task: Task | null; preset?: TaskPreset; onClose: () => void }) {
+  const banner = usePageBanner();
   const create = useCreateTask();
   const update = useUpdateTask();
-  const banner = usePageBanner();
   const pending = create.isPending || update.isPending;
+  const [d, setD] = React.useState({
+    title: task?.title ?? "",
+    description: task?.description ?? "",
+    assignee_id: task?.assignee_id ?? null,
+    due_date: task?.due_date ?? todayIso(),
+    status: (task?.status ?? "Not Started") as TaskStatus,
+    remarks: task?.remarks ?? "",
+    account_id: task?.account_id ?? preset?.account_id ?? null,
+    initiative_id: task?.initiative_id ?? preset?.initiative_id ?? null,
+  });
+  const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }));
+  const closed = !!task && (task.status === "Completed" || task.status === "Cancelled");
+  // The assignee progresses the task; whoever assigned it (or their manager / leadership) edits it.
+  const full = !task || task.can_edit;
+  const progressOnly = !!task && !task.can_edit && task.can_progress;
+  const statusOptions = TASK_STATUSES.filter((s) => full || s !== "Cancelled");
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const next: Record<string, string> = {};
-    if (!title.trim()) next.title = "Title is required.";
-    if (!assignee) next.assignee = "Choose who does it.";
-    if (!due) next.due = "Due date is required.";
-    if (ctxType && !ctxId) next.context = "Pick the record, or choose Not linked.";
-    setErrors(next);
-    if (Object.keys(next).length) return;
-    const payload = { title: title.trim(), description: description || null, assignee_id: assignee, department, due_date: due, priority, status };
+    if (!d.title.trim() || !d.assignee_id || !d.due_date) return banner.showError("Title, assignee and due date are required.");
     const onError = (err: Error) => banner.showError(err instanceof ApiError ? err.message : "Could not save the task.");
-    if (task) update.mutate({ id: task.id, ...payload }, { onSuccess: () => (banner.showSuccess("Task updated."), onClose()), onError });
-    else
+    if (task) {
+      const body = progressOnly
+        ? { status: d.status, remarks: d.remarks || null, description: d.description || null }
+        : closed
+          ? { remarks: d.remarks || null }
+          : { title: d.title.trim(), description: d.description || null, assignee_id: d.assignee_id, due_date: d.due_date, status: d.status, remarks: d.remarks || null };
+      update.mutate({ id: task.id, ...body }, { onSuccess: () => { banner.showSuccess(`${task.code} updated.`); onClose(); }, onError });
+    } else {
       create.mutate(
-        { ...payload, context_type: ctxType, context_id: ctxId },
-        { onSuccess: () => (banner.showSuccess("Task created."), onClose()), onError }
+        {
+          title: d.title.trim(), description: d.description || null, assignee_id: d.assignee_id, due_date: d.due_date, remarks: d.remarks || null,
+          account_id: d.account_id, initiative_id: d.initiative_id, source_activity_id: preset?.source_activity_id ?? null,
+        },
+        { onSuccess: (t) => { banner.showSuccess(`${t.code} assigned to ${t.assignee_name}.`); onClose(); }, onError }
       );
+    }
   };
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
-        <SheetTitle>{task ? "Edit task" : "New task"}</SheetTitle>
-        <SheetDescription>Assign follow-ups to sales, presales, delivery, finance, legal or anyone else.</SheetDescription>
+        <SheetTitle>{task ? `Task ${task.code}` : "New task"}</SheetTitle>
+        <SheetDescription>
+          {task ? (
+            <span className="flex items-center gap-2">
+              <StatusBadge value={task.status} /> {task.is_overdue ? <StatusBadge value="Overdue" /> : null} Assigned by {task.assigned_by_name}
+            </span>
+          ) : preset?.source_label ? (
+            `Follow-up of ${preset.source_label}`
+          ) : (
+            "Tasks can go to anyone: Sales, Presales, Delivery, Finance, Legal and others."
+          )}
+        </SheetDescription>
       </SheetHeader>
-      <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
-        <Field label="Title" htmlFor="task-title" required error={errors.title}>
-          <Input id="task-title" className="h-11" value={title} onChange={(e) => setTitle(e.target.value)} />
-        </Field>
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Assignee" required error={errors.assignee}>
-            <ResourcePicker value={assignee} onChange={setAssignee} initialLabel={task?.assignee_name} />
+      <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
+        <Section title="Task">
+          <Field label="Title" htmlFor="task-title" required className="col-span-2">
+            <Input id="task-title" className="h-11" value={d.title} disabled={!full || closed} onChange={(e) => set({ title: e.target.value })} />
           </Field>
-          <Field label="Department" htmlFor="task-dept">
-            <NativeSelect id="task-dept" value={department} onChange={(e) => setDepartment(e.target.value as Department)}>
-              {DEPARTMENTS.map((d) => (
-                <option key={d}>{d}</option>
-              ))}
-            </NativeSelect>
+          <Field label="Assigned to" required hint={task && full && !closed ? "Reassigning keeps the previous owner in the history." : undefined}>
+            <ResourcePicker value={d.assignee_id} onChange={(id) => set({ assignee_id: id })} disabled={!full || closed} initialLabel={task?.assignee_name} />
           </Field>
-          <Field label="Due date" htmlFor="task-due" required error={errors.due}>
-            <Input id="task-due" type="date" className="h-11" value={due} onChange={(e) => setDue(e.target.value)} />
+          <Field label="Due date" htmlFor="task-due" required>
+            <Input id="task-due" type="date" className="h-11" value={d.due_date} disabled={!full || closed} onChange={(e) => set({ due_date: e.target.value })} />
           </Field>
-          <Field label="Priority" htmlFor="task-priority">
-            <NativeSelect id="task-priority" value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)}>
-              {TASK_PRIORITIES.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </NativeSelect>
+          {task ? (
+            <Field label="Status" htmlFor="task-status">
+              <NativeSelect id="task-status" value={d.status} disabled={closed} onChange={(e) => set({ status: e.target.value as TaskStatus })}>
+                {statusOptions.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </NativeSelect>
+            </Field>
+          ) : null}
+          <Field label="Description" htmlFor="task-desc" className="col-span-2">
+            <Textarea id="task-desc" value={d.description} disabled={closed} onChange={(e) => set({ description: e.target.value })} />
           </Field>
-          <Field label="Status" htmlFor="task-status">
-            <NativeSelect id="task-status" value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
-              {TASK_STATUSES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </NativeSelect>
+          <Field label="Remarks" htmlFor="task-remarks" className="col-span-2">
+            <Textarea id="task-remarks" value={d.remarks} onChange={(e) => set({ remarks: e.target.value })} />
           </Field>
-        </div>
-        <Field label="Related to" error={errors.context}>
-          <ContextPicker
-            contextType={ctxType}
-            contextId={ctxId}
-            onChange={(t, id) => {
-              setCtxType(t);
-              setCtxId(id);
-            }}
-            locked={!!task || !!preset}
-            initialLabel={task?.context_label || preset?.label}
-            allowNone
-          />
-        </Field>
-        <Field label="Description" htmlFor="task-desc">
-          <Textarea id="task-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
-        </Field>
+        </Section>
+        <Section title="Related to">
+          {task ? (
+            <div className="col-span-2 space-y-1 text-sm text-slate-700">
+              <p>Account: {task.account_name || "—"}</p>
+              <p>Sales Initiative: {task.initiative_label || "—"}</p>
+              <p>Source activity: {task.source_activity_label || "—"}</p>
+              {task.parent_task_label ? <p>Parent task: {task.parent_task_label}</p> : null}
+            </div>
+          ) : preset?.source_activity_id || preset?.initiative_id ? (
+            <p className="col-span-2 text-sm text-slate-600">Account and Sales Initiative are taken from {preset.source_label ?? preset.initiative_label}.</p>
+          ) : (
+            <>
+              <Field label="Account">
+                <AccountCombo value={d.account_id} onChange={(id) => set({ account_id: id })} selectableOnly={false} initialLabel={preset?.account_name} disabled={!!preset?.account_id} />
+              </Field>
+              <Field label="Sales Initiative">
+                <InitiativeCombo value={d.initiative_id} onChange={(id) => set({ initiative_id: id })} accountId={d.account_id} />
+              </Field>
+            </>
+          )}
+        </Section>
+        {task ? (
+          <div className="space-y-4 border-t border-slate-100 pt-4">
+            <AttachmentsPanel entityType="task" entityId={task.id} />
+            <div>
+              <h3 className="mb-2 text-sm font-bold text-slate-900">History</h3>
+              <HistoryPanel entityType="task" entityId={task.id} />
+            </div>
+          </div>
+        ) : null}
       </div>
       <SheetFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={pending}>
+        <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
+        <Button type="submit" disabled={pending || (!!task && !task.can_edit && !task.can_progress)}>
           {pending ? <ButtonSpinner /> : null}
-          {task ? "Save changes" : "Create task"}
+          {task ? "Save" : "Assign task"}
         </Button>
       </SheetFooter>
     </form>

@@ -52,7 +52,7 @@ export function NotificationsView() {
           type="button"
           onClick={() => markAll.mutate()}
           disabled={unread === 0 || markAll.isPending}
-          className="text-sm font-semibold text-[#1a6fc4] hover:underline disabled:text-slate-400 disabled:no-underline"
+          className="text-sm font-semibold text-link hover:underline disabled:text-slate-400 disabled:no-underline"
         >
           Mark all read
         </button>
@@ -69,7 +69,7 @@ export function NotificationsView() {
             onClick={() => setFilter(tab.value)}
             className={cn(
               "rounded-md px-4 py-1.5",
-              unreadOnly === tab.value ? "bg-[#1a6fc4] text-white" : "text-slate-600 hover:bg-slate-50"
+              unreadOnly === tab.value ? "bg-link text-white" : "text-slate-600 hover:bg-slate-50"
             )}
           >
             {tab.label}
@@ -100,7 +100,7 @@ export function NotificationsView() {
                     <span
                       className={cn(
                         "mt-1.5 size-2 shrink-0 rounded-full",
-                        n.read_at === null ? "bg-[#1a6fc4]" : "bg-transparent"
+                        n.read_at === null ? "bg-link" : "bg-transparent"
                       )}
                     />
                     <span className="min-w-0 flex-1">

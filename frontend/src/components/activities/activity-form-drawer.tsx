@@ -1,172 +1,213 @@
 "use client";
 
 import * as React from "react";
+import { ListPlus } from "lucide-react";
 
 import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
-import { ContextPicker } from "@/components/forms/context-picker";
-import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
+import { AccountCombo } from "@/components/forms/account-combo";
+import { ButtonSpinner, Field, Segmented } from "@/components/forms/form-primitives";
+import { InitiativeCombo } from "@/components/forms/initiative-combo";
+import { MultiSelectChecklist } from "@/components/forms/multi-select-checklist";
+import { Section } from "@/components/initiatives/initiative-form-drawer";
+import { TaskFormDrawer } from "@/components/tasks/task-form-drawer";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { fetchInitiative } from "@/lib/api/initiatives";
+import { useContacts } from "@/lib/api/accounts";
 import { ApiError } from "@/lib/api/client";
 import { lookupsOf, useConfig } from "@/lib/api/config";
 import { useCreateActivity, useUpdateActivity, type Activity, type ContextType } from "@/lib/api/engagement";
 import { usePageBanner } from "@/stores/page-banner";
 
-/** Local "YYYY-MM-DDTHH:mm" for <input type="datetime-local">. */
-function toLocalInput(iso: string | Date): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export type ActivityPreset = { context_type: ContextType; account_id?: string; account_name?: string; initiative_id?: string; initiative_label?: string };
+
+function localNow(): string {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
 }
 
-export function ActivityFormDrawer({
-  open,
-  activity,
-  preset,
-  onClose,
-}: {
-  open: boolean;
-  activity: Activity | null;
-  /** Logging from a record page fixes the context. */
-  preset?: { contextType: ContextType; contextId: string; label?: string };
-  onClose: () => void;
-}) {
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+
+export function ActivityFormDrawer({ open, activity, preset, onClose }: { open: boolean; activity: Activity | null; preset?: ActivityPreset; onClose: () => void }) {
   return (
     <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <SheetContent>
-        <ActivityForm activity={activity} preset={preset} onClose={onClose} />
+      <SheetContent className="lg:w-[46%]">
+        {open ? <ActivityForm key={activity?.id ?? "new"} activity={activity} preset={preset} onClose={onClose} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function ActivityForm({
-  activity,
-  preset,
-  onClose,
-}: {
-  activity: Activity | null;
-  preset?: { contextType: ContextType; contextId: string; label?: string };
-  onClose: () => void;
-}) {
-  const config = useConfig();
-  const types = lookupsOf(config.data, "ACTIVITY_TYPE", true).filter((t) => t.is_active || t.id === activity?.type_id);
-  const purposes = lookupsOf(config.data, "ACTIVITY_PURPOSE", true).filter((p) => p.is_active || p.id === activity?.purpose_id);
-  const [typeId, setTypeId] = React.useState(activity?.type_id ?? "");
-  const [purposeId, setPurposeId] = React.useState(activity?.purpose_id ?? "");
-  const [subject, setSubject] = React.useState(activity?.subject ?? "");
-  const [when, setWhen] = React.useState(toLocalInput(activity?.activity_at ?? new Date()));
-  const [ctxType, setCtxType] = React.useState<ContextType | null>(activity?.context_type ?? preset?.contextType ?? "opportunity");
-  const [ctxId, setCtxId] = React.useState<string | null>(activity?.context_id ?? preset?.contextId ?? null);
-  const [notes, setNotes] = React.useState(activity?.notes ?? "");
-  const [remarks, setRemarks] = React.useState(activity?.remarks ?? "");
-  const [errors, setErrors] = React.useState<Record<string, string>>({});
+function ActivityForm({ activity, preset, onClose }: { activity: Activity | null; preset?: ActivityPreset; onClose: () => void }) {
+  const cfg = useConfig().data;
+  const banner = usePageBanner();
   const create = useCreateActivity();
   const update = useUpdateActivity();
-  const banner = usePageBanner();
+  const [saved, setSaved] = React.useState<Activity | null>(activity);
+  const [taskOpen, setTaskOpen] = React.useState(false);
+  const [contextType, setContextType] = React.useState<ContextType>(activity?.context_type ?? preset?.context_type ?? "account");
+  const [accountId, setAccountId] = React.useState<string | null>(activity?.account_id ?? preset?.account_id ?? null);
+  const [initiativeId, setInitiativeId] = React.useState<string | null>(activity?.initiative_id ?? preset?.initiative_id ?? null);
+  const [d, setD] = React.useState({
+    type_id: activity?.type_id ?? "",
+    purpose_id: activity?.purpose_id ?? "",
+    subject: activity?.subject ?? "",
+    activity_at: activity ? toLocalInput(activity.activity_at) : localNow(),
+    notes: activity?.notes ?? "",
+    follow_up_required: activity?.follow_up_required ?? false,
+    contact_ids: activity?.contacts.map((c) => c.id) ?? [],
+  });
+  const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const contacts = useContacts({ account_id: accountId ?? "" }, 0, 200);
+  const locked = !!activity && !activity.can_edit;
   const pending = create.isPending || update.isPending;
+  const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }));
+
+  // An initiative context derives its account (and so the selectable contacts).
+  const pickInitiative = async (id: string | null) => {
+    setInitiativeId(id);
+    if (id) setAccountId((await fetchInitiative(id)).account_id);
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const next: Record<string, string> = {};
-    if (!typeId) next.type = "Choose the activity type.";
-    if (!subject.trim()) next.subject = "Subject is required.";
-    if (!when) next.when = "Date and time are required.";
-    if (!ctxType || !ctxId) next.context = "Choose the record this activity is about.";
-    setErrors(next);
-    if (Object.keys(next).length) return;
-    const payload = {
-      type_id: typeId,
-      purpose_id: purposeId || null,
-      subject: subject.trim(),
-      activity_at: new Date(when).toISOString(),
-      notes: notes || null,
-      remarks: remarks || null,
-    };
+    const errs: Record<string, string> = {};
+    if (!d.type_id) errs.type_id = "Select the activity type.";
+    if (!d.subject.trim()) errs.subject = "Subject is required.";
+    if (contextType === "account" && !accountId) errs.context = "Select the account.";
+    if (contextType === "initiative" && !initiativeId) errs.context = "Select the Sales Initiative.";
+    setErrors(errs);
+    if (Object.keys(errs).length) return banner.showError("Please fix the highlighted fields.");
     const onError = (err: Error) => banner.showError(err instanceof ApiError ? err.message : "Could not save the activity.");
-    if (activity) {
-      update.mutate({ id: activity.id, ...payload }, { onSuccess: () => (banner.showSuccess("Activity updated."), onClose()), onError });
+    const body = {
+      type_id: d.type_id, purpose_id: d.purpose_id || null, subject: d.subject.trim(), activity_at: new Date(d.activity_at).toISOString(),
+      contact_ids: d.contact_ids, notes: d.notes || null, follow_up_required: d.follow_up_required,
+    };
+    if (saved) {
+      update.mutate({ id: saved.id, ...body }, { onSuccess: () => { banner.showSuccess(`${saved.code} updated.`); onClose(); }, onError });
     } else {
       create.mutate(
-        { ...payload, context_type: ctxType!, context_id: ctxId! },
-        { onSuccess: () => (banner.showSuccess("Activity logged."), onClose()), onError }
+        { ...body, context_type: contextType, account_id: contextType === "account" ? accountId : null, initiative_id: contextType === "initiative" ? initiativeId : null },
+        {
+          onSuccess: (a) => {
+            banner.showSuccess(`${a.code} logged.${d.follow_up_required ? " Add the follow-up tasks below." : ""}`);
+            if (d.follow_up_required) setSaved(a);
+            else onClose();
+          },
+          onError,
+        }
       );
     }
   };
 
+  const contactOptions = (contacts.data?.items ?? [])
+    .filter((c) => c.status === "Active" || d.contact_ids.includes(c.id))
+    .map((c) => ({ value: c.id, label: `${c.full_name}${c.designation ? ` · ${c.designation}` : ""}` }));
+
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
-        <SheetTitle>{activity ? "Edit activity" : "Log activity"}</SheetTitle>
-        <SheetDescription>Creators can edit or delete an activity for 7 days after logging it.</SheetDescription>
+        <SheetTitle>{saved ? `Activity ${saved.code}` : "Log activity"}</SheetTitle>
+        <SheetDescription>
+          {locked
+            ? "Activities can be changed by their creator within 7 days of logging; this one is read-only."
+            : "One primary context: an Account, or a Sales Initiative (its account is linked automatically)."}
+        </SheetDescription>
       </SheetHeader>
-      <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Type" htmlFor="act-type" required error={errors.type}>
-            <NativeSelect id="act-type" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+      <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
+        <Section title="Context">
+          <Field label="Primary context" className="col-span-2" error={errors.context}>
+            <Segmented<ContextType>
+              options={[{ value: "account", label: "Account" }, { value: "initiative", label: "Sales Initiative" }]}
+              value={contextType}
+              disabled={!!saved || !!preset}
+              onChange={(v) => setContextType(v)}
+            />
+          </Field>
+          {contextType === "initiative" ? (
+            <Field label="Sales Initiative" required className="col-span-2">
+              <InitiativeCombo value={initiativeId} onChange={pickInitiative} disabled={!!saved || !!preset?.initiative_id} initialLabel={saved?.initiative_label ?? preset?.initiative_label} />
+            </Field>
+          ) : (
+            <Field label="Account" required className="col-span-2" hint="Approved accounts only.">
+              <AccountCombo value={accountId} onChange={setAccountId} disabled={!!saved || !!preset?.account_id} initialLabel={saved?.account_name ?? preset?.account_name} />
+            </Field>
+          )}
+        </Section>
+        <Section title="Interaction">
+          <Field label="Activity Type" htmlFor="act-type" required error={errors.type_id}>
+            <NativeSelect id="act-type" value={d.type_id} disabled={locked} onChange={(e) => set({ type_id: e.target.value })}>
               <option value="">Select…</option>
-              {types.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
+              {lookupsOf(cfg, "ACTIVITY_TYPE", true).filter((l) => l.is_active || l.id === d.type_id).map((l) => (
+                <option key={l.id} value={l.id}>{l.label}</option>
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Purpose" htmlFor="act-purpose">
-            <NativeSelect id="act-purpose" value={purposeId} onChange={(e) => setPurposeId(e.target.value)}>
+          <Field label="Activity Purpose" htmlFor="act-purpose">
+            <NativeSelect id="act-purpose" value={d.purpose_id} disabled={locked} onChange={(e) => set({ purpose_id: e.target.value })}>
               <option value="">Not set</option>
-              {purposes.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
+              {lookupsOf(cfg, "ACTIVITY_PURPOSE", true).filter((l) => l.is_active || l.id === d.purpose_id).map((l) => (
+                <option key={l.id} value={l.id}>{l.label}</option>
               ))}
             </NativeSelect>
           </Field>
           <Field label="Subject" htmlFor="act-subject" required error={errors.subject} className="col-span-2">
-            <Input id="act-subject" className="h-11" value={subject} onChange={(e) => setSubject(e.target.value)} />
+            <Input id="act-subject" className="h-11" value={d.subject} disabled={locked} onChange={(e) => set({ subject: e.target.value })} />
           </Field>
-          <Field label="Date & time" htmlFor="act-when" required error={errors.when}>
-            <Input id="act-when" type="datetime-local" className="h-11" value={when} onChange={(e) => setWhen(e.target.value)} />
+          <Field label="Activity date" htmlFor="act-at" hint="The actual date of the interaction.">
+            <Input id="act-at" type="datetime-local" className="h-11" value={d.activity_at} disabled={locked} onChange={(e) => set({ activity_at: e.target.value })} />
           </Field>
-        </div>
-        <Field label="Related to (primary context)" required error={errors.context}>
-          <ContextPicker
-            contextType={ctxType}
-            contextId={ctxId}
-            onChange={(t, id) => {
-              setCtxType(t);
-              setCtxId(id);
-            }}
-            locked={!!activity || !!preset}
-            initialLabel={activity?.context_label ?? preset?.label}
-          />
-        </Field>
-        <Field label="Notes" htmlFor="act-notes">
-          <Textarea id="act-notes" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        <Field label="Remarks" htmlFor="act-remarks">
-          <Textarea id="act-remarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
-        </Field>
-        <div className="border-t border-slate-100 pt-4">
-          {activity ? (
-            <AttachmentsPanel entityType="activity" entityId={activity.id} readOnly={!activity.can_edit} />
-          ) : (
-            <p className="text-sm text-slate-500">Save the activity first to attach files.</p>
-          )}
-        </div>
+          <Field label="Follow-up required">
+            <label className="flex h-11 items-center gap-2 text-sm">
+              <Checkbox checked={d.follow_up_required} disabled={locked} onCheckedChange={(v) => set({ follow_up_required: v === true })} /> Create follow-up tasks
+            </label>
+          </Field>
+          <Field label="Related contacts" className="col-span-2" hint="Optional; contacts of the activity's account.">
+            <MultiSelectChecklist options={contactOptions} value={d.contact_ids} onChange={(ids) => set({ contact_ids: ids })} disabled={locked} emptyLabel={accountId ? "No active contacts for this account." : "Select the context first."} />
+          </Field>
+          <Field label="Notes" htmlFor="act-notes" className="col-span-2">
+            <Textarea id="act-notes" rows={6} value={d.notes} disabled={locked} onChange={(e) => set({ notes: e.target.value })} />
+          </Field>
+        </Section>
+        {saved ? (
+          <div className="space-y-4 border-t border-slate-100 pt-4">
+            <Button type="button" variant="outline" onClick={() => setTaskOpen(true)}>
+              <ListPlus className="size-4" /> Create follow-up task
+            </Button>
+            <AttachmentsPanel entityType="activity" entityId={saved.id} readOnly={locked} />
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">Save the activity first to attach files or create follow-up tasks.</p>
+        )}
       </div>
       <SheetFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-          Cancel
+          {saved && !activity ? "Done" : "Cancel"}
         </Button>
-        <Button type="submit" disabled={pending}>
-          {pending ? <ButtonSpinner /> : null}
-          {activity ? "Save changes" : "Log activity"}
-        </Button>
+        {!locked ? (
+          <Button type="submit" disabled={pending}>
+            {pending ? <ButtonSpinner /> : null}
+            {saved ? "Save changes" : "Log activity"}
+          </Button>
+        ) : null}
       </SheetFooter>
+      {saved ? (
+        <TaskFormDrawer
+          open={taskOpen}
+          task={null}
+          preset={{ source_activity_id: saved.id, source_label: `${saved.code} · ${saved.subject}`, account_id: saved.account_id, initiative_id: saved.initiative_id ?? undefined }}
+          onClose={() => setTaskOpen(false)}
+        />
+      ) : null}
     </form>
   );
 }

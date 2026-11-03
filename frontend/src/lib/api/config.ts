@@ -4,57 +4,85 @@ import { api } from "./client";
 import type { RoleCode } from "./auth";
 
 // Mirrors backend/app/schemas/config.py. The whole bundle is fetched once and
-// cached; every admin mutation invalidates it so forms and filters pick up new
-// dimensions, values and stages immediately.
+// cached; every admin mutation invalidates everything so forms, filters and
+// labels pick up new sub-stages and list values immediately.
 
+export const MAIN_STATUSES = ["Prospect", "Lead", "Opportunity"] as const;
+export type MainStatus = (typeof MAIN_STATUSES)[number];
 export type StageType = "open" | "won" | "lost";
+export const FUNNEL_CODES = ["L3", "L2", "L1", "L0", "L0-X", "Lost"] as const;
+export type FunnelCode = (typeof FUNNEL_CODES)[number];
+
 export const LOOKUP_CATEGORIES = [
   "LOSS_REASON",
   "ACTIVITY_TYPE",
   "ACTIVITY_PURPOSE",
   "LEAD_SOURCE",
+  "LEAD_TYPE",
+  "BUSINESS_CATEGORY",
   "CONTRIBUTOR_ROLE",
+  "CONTACT_ROLE",
+  "ACCOUNT_TYPE",
+  "HOLD_REASON",
+  "SALES_ITEM_CATEGORY",
+  "REVENUE_STREAM",
 ] as const;
 export type LookupCategory = (typeof LOOKUP_CATEGORIES)[number];
-
-export type Currency = { id: string; code: string; symbol: string; rate_to_base: number; is_active: boolean };
-export type FinancialYear = { id: string; label: string; start_date: string; end_date: string; is_active: boolean };
-export type Stage = {
-  id: string;
-  name: string;
-  sort_order: number;
-  probability: number;
-  stage_type: StageType;
-  color: string;
-  is_active: boolean;
+export const LOOKUP_LABELS: Record<LookupCategory, string> = {
+  LOSS_REASON: "Loss reasons",
+  ACTIVITY_TYPE: "Activity types",
+  ACTIVITY_PURPOSE: "Activity purposes",
+  LEAD_SOURCE: "Lead sources",
+  LEAD_TYPE: "Lead types",
+  BUSINESS_CATEGORY: "Business categories",
+  CONTRIBUTOR_ROLE: "Contribution roles",
+  CONTACT_ROLE: "Contact roles",
+  ACCOUNT_TYPE: "Account types",
+  HOLD_REASON: "Hold reasons",
+  SALES_ITEM_CATEGORY: "Sales item categories",
+  REVENUE_STREAM: "Revenue streams",
 };
-export type Lookup = { id: string; category: LookupCategory; label: string; sort_order: number; is_active: boolean };
-export type DimensionValue = { id: string; dimension_id: string; label: string; sort_order: number; is_active: boolean };
-export type Dimension = {
+
+export type Currency = { id: string; code: string; symbol: string; rate_to_usd: number; is_active: boolean };
+export type FinancialYear = { id: string; label: string; start_date: string; end_date: string; is_active: boolean };
+export type SubStage = {
   id: string;
+  main_status: MainStatus;
   name: string;
   description: string | null;
   sort_order: number;
+  probability: number;
+  stage_type: StageType;
+  funnel_code: FunnelCode | null;
+  color: string;
+  close_date_required: boolean;
+  business_category_required: boolean;
+  line_items_required: boolean;
   is_active: boolean;
-  is_mandatory: boolean;
-  values: DimensionValue[];
+};
+export type Lookup = {
+  id: string;
+  category: LookupCategory;
+  label: string;
+  description: string | null;
+  sort_order: number;
+  is_interaction: boolean;
+  is_active: boolean;
 };
 export type Settings = {
   company_name: string;
-  base_currency: string;
-  close_date_required_from_stage_id: string | null;
+  reporting_currency: string;
   current_fy_id: string | null;
   probability_override_roles: RoleCode[];
   planning_roles: RoleCode[];
-  org_level_names: string[];
+  engagement_inactivity_months: number;
 };
 export type ConfigBundle = {
   settings: Settings;
   currencies: Currency[];
   financial_years: FinancialYear[];
-  stages: Stage[];
+  sub_stages: SubStage[];
   lookups: Lookup[];
-  dimensions: Dimension[];
 };
 
 const KEY = ["config"] as const;
@@ -65,56 +93,34 @@ export function useConfig() {
 
 function useConfigMutation<V, R>(fn: (vars: V) => Promise<R>) {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
-    // Labels and options appear inside every list/analytics response too.
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
+  return useMutation({ mutationFn: fn, onSuccess: () => queryClient.invalidateQueries() });
 }
 
-export const useUpdateSettings = () => useConfigMutation((p: Partial<Settings>) => api.put("/config/settings", p));
+export const useUpdateSettings = () =>
+  useConfigMutation((p: Partial<Omit<Settings, "reporting_currency">>) => api.put("/config/settings", p));
 export const useCreateCurrency = () =>
-  useConfigMutation((p: { code: string; symbol: string; rate_to_base: number }) => api.post("/config/currencies", p));
+  useConfigMutation((p: { code: string; symbol: string; rate_to_usd: number }) => api.post("/config/currencies", p));
 export const useUpdateCurrency = () =>
   useConfigMutation(({ id, ...p }: { id: string } & Partial<Currency>) => api.patch(`/config/currencies/${id}`, p));
 export const useCreateFinancialYear = () =>
   useConfigMutation((p: { label: string; start_date: string; end_date: string }) => api.post("/config/financial-years", p));
 export const useUpdateFinancialYear = () =>
   useConfigMutation(({ id, ...p }: { id: string } & Partial<FinancialYear>) => api.patch(`/config/financial-years/${id}`, p));
-export const useCreateStage = () =>
-  useConfigMutation((p: { name: string; probability: number; color: string }) => api.post("/config/stages", p));
-export const useUpdateStage = () =>
-  useConfigMutation(({ id, ...p }: { id: string } & Partial<Stage>) => api.patch(`/config/stages/${id}`, p));
-export const useReorderStages = () => useConfigMutation((ids: string[]) => api.put("/config/stages/order", { ids }));
+export const useCreateSubStage = () =>
+  useConfigMutation((p: { main_status: MainStatus; name: string; probability: number; funnel_code?: FunnelCode | null; color?: string }) =>
+    api.post("/config/sub-stages", p)
+  );
+export const useUpdateSubStage = () =>
+  useConfigMutation(({ id, ...p }: { id: string } & Partial<SubStage>) => api.patch(`/config/sub-stages/${id}`, p));
+export const useReorderSubStages = () => useConfigMutation((ids: string[]) => api.put("/config/sub-stages/order", { ids }));
 export const useCreateLookup = () =>
-  useConfigMutation((p: { category: LookupCategory; label: string }) => api.post("/config/lookups", p));
+  useConfigMutation((p: { category: LookupCategory; label: string; is_interaction?: boolean }) => api.post("/config/lookups", p));
 export const useUpdateLookup = () =>
-  useConfigMutation(({ id, ...p }: { id: string; label?: string; is_active?: boolean }) => api.patch(`/config/lookups/${id}`, p));
-export const useCreateDimension = () =>
-  useConfigMutation((p: { name: string; description?: string | null; is_mandatory: boolean; values: string[] }) =>
-    api.post<Dimension>("/config/dimensions", p)
-  );
-export const useUpdateDimension = () =>
-  useConfigMutation(({ id, ...p }: { id: string } & Partial<Omit<Dimension, "values">>) =>
-    api.patch(`/config/dimensions/${id}`, p)
-  );
-export const useReorderDimensions = () => useConfigMutation((ids: string[]) => api.put("/config/dimensions/order", { ids }));
-export const useCreateDimensionValue = () =>
-  useConfigMutation(({ dimensionId, label }: { dimensionId: string; label: string }) =>
-    api.post(`/config/dimensions/${dimensionId}/values`, { label })
-  );
-export const useUpdateDimensionValue = () =>
-  useConfigMutation(({ dimensionId, id, ...p }: { dimensionId: string; id: string; label?: string; is_active?: boolean }) =>
-    api.patch(`/config/dimensions/${dimensionId}/values/${id}`, p)
-  );
-export const useReorderDimensionValues = () =>
-  useConfigMutation(({ dimensionId, ids }: { dimensionId: string; ids: string[] }) =>
-    api.put(`/config/dimensions/${dimensionId}/values/order`, { ids })
+  useConfigMutation(({ id, ...p }: { id: string; label?: string; is_active?: boolean; is_interaction?: boolean }) =>
+    api.patch(`/config/lookups/${id}`, p)
   );
 
-// --- Helpers over the bundle -------------------------------------------
-
-export const activeDimensions = (cfg: ConfigBundle | undefined) => (cfg?.dimensions ?? []).filter((d) => d.is_active);
+// --- Helpers over the bundle -------------------------------------------------------
 
 export const lookupsOf = (cfg: ConfigBundle | undefined, category: LookupCategory, includeInactive = false) =>
   (cfg?.lookups ?? []).filter((l) => l.category === category && (includeInactive || l.is_active));
@@ -124,21 +130,37 @@ export function lookupLabel(cfg: ConfigBundle | undefined, id: string | null | u
   return cfg?.lookups.find((l) => l.id === id)?.label ?? "—";
 }
 
-export function dimensionValueLabel(cfg: ConfigBundle | undefined, valueId: string | null | undefined): string {
-  if (!valueId) return "—";
-  for (const d of cfg?.dimensions ?? []) {
-    const v = d.values.find((x) => x.id === valueId);
-    if (v) return v.label;
-  }
-  return "—";
-}
-
 export const stageById = (cfg: ConfigBundle | undefined, id: string | null | undefined) =>
-  cfg?.stages.find((s) => s.id === id);
+  cfg?.sub_stages.find((s) => s.id === id);
+
+export const stagesOf = (cfg: ConfigBundle | undefined, status: MainStatus, { openOnly = false, includeInactive = false } = {}) =>
+  (cfg?.sub_stages ?? []).filter(
+    (s) => s.main_status === status && (includeInactive || s.is_active) && (!openOnly || s.stage_type === "open")
+  );
+
+/** Fields an Administrator made mandatory from an earlier-or-equal Opportunity sub-stage (mirrors services/initiatives.required_fields). */
+export function requiredFields(cfg: ConfigBundle | undefined, stageId: string): Set<string> {
+  const out = new Set<string>();
+  const target = stageById(cfg, stageId);
+  if (!target || target.main_status !== "Opportunity" || target.stage_type === "lost") return out;
+  for (const s of stagesOf(cfg, "Opportunity", { includeInactive: true })) {
+    if (s.sort_order <= target.sort_order && s.stage_type !== "lost") {
+      if (s.close_date_required) out.add("expected_close_date");
+      if (s.business_category_required) out.add("business_category_id");
+      if (s.line_items_required) out.add("line_items");
+    }
+  }
+  return out;
+}
 
 export function currentFy(cfg: ConfigBundle | undefined): FinancialYear | undefined {
   if (!cfg) return undefined;
-  return cfg.financial_years.find((f) => f.id === cfg.settings.current_fy_id) ?? cfg.financial_years[0];
+  const today = todayIso();
+  return (
+    cfg.financial_years.find((f) => f.id === cfg.settings.current_fy_id) ??
+    cfg.financial_years.find((f) => f.start_date <= today && today <= f.end_date) ??
+    cfg.financial_years[cfg.financial_years.length - 1]
+  );
 }
 
 export type Period = { key: string; label: string; start: string; end: string };
@@ -166,21 +188,16 @@ export function periodOptions(cfg: ConfigBundle | undefined): { value: string; l
   const out = [{ value: "", label: "All periods" }];
   for (const fy of cfg?.financial_years ?? []) {
     out.push({ value: fy.id, label: fy.label });
-    for (const q of fyQuarters(fy)) out.push({ value: q.key, label: `   ${q.label}` });
+    for (const q of fyQuarters(fy)) out.push({ value: q.key, label: `   ${q.label}` });
   }
   return out;
 }
 
-export function periodLabel(cfg: ConfigBundle | undefined, key: string | undefined): string {
-  if (!key) return "All periods";
-  return periodOptions(cfg).find((o) => o.value === key)?.label.trim() ?? key;
-}
-
-/** The FY quarter containing today, if any. */
-export function currentQuarter(cfg: ConfigBundle | undefined): Period | undefined {
+export function currentQuarterNumber(cfg: ConfigBundle | undefined): number | undefined {
   const fy = currentFy(cfg);
-  const today = toIso(new Date());
-  return fy ? fyQuarters(fy).find((q) => q.start <= today && today <= q.end) : undefined;
+  const today = todayIso();
+  const idx = fy ? fyQuarters(fy).findIndex((q) => q.start <= today && today <= q.end) : -1;
+  return idx >= 0 ? idx + 1 : undefined;
 }
 
 export function todayIso(): string {

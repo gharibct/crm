@@ -54,7 +54,7 @@ export function PaginationBar({
                 className={cn(
                   "rounded-md border px-3 py-1.5 font-semibold",
                   page === currentPage
-                    ? "border-[#1a6fc4] bg-[#1a6fc4] text-white"
+                    ? "border-link bg-link text-white"
                     : "border-slate-200 text-slate-600 hover:bg-slate-50"
                 )}
               >

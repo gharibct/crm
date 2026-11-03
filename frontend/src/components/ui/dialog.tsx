@@ -54,7 +54,7 @@ function DialogContent({
         {showClose ? (
           <DialogPrimitive.Close
             data-slot="dialog-close-icon"
-            className="absolute top-4 right-4 rounded-md p-1 text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-600 focus-visible:ring-2 focus-visible:ring-[#1a6fc4]"
+            className="absolute top-4 right-4 rounded-md p-1 text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-600 focus-visible:ring-2 focus-visible:ring-link"
           >
             <X className="size-4" />
             <span className="sr-only">Close</span>

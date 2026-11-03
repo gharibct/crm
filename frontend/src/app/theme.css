@@ -1,0 +1,263 @@
+/*
+ * CRMpulse theme: the ONLY place colours are defined.
+ *
+ * Every `--color-<name>` below becomes a Tailwind utility (`bg-<name>`, `text-<name>`,
+ * `border-<name>`, `ring-<name>/20`, ...) and a CSS variable (`var(--color-<name>)`) for
+ * inline styles and chart fills. Components must use these names, never hex values
+ * (ESLint rejects `#rrggbb` in source). To re-brand, edit the values here only.
+ *
+ * `static` makes Tailwind emit every variable, including ones read only through var()
+ * (the global error page).
+ */
+
+@theme static {
+  /* ---- Brand ---------------------------------------------------------------- */
+  --color-brand: #0f766e; /* primary teal: buttons, app name, selected chips (white text) */
+  --color-brand-hover: #0d9488; /* hover background */
+  --color-link: #0f766e; /* text links, Reset / Clear actions */
+  --color-highlight: #0d9488; /* accent icons, card accent bar */
+  --color-label-pill: #0f766e; /* definition-list label pills (white text) */
+
+  /* ---- Page surfaces -------------------------------------------------------- */
+  --color-page-bg: #f8faf9; /* page background */
+  --color-surface: #ffffff; /* cards / panels */
+  --color-line: #e2e8f0; /* borders / dividers */
+
+  /* ---- Text ----------------------------------------------------------------- */
+  --color-ink: #0f172a; /* primary text */
+  --color-ink-muted: #64748b; /* secondary text, icons, empty-table text */
+
+  /* ---- Sidebar (left menu) -------------------------------------------------- */
+  --color-nav-bg: #064e52;
+  --color-nav-fg: #ffffff; /* white text on dark teal */
+  --color-nav-hover: #0d9488; /* top-level item hover */
+  --color-nav-active: #14b8a6; /* selected top-level item (solid pill) */
+  --color-nav-active-fg: #042f2e; /* dark text on the bright active pill, for contrast */
+  --color-nav-badge: #dc2626; /* overdue count badge */
+  --color-nav-section: #8fb3b0; /* section labels: DASHBOARDS, SALES, ... */
+
+  /* ---- Form fields ---------------------------------------------------------- */
+  --color-field-fg: #0f172a;
+  --color-field-bg: #ffffff;
+  --color-field-border: #cbd5e1;
+  --color-field-hover-bg: #f8faf9;
+  --color-field-hover-border: #5eaaa3;
+  --color-field-focus: #0d9488; /* input focus border */
+  --color-field-placeholder: #718096;
+  --color-field-icon: #64748b;
+  --color-field-disabled-fg: #98a2b3;
+  --color-field-disabled-bg: #f1f3f5;
+  --color-field-disabled-border: #e2e8f0;
+  --color-field-invalid: #dc2626;
+
+  /* ---- Tables --------------------------------------------------------------- */
+  --color-table-border: #e2e8f0;
+  --color-table-head-bg: #e6fffa;
+  --color-table-head-border: #99f6e4;
+  --color-table-head-fg: #115e59;
+  --color-table-head-separator: #ffffff;
+  --color-table-divider: #e2e8f0;
+  --color-table-row-alt: #f8faf9;
+  --color-table-row-hover: #f0fdfa;
+
+  /* ---- Status tones (badges, notices) --------------------------------------- */
+  --color-success: #16a34a;
+  --color-success-soft: #f0fdf4;
+  --color-warning: #d97706;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fef2f2;
+  --color-info: #0f766e;
+  --color-info-soft: #f0fdfa;
+
+  /* ---- Filter chips --------------------------------------------------------- */
+  --color-chip-fg: #0f766e;
+  --color-chip-bg: #f0fdfa;
+  --color-chip-border: #99f6e4;
+  --color-chip-hover-fg: #115e59;
+  --color-chip-hover-bg: #ccfbf1;
+  --color-chip-hover-border: #5eead4;
+
+  /* ---- Login screen --------------------------------------------------------- */
+  --color-login-from: #064e52;
+  --color-login-to: #042f2e;
+  --color-login-button: #0f766e;
+  --color-login-button-hover: #0d9488;
+
+  /* ---- Pipeline & Forecast (forecast categories, gross / weighted bars) ---- */
+  --color-forecast-won: #134e4a;
+  --color-forecast-commit: #2a9d8f;
+  --color-forecast-best: #f2b544;
+  --color-forecast-pipeline: #cbd5e1;
+  --color-forecast-commit-soft: #ccfbf1; /* category pills */
+  --color-forecast-commit-fg: #115e59;
+  --color-forecast-best-soft: #fef3c7;
+  --color-forecast-best-fg: #92400e;
+  --color-bar-gross: #b7e4de;
+  --color-bar-weighted: #0f766e;
+  --color-bar-track: #f1f5f7;
+
+  /* ---- Sales Performance (attainment bars, year-on-year) ------------------- */
+  --color-perf-met: #0f766e; /* quarter / row met its target */
+  --color-perf-below: #e07b39; /* below target or behind pace */
+  --color-perf-progress: #7fcdc1; /* current period, on pace */
+  --color-perf-prior: #cbd5e1; /* previous financial year */
+  --color-perf-won: #0f766e;
+  --color-perf-lost: #e07b39;
+
+  /* ---- Neutral and accent scales ------------------------------------------- */
+  /* Tailwind's defaults, declared here so `slate-*`, `red-*`, ... classes are
+     retinted from this file too. */
+  --color-slate-50: oklch(98.4% 0.003 247.858);
+  --color-slate-100: oklch(96.8% 0.007 247.896);
+  --color-slate-200: oklch(92.9% 0.013 255.508);
+  --color-slate-300: oklch(86.9% 0.022 252.894);
+  --color-slate-400: oklch(70.4% 0.04 256.788);
+  --color-slate-500: oklch(55.4% 0.046 257.417);
+  --color-slate-600: oklch(44.6% 0.043 257.281);
+  --color-slate-700: oklch(37.2% 0.044 257.287);
+  --color-slate-800: oklch(27.9% 0.041 260.031);
+  --color-slate-900: oklch(20.8% 0.042 265.755);
+  --color-slate-950: oklch(12.9% 0.042 264.695);
+
+  --color-red-50: oklch(97.1% 0.013 17.38);
+  --color-red-100: oklch(93.6% 0.032 17.717);
+  --color-red-200: oklch(88.5% 0.062 18.334);
+  --color-red-300: oklch(80.8% 0.114 19.571);
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-red-500: oklch(63.7% 0.237 25.331);
+  --color-red-600: oklch(57.7% 0.245 27.325);
+  --color-red-700: oklch(50.5% 0.213 27.518);
+  --color-red-800: oklch(44.4% 0.177 26.899);
+  --color-red-900: oklch(39.6% 0.141 25.723);
+  --color-red-950: oklch(25.8% 0.092 26.042);
+
+  --color-orange-50: oklch(98% 0.016 73.684);
+  --color-orange-100: oklch(95.4% 0.038 75.164);
+  --color-orange-200: oklch(90.1% 0.076 70.697);
+  --color-orange-300: oklch(83.7% 0.128 66.29);
+  --color-orange-400: oklch(75% 0.183 55.934);
+  --color-orange-500: oklch(70.5% 0.213 47.604);
+  --color-orange-600: oklch(64.6% 0.222 41.116);
+  --color-orange-700: oklch(55.3% 0.195 38.402);
+  --color-orange-800: oklch(47% 0.157 37.304);
+  --color-orange-900: oklch(40.8% 0.123 38.172);
+  --color-orange-950: oklch(26.6% 0.079 36.259);
+
+  --color-amber-50: oklch(98.7% 0.022 95.277);
+  --color-amber-100: oklch(96.2% 0.059 95.617);
+  --color-amber-200: oklch(92.4% 0.12 95.746);
+  --color-amber-300: oklch(87.9% 0.169 91.605);
+  --color-amber-400: oklch(82.8% 0.189 84.429);
+  --color-amber-500: oklch(76.9% 0.188 70.08);
+  --color-amber-600: oklch(66.6% 0.179 58.318);
+  --color-amber-700: oklch(55.5% 0.163 48.998);
+  --color-amber-800: oklch(47.3% 0.137 46.201);
+  --color-amber-900: oklch(41.4% 0.112 45.904);
+  --color-amber-950: oklch(27.9% 0.077 45.635);
+
+  --color-emerald-50: oklch(97.9% 0.021 166.113);
+  --color-emerald-100: oklch(95% 0.052 163.051);
+  --color-emerald-200: oklch(90.5% 0.093 164.15);
+  --color-emerald-300: oklch(84.5% 0.143 164.978);
+  --color-emerald-400: oklch(76.5% 0.177 163.223);
+  --color-emerald-500: oklch(69.6% 0.17 162.48);
+  --color-emerald-600: oklch(59.6% 0.145 163.225);
+  --color-emerald-700: oklch(50.8% 0.118 165.612);
+  --color-emerald-800: oklch(43.2% 0.095 166.913);
+  --color-emerald-900: oklch(37.8% 0.077 168.94);
+  --color-emerald-950: oklch(26.2% 0.051 172.552);
+
+  --color-blue-50: oklch(97% 0.014 254.604);
+  --color-blue-100: oklch(93.2% 0.032 255.585);
+  --color-blue-200: oklch(88.2% 0.059 254.128);
+  --color-blue-300: oklch(80.9% 0.105 251.813);
+  --color-blue-400: oklch(70.7% 0.165 254.624);
+  --color-blue-500: oklch(62.3% 0.214 259.815);
+  --color-blue-600: oklch(54.6% 0.245 262.881);
+  --color-blue-700: oklch(48.8% 0.243 264.376);
+  --color-blue-800: oklch(42.4% 0.199 265.638);
+  --color-blue-900: oklch(37.9% 0.146 265.522);
+  --color-blue-950: oklch(28.2% 0.091 267.935);
+
+  --color-violet-50: oklch(96.9% 0.016 293.756);
+  --color-violet-100: oklch(94.3% 0.029 294.588);
+  --color-violet-200: oklch(89.4% 0.057 293.283);
+  --color-violet-300: oklch(81.1% 0.111 293.571);
+  --color-violet-400: oklch(70.2% 0.183 293.541);
+  --color-violet-500: oklch(60.6% 0.25 292.717);
+  --color-violet-600: oklch(54.1% 0.281 293.009);
+  --color-violet-700: oklch(49.1% 0.27 292.581);
+  --color-violet-800: oklch(43.2% 0.232 292.759);
+  --color-violet-900: oklch(38% 0.189 293.745);
+  --color-violet-950: oklch(28.3% 0.141 291.089);
+}
+
+/* ---- shadcn/ui base tokens (mapped to utilities in globals.css) --------------- */
+:root {
+  --background: var(--color-page-bg);
+  --foreground: var(--color-ink);
+  --card: var(--color-surface);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-ink);
+  --primary: var(--color-brand); /* primary buttons: brand teal, white text */
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: var(--color-ink);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: var(--color-ink-muted);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-danger);
+  --border: var(--color-line);
+  --input: var(--color-line);
+  --ring: var(--color-field-focus);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}

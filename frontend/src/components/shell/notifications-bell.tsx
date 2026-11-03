@@ -45,7 +45,7 @@ export function NotificationsBell() {
         >
           <Bell className="size-5" />
           {unread > 0 ? (
-            <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-[#1a6fc4] px-1 text-[10px] font-bold text-white">
+            <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-link px-1 text-[10px] font-bold text-white">
               {unread > 99 ? "99+" : unread}
             </span>
           ) : null}
@@ -58,7 +58,7 @@ export function NotificationsBell() {
             type="button"
             onClick={() => markAll.mutate()}
             disabled={unread === 0 || markAll.isPending}
-            className="text-xs font-semibold text-[#1a6fc4] hover:underline disabled:text-slate-400 disabled:no-underline"
+            className="text-xs font-semibold text-link hover:underline disabled:text-slate-400 disabled:no-underline"
           >
             Mark all read
           </button>
@@ -82,7 +82,7 @@ export function NotificationsBell() {
                     <span
                       className={cn(
                         "mt-1.5 size-2 shrink-0 rounded-full",
-                        n.read_at === null ? "bg-[#1a6fc4]" : "bg-transparent"
+                        n.read_at === null ? "bg-link" : "bg-transparent"
                       )}
                     />
                     <span className="min-w-0 flex-1">
@@ -105,7 +105,7 @@ export function NotificationsBell() {
           <Link
             href="/notifications"
             onClick={() => setOpen(false)}
-            className="text-xs font-semibold text-[#1a6fc4] hover:underline"
+            className="text-xs font-semibold text-link hover:underline"
           >
             See all &rarr;
           </Link>

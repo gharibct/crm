@@ -1,137 +1,125 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
 
-// Mirrors backend/app/schemas/engagement.py (activities + tasks).
+// Mirrors backend/app/schemas/engagement.py: Sales Activities (primary context
+// Account or Sales Initiative) and Tasks.
 
-export type ContextType = "opportunity" | "account" | "lead" | "interest";
-export const CONTEXT_LABELS: Record<ContextType, string> = {
-  opportunity: "Opportunity",
-  account: "Account",
-  lead: "Lead",
-  interest: "Sales Interest",
-};
-export const CONTEXT_ROUTES: Record<ContextType, string> = {
-  opportunity: "/opportunities",
-  account: "/accounts",
-  lead: "/leads",
-  interest: "/interests",
-};
+export type ContextType = "account" | "initiative";
+export const CONTEXT_LABELS: Record<ContextType, string> = { account: "Account", initiative: "Sales Initiative" };
 
 export type Activity = {
   id: string;
+  code: string;
   type_id: string;
+  type_label: string;
   purpose_id: string | null;
+  purpose_label: string;
   subject: string;
-  activity_at: string;
   context_type: ContextType;
-  context_id: string;
-  context_label: string;
+  account_id: string;
+  account_name: string;
+  initiative_id: string | null;
+  initiative_label: string;
+  activity_at: string;
+  owner_id: string;
+  owner_name: string;
+  contacts: { id: string; name: string; status: string }[];
   notes: string | null;
-  remarks: string | null;
-  created_by: string;
-  created_by_name: string;
-  created_at: string;
-  updated_at: string;
+  follow_up_required: boolean;
+  task_count: number;
   can_edit: boolean;
+  editable_until: string | null;
+  created_at: string;
 };
 
 export type ActivityPayload = {
   type_id: string;
   purpose_id?: string | null;
   subject: string;
-  activity_at: string;
   context_type: ContextType;
-  context_id: string;
+  account_id?: string | null;
+  initiative_id?: string | null;
+  activity_at: string;
+  contact_ids: string[];
   notes?: string | null;
-  remarks?: string | null;
-};
-
-export type ActivityQuery = {
-  contextType?: ContextType;
-  contextId?: string;
-  accountId?: string;
-  typeId?: string;
-  createdBy?: string;
-  when?: "upcoming" | "past" | "";
-  search?: string;
-  skip: number;
-  limit: number;
+  follow_up_required: boolean;
 };
 
 export const TASK_STATUSES = ["Not Started", "In Progress", "Completed", "Cancelled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
-export const TASK_PRIORITIES = ["High", "Medium", "Low"] as const;
-export type TaskPriority = (typeof TASK_PRIORITIES)[number];
-export const DEPARTMENTS = ["Sales", "Presales", "Delivery", "Finance", "Legal", "Other"] as const;
-export type Department = (typeof DEPARTMENTS)[number];
 
 export type Task = {
   id: string;
+  code: string;
   title: string;
   description: string | null;
+  account_id: string | null;
+  account_name: string;
+  initiative_id: string | null;
+  initiative_label: string;
+  source_activity_id: string | null;
+  source_activity_label: string;
+  parent_task_id: string | null;
+  parent_task_label: string;
   assignee_id: string;
   assignee_name: string;
-  department: Department;
+  assigned_by: string;
+  assigned_by_name: string;
   due_date: string;
-  priority: TaskPriority;
   status: TaskStatus;
-  is_overdue: boolean;
-  context_type: ContextType | null;
-  context_id: string | null;
-  context_label: string;
-  created_by: string;
-  created_by_name: string;
   completed_at: string | null;
+  remarks: string | null;
+  is_overdue: boolean;
+  can_edit: boolean;
+  can_progress: boolean;
   created_at: string;
   updated_at: string;
-  can_delete: boolean;
 };
 
 export type TaskPayload = {
   title: string;
   description?: string | null;
-  assignee_id?: string | null;
-  department: Department;
+  account_id?: string | null;
+  initiative_id?: string | null;
+  source_activity_id?: string | null;
+  parent_task_id?: string | null;
+  assignee_id: string;
   due_date: string;
-  priority: TaskPriority;
-  status: TaskStatus;
-  context_type?: ContextType | null;
-  context_id?: string | null;
+  remarks?: string | null;
+  status?: TaskStatus;
 };
 
-export type TaskView = "mine" | "assigned" | "overdue" | "week" | "open" | "done" | "";
-
-function qs(params: Record<string, string | number | undefined | null>): string {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
-  return p.toString();
-}
+export type TaskView = "mine" | "assigned" | "open" | "overdue" | "done" | "";
 
 function useInvalidating<V, R>(fn: (v: V) => Promise<R>) {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn: fn, onSuccess: () => queryClient.invalidateQueries() });
 }
 
-export function useActivities(q: ActivityQuery) {
+function useListQuery<T>(path: string, key: string, f: UrlFilter, skip: number, limit: number) {
   return useQuery({
-    queryKey: ["activities", "list", q],
-    queryFn: () =>
-      api.get<Page<Activity>>(
-        `/activities?${qs({
-          context_type: q.contextType,
-          context_id: q.contextId,
-          account_id: q.accountId,
-          type_id: q.typeId,
-          created_by: q.createdBy,
-          when: q.when,
-          search: q.search?.trim(),
-          skip: q.skip,
-          limit: q.limit,
-        })}`
-      ),
+    queryKey: [key, "list", toQuery(f, ["open", "tab"]).toString(), skip, limit],
+    queryFn: () => {
+      // Tasks use `view` (mine / assigned / ...) server-side, so it is not skipped here.
+      const p = toQuery(f, ["open", "tab"]);
+      p.set("skip", String(skip));
+      p.set("limit", String(limit));
+      return api.get<Page<T>>(`${path}?${p.toString()}`);
+    },
     placeholderData: keepPreviousData,
   });
+}
+
+export const useActivities = (f: UrlFilter, skip: number, limit: number) => useListQuery<Activity>("/activities", "activities", f, skip, limit);
+export const useTasks = (f: UrlFilter, skip: number, limit: number) => useListQuery<Task>("/tasks", "tasks", f, skip, limit);
+
+export function useActivity(id: string | null) {
+  return useQuery({ queryKey: ["activities", "one", id], queryFn: () => api.get<Activity>(`/activities/${id}`), enabled: !!id });
+}
+export function useTask(id: string | null) {
+  return useQuery({ queryKey: ["tasks", "one", id], queryFn: () => api.get<Task>(`/tasks/${id}`), enabled: !!id });
 }
 
 export const useCreateActivity = () => useInvalidating((p: ActivityPayload) => api.post<Activity>("/activities", p));
@@ -139,39 +127,10 @@ export const useUpdateActivity = () =>
   useInvalidating(({ id, ...p }: { id: string } & Partial<ActivityPayload>) => api.patch<Activity>(`/activities/${id}`, p));
 export const useDeleteActivity = () => useInvalidating((id: string) => api.delete<void>(`/activities/${id}`));
 
-export function useTasks(q: { view?: TaskView; contextType?: ContextType; contextId?: string; search?: string; skip: number; limit: number }) {
-  return useQuery({
-    queryKey: ["tasks", "list", q],
-    queryFn: () =>
-      api.get<Page<Task>>(
-        `/tasks?${qs({
-          view: q.view,
-          context_type: q.contextType,
-          context_id: q.contextId,
-          search: q.search?.trim(),
-          skip: q.skip,
-          limit: q.limit,
-        })}`
-      ),
-    placeholderData: keepPreviousData,
-  });
-}
-
-export type TaskSummary = {
-  my_open: number;
-  my_overdue: number;
-  open: number;
-  in_progress: number;
-  overdue: number;
-  completed_30d: number;
-};
+export type TaskSummary = { my_open: number; my_overdue: number; open: number; in_progress: number; overdue: number; completed_30d: number };
 
 export function useTaskSummary() {
-  return useQuery({
-    queryKey: ["tasks", "summary"],
-    queryFn: () => api.get<TaskSummary>("/tasks/summary"),
-    staleTime: 60_000,
-  });
+  return useQuery({ queryKey: ["tasks", "summary"], queryFn: () => api.get<TaskSummary>("/tasks/summary"), staleTime: 60_000 });
 }
 
 export const useCreateTask = () => useInvalidating((p: TaskPayload) => api.post<Task>("/tasks", p));

@@ -57,12 +57,12 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
   const visibleItems = pageSize ? items.slice(effectiveSkip, effectiveSkip + pageSize) : items;
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-[#D0D9E2]">
+    <div className="overflow-x-auto rounded-lg border border-table-border">
       <table className="w-full text-sm">
         <thead>
           <tr
             className={cn(
-              "border-b border-[#8EBBE0] bg-[#D6E9F8] text-left text-xs font-bold tracking-wide text-[#205889] uppercase",
+              "border-b border-table-head-border bg-table-head-bg text-left text-xs font-bold tracking-wide text-table-head-fg uppercase",
               headerClassName
             )}
           >
@@ -77,12 +77,12 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
             {showActions ? <th className="px-4 py-3 text-right">Actions</th> : null}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#E4E9EE] text-[#172033]">
+        <tbody className="divide-y divide-table-divider text-ink">
           {items.length === 0 ? (
             <tr>
               <td
                 colSpan={columns.length + (showActions ? 1 : 0)}
-                className="px-4 py-6 text-center text-[#526273]"
+                className="px-4 py-6 text-center text-ink-muted"
               >
                 {emptyLabel}
               </td>
@@ -94,7 +94,7 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
                 data-row-key={item.id}
                 onClick={onRowClick ? () => onRowClick(item) : undefined}
                 className={cn(
-                  "bg-white even:bg-[#F8FAFB] hover:bg-[#EDF3F7]",
+                  "bg-white even:bg-table-row-alt hover:bg-table-row-hover",
                   onRowClick && "cursor-pointer"
                 )}
               >
@@ -123,7 +123,7 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
                           type="button"
                           onClick={() => onEdit(item)}
                           aria-label="Edit row"
-                          className="rounded-md p-1.5 text-[#526273] hover:bg-[#EDF3F7] hover:text-[#1a6fc4]"
+                          className="rounded-md p-1.5 text-ink-muted hover:bg-table-row-hover hover:text-link"
                         >
                           <Pencil className="size-4" />
                         </button>
@@ -133,7 +133,7 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
                           type="button"
                           onClick={() => setPendingDelete(item)}
                           aria-label="Delete row"
-                          className="rounded-md p-1.5 text-[#526273] hover:bg-red-50 hover:text-red-600"
+                          className="rounded-md p-1.5 text-ink-muted hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="size-4" />
                         </button>

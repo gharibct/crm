@@ -12,7 +12,7 @@ export default function LoginPage() {
   return (
     <div className="flex h-dvh flex-1">
       {/* Brand panel: replace the copy and imagery for the product. */}
-      <div className="relative hidden w-1/2 flex-col justify-center overflow-y-auto bg-gradient-to-b from-[#101f33] to-[#0a1521] p-12 lg:flex">
+      <div className="relative hidden w-1/2 flex-col justify-center overflow-y-auto bg-gradient-to-b from-login-from to-login-to p-12 lg:flex">
         <div
           aria-hidden
           className="absolute inset-0 [background-image:radial-gradient(rgba(148,163,184,0.10)_1px,transparent_1px)] [background-size:26px_26px]"

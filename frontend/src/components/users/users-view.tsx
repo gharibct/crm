@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Search } from "lucide-react";
+import { Plus, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { EmptyState } from "@/components/forms/empty-state";
+import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
+import { SectionCard } from "@/components/forms/form-primitives";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { RegisterTable, type RegisterColumn } from "@/components/forms/register-table";
 import { StatusBadge } from "@/components/forms/status-badge";
@@ -73,83 +73,95 @@ export function UsersView() {
   }
 
   const filtered = !!debouncedSearch || !!roleCode || !!active;
+  const resetFilters = () => {
+    setSearch("");
+    setRoleCode("");
+    setActive("");
+    setSkip(0);
+  };
 
   return (
     <main className="flex-1 bg-slate-50 p-8">
       <div className="mx-auto max-w-6xl">
-        <PageBreadcrumb items={[{ label: "Users" }]} />
-        <div className="mt-3 flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-slate-900">Users</h1>
-          <Button onClick={() => setDrawer({ open: true, user: null })}>
-            <Plus className="size-4" />
-            New user
-          </Button>
+        <PageBreadcrumb items={[{ label: "Setup" }, { label: "Users & Roles" }]} />
+        <div className="mt-3">
+          <h1 className="text-2xl font-bold text-slate-900">Users &amp; Roles</h1>
+          <p className="mt-1 text-sm text-slate-500">Create users and assign their role. Team and Head mappings are done on Sales Structure.</p>
         </div>
         <PageBanner />
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <div className="relative w-72">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              aria-label="Search users"
-              placeholder="Search name, email or username…"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setSkip(0);
-              }}
-              className="h-11 pl-9"
-            />
-          </div>
-          <NativeSelect
-            aria-label="Filter by role"
-            value={roleCode}
-            onChange={(e) => {
-              setRoleCode(e.target.value);
-              setSkip(0);
-            }}
-            className="w-44"
+        <div className="mt-6">
+          <SectionCard
+            icon={Users}
+            title="User Directory"
+            aside={
+              <Button
+                onClick={() => setDrawer({ open: true, user: null })}
+                className="h-10 gap-2 bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-hover"
+              >
+                <Plus className="size-4" />
+                Add User
+              </Button>
+            }
           >
-            <option value="">All roles</option>
-            {roles.data?.map((r) => (
-              <option key={r.id} value={r.code}>
-                {roleDisplayName(r)}
-              </option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="Filter by status"
-            value={active}
-            onChange={(e) => {
-              setActive(e.target.value as "true" | "false" | "");
-              setSkip(0);
-            }}
-            className="w-40"
-          >
-            <option value="">Any status</option>
-            <option value="true">Active</option>
-            <option value="false">Inactive</option>
-          </NativeSelect>
-        </div>
-
-        <div className="mt-4">
-          {query.isError ? (
-            <QueryErrorState error={query.error} onRetry={() => query.refetch()} />
-          ) : query.isPending ? (
-            <p className="py-12 text-center text-slate-500">Loading users…</p>
-          ) : users.length === 0 && !filtered ? (
-            <EmptyState>No users yet. Add the first one.</EmptyState>
-          ) : (
-            <>
-              <RegisterTable
-                items={users}
-                columns={columns}
-                emptyLabel="No users match your filters."
-                onEdit={(user) => setDrawer({ open: true, user })}
+            <FilterToolbar active={filtered} onReset={resetFilters}>
+              <SearchFilter
+                aria-label="Search users"
+                placeholder="Search name, username or email…"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setSkip(0);
+                }}
               />
-              <PaginationBar skip={skip} limit={PAGE_SIZE} total={query.data?.total ?? 0} onPageChange={setSkip} />
-            </>
-          )}
+              <SelectFilter
+                width="lg"
+                aria-label="Role filter"
+                value={roleCode}
+                onChange={(e) => {
+                  setRoleCode(e.target.value);
+                  setSkip(0);
+                }}
+              >
+                <option value="">Role [All]</option>
+                {roles.data?.map((r) => (
+                  <option key={r.id} value={r.code}>
+                    {roleDisplayName(r)}
+                  </option>
+                ))}
+              </SelectFilter>
+              <SelectFilter
+                aria-label="Active filter"
+                value={active}
+                onChange={(e) => {
+                  setActive(e.target.value as "true" | "false" | "");
+                  setSkip(0);
+                }}
+              >
+                <option value="">Active [All]</option>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+              </SelectFilter>
+            </FilterToolbar>
+
+            {query.isError ? (
+              <QueryErrorState error={query.error} onRetry={() => query.refetch()} />
+            ) : query.isPending ? (
+              <p className="py-12 text-center text-slate-500">Loading users…</p>
+            ) : users.length === 0 && !filtered ? (
+              <EmptyState>No users yet. Add the first one.</EmptyState>
+            ) : (
+              <>
+                <RegisterTable
+                  items={users}
+                  columns={columns}
+                  emptyLabel="No users match your filters."
+                  onEdit={(user) => setDrawer({ open: true, user })}
+                />
+                <PaginationBar skip={skip} limit={PAGE_SIZE} total={query.data?.total ?? 0} onPageChange={setSkip} />
+              </>
+            )}
+          </SectionCard>
         </div>
       </div>
 

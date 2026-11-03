@@ -109,7 +109,7 @@ export function AttachmentsPanel({
               <button
                 type="button"
                 onClick={() => onOpen(a)}
-                className="font-semibold text-[#1a6fc4] hover:underline"
+                className="font-semibold text-link hover:underline"
               >
                 View
               </button>

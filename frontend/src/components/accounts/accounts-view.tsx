@@ -2,142 +2,120 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
+import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
 import { PaginationBar } from "@/components/forms/pagination-bar";
-import { RegisterTable, type RegisterColumn } from "@/components/forms/register-table";
+import { ResourcePicker } from "@/components/forms/resource-picker";
+import { StatusBadge } from "@/components/forms/status-badge";
 import { LoadingState, PageShell } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useAccounts, useContacts, type Account, type Contact } from "@/lib/api/accounts";
+import { useUrlFilter } from "@/hooks/use-url-filter";
+import { ACCOUNT_STATUSES, LIFECYCLE_STATUSES, useAccounts } from "@/lib/api/accounts";
 import { SELLING_ROLES } from "@/lib/api/auth";
-import { useConfig } from "@/lib/api/config";
+import { useSalesStructure } from "@/lib/api/sales-structure";
+import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { useRole } from "@/stores/session";
 import { AccountFormDrawer } from "./account-form-drawer";
-import { ContactFormDrawer } from "./contact-form-drawer";
 
-const PAGE_SIZE = 20;
-
-function useSearchPaging() {
-  const [search, setSearch] = React.useState("");
-  const [skip, setSkip] = React.useState(0);
-  const debounced = useDebouncedValue(search, 300);
-  return {
-    search,
-    debounced,
-    skip,
-    setSkip,
-    onSearch: (v: string) => {
-      setSearch(v);
-      setSkip(0);
-    },
-  };
-}
-
-function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
-  return (
-    <div className="relative mb-4 w-80">
-      <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-      <Input aria-label="Search" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} className="h-11 pl-9" />
-    </div>
-  );
-}
+const PAGE = 25;
 
 export function AccountsView() {
   const router = useRouter();
   const role = useRole();
-  const config = useConfig();
-  const currency = config.data?.settings.base_currency ?? "INR";
-  const s = useSearchPaging();
+  const structure = useSalesStructure().data;
+  const { filter, setFilter, patch } = useUrlFilter();
+  const [skip, setSkip] = React.useState(0);
+  const list = useAccounts(filter, skip, PAGE);
   const [creating, setCreating] = React.useState(false);
-  const list = useAccounts({ search: s.debounced, skip: s.skip, limit: PAGE_SIZE });
   const canCreate = !!role && SELLING_ROLES.includes(role);
-
-  const columns: RegisterColumn<Account>[] = [
-    { key: "name", label: "Account", render: (a) => <span className="font-semibold">{a.name}</span> },
-    { key: "industry", label: "Industry" },
-    { key: "geography", label: "Geography" },
-    { key: "city", label: "City" },
-    { key: "owner_name", label: "Owner" },
-    { key: "contact_count", label: "Contacts", align: "right", render: (a) => a.contact_count },
-    { key: "open_opportunity_count", label: "Open deals", align: "right", render: (a) => a.open_opportunity_count },
-    { key: "open_pipeline", label: "Open pipeline", align: "right", render: (a) => formatMoney(a.open_pipeline, currency) },
-  ];
+  const change = (p: Record<string, string>) => {
+    setSkip(0);
+    patch(p);
+  };
 
   return (
     <PageShell
-      crumbs={[{ label: "Home", href: "/dashboard" }, { label: "Accounts" }]}
+      crumbs={[{ label: "Customers" }, { label: "Accounts" }]}
       title="Accounts"
-      subtitle="Customer organisations, shared across the sales team."
+      subtitle="Prospective and existing customer organizations: status, lifecycle, engagement and value."
       actions={
-        <Button onClick={() => setCreating(true)} disabled={!canCreate} title={canCreate ? undefined : "Only sales roles create accounts"}>
+        <Button onClick={() => setCreating(true)} disabled={!canCreate}>
           <Plus className="size-4" /> New account
         </Button>
       }
     >
-      <SearchBox value={s.search} onChange={s.onSearch} placeholder="Search name, city, industry…" />
-      {list.isError ? (
-        <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
-      ) : list.isPending ? (
+      <FilterToolbar active={Object.values(filter).some(Boolean)} onReset={() => { setSkip(0); setFilter({}); }}>
+        <SearchFilter aria-label="Search" placeholder="Name, code or HQ…" value={filter.search ?? ""} onChange={(e) => change({ search: e.target.value })} />
+        <SelectFilter aria-label="Account Status" value={filter.account_status ?? ""} onChange={(e) => change({ account_status: e.target.value })}>
+          <option value="">Account Status [All]</option>
+          {ACCOUNT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </SelectFilter>
+        <SelectFilter aria-label="Lifecycle" value={filter.lifecycle_status ?? ""} onChange={(e) => change({ lifecycle_status: e.target.value })}>
+          <option value="">Lifecycle [All]</option>
+          {LIFECYCLE_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </SelectFilter>
+        <SelectFilter aria-label="Engagement" value={filter.engagement_status ?? ""} onChange={(e) => change({ engagement_status: e.target.value })}>
+          <option value="">Engagement [All]</option>
+          <option value="Active">Active</option>
+          <option value="Dormant">Dormant</option>
+        </SelectFilter>
+        <SelectFilter aria-label="Geography" value={filter.geography_id ?? ""} onChange={(e) => change({ geography_id: e.target.value })}>
+          <option value="">Geography [All]</option>
+          {(structure?.geographies ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </SelectFilter>
+        <div className="w-52">
+          <ResourcePicker className="h-9 text-sm" value={filter.owner_id || null} onChange={(id) => change({ owner_id: id ?? "" })} placeholder="Owner [All]" activeOnly={false} />
+        </div>
+      </FilterToolbar>
+      {list.isLoading ? (
         <LoadingState />
-      ) : list.data.total === 0 && !s.debounced ? (
-        <EmptyState>No accounts yet.</EmptyState>
+      ) : list.isError ? (
+        <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
+      ) : !list.data?.items.length ? (
+        <EmptyState>No accounts match these filters.</EmptyState>
       ) : (
         <>
-          <RegisterTable items={list.data.items} columns={columns} emptyLabel="No accounts match." onRowClick={(a) => router.push(`/accounts/${a.id}`)} />
-          <PaginationBar skip={s.skip} limit={PAGE_SIZE} total={list.data.total} onPageChange={s.setSkip} />
+          <div className="overflow-x-auto rounded-lg border border-table-border bg-white">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-table-head-border bg-table-head-bg text-left text-xs font-bold tracking-wide text-table-head-fg uppercase">
+                  <th className="px-3 py-3">Account</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3">Lifecycle · Engagement</th>
+                  <th className="px-3 py-3">Owner</th>
+                  <th className="px-3 py-3 text-right">Open pipeline</th>
+                  <th className="px-3 py-3 text-right">Customer Value</th>
+                  <th className="px-3 py-3">Last interaction</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-table-divider">
+                {list.data.items.map((a) => (
+                  <tr key={a.id} className="cursor-pointer hover:bg-slate-50" onClick={() => router.push(`/accounts/${a.id}`)}>
+                    <td className="px-3 py-2.5">
+                      <div className="font-semibold text-slate-900">{a.name}{a.is_strategic ? <span className="ml-2 text-xs font-bold text-violet-700">★ Strategic</span> : null}</div>
+                      <div className="text-xs text-slate-500">{[a.code, a.account_type, a.vertical_name, a.geography_name].filter(Boolean).join(" · ")}</div>
+                    </td>
+                    <td className="px-3 py-2.5"><StatusBadge value={a.account_status} /></td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex flex-wrap gap-1"><StatusBadge value={a.lifecycle_status} /><StatusBadge value={a.engagement_status} /></div>
+                    </td>
+                    <td className="px-3 py-2.5">{a.owner_name}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(a.open_pipeline)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(a.customer_value)}</td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">{a.last_interaction_date ? formatDayMonYear(a.last_interaction_date) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar skip={skip} limit={PAGE} total={list.data.total} onPageChange={setSkip} />
         </>
       )}
       <AccountFormDrawer open={creating} account={null} onClose={() => setCreating(false)} onSaved={(a) => router.push(`/accounts/${a.id}`)} />
-    </PageShell>
-  );
-}
-
-export function ContactsView() {
-  const router = useRouter();
-  const role = useRole();
-  const s = useSearchPaging();
-  const [creating, setCreating] = React.useState(false);
-  const list = useContacts({ search: s.debounced, skip: s.skip, limit: PAGE_SIZE });
-  const canCreate = !!role && SELLING_ROLES.includes(role);
-
-  const columns: RegisterColumn<Contact>[] = [
-    { key: "name", label: "Name", render: (c) => <span className="font-semibold">{c.name}</span> },
-    { key: "designation", label: "Designation" },
-    { key: "account_name", label: "Account" },
-    { key: "email", label: "Email" },
-    { key: "phone", label: "Phone" },
-  ];
-
-  return (
-    <PageShell
-      crumbs={[{ label: "Home", href: "/dashboard" }, { label: "Contacts" }]}
-      title="Contacts"
-      subtitle="People at customer accounts."
-      actions={
-        <Button onClick={() => setCreating(true)} disabled={!canCreate} title={canCreate ? undefined : "Only sales roles create contacts"}>
-          <Plus className="size-4" /> New contact
-        </Button>
-      }
-    >
-      <SearchBox value={s.search} onChange={s.onSearch} placeholder="Search name, email, account…" />
-      {list.isError ? (
-        <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
-      ) : list.isPending ? (
-        <LoadingState />
-      ) : list.data.total === 0 && !s.debounced ? (
-        <EmptyState>No contacts yet.</EmptyState>
-      ) : (
-        <>
-          <RegisterTable items={list.data.items} columns={columns} emptyLabel="No contacts match." onRowClick={(c) => router.push(`/contacts/${c.id}`)} />
-          <PaginationBar skip={s.skip} limit={PAGE_SIZE} total={list.data.total} onPageChange={s.setSkip} />
-        </>
-      )}
-      <ContactFormDrawer open={creating} contact={null} onClose={() => setCreating(false)} />
     </PageShell>
   );
 }

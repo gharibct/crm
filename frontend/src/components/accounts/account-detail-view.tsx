@@ -3,154 +3,193 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
 
-import { RecordActivities } from "@/components/activities/activity-timeline";
+import { ActivityTimeline } from "@/components/activities/activity-timeline";
 import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
-import { EmptyState } from "@/components/forms/empty-state";
-import { RegisterTable, type RegisterColumn } from "@/components/forms/register-table";
+import { Field } from "@/components/forms/form-primitives";
 import { StatusBadge } from "@/components/forms/status-badge";
-import { Card, InfoList, KpiRow, KpiTile, LoadingState, PageShell, ScreenState, StageBadge, Tabs } from "@/components/shared/page-shell";
+import { InitiativeTable } from "@/components/initiatives/initiatives-view";
+import { OrderList } from "@/components/orders/order-list";
+import { HistoryPanel } from "@/components/shared/history-panel";
+import { Card, InfoList, KpiRow, KpiTile, LoadingState, PageShell, ScreenState, Tabs } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { RecordTasks } from "@/components/tasks/task-list";
+import { TaskList } from "@/components/tasks/task-list";
 import { Button } from "@/components/ui/button";
-import { useAccount, useContact, useContacts, useDeleteAccount, useDeleteContact, type Contact } from "@/lib/api/accounts";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { ACCOUNT_STATUSES, useAccount, useChangeAccountStatus, useDeleteAccount, type Account, type AccountStatus } from "@/lib/api/accounts";
+import { ASSIGNING_ROLES, SELLING_ROLES } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
-import { useConfig } from "@/lib/api/config";
-import { useInterests } from "@/lib/api/leads";
-import { opportunitiesHref, useOpportunities } from "@/lib/api/opportunities";
+import { useInitiatives } from "@/lib/api/initiatives";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { usePageBanner } from "@/stores/page-banner";
 import { useRole } from "@/stores/session";
 import { AccountFormDrawer } from "./account-form-drawer";
 import { ContactFormDrawer } from "./contact-form-drawer";
+import { ContactTable } from "./contacts-view";
 
-type Tab = "overview" | "opportunities" | "contacts" | "interests" | "timeline" | "tasks" | "files";
+type Tab = "initiatives" | "contacts" | "activities" | "tasks" | "orders" | "audit" | "files";
 
+/** Account 360°: master data, derived status and values, and every related record. */
 export function AccountDetailView({ id }: { id: string }) {
+  const query = useAccount(id);
+  if (query.isLoading) return <ScreenState><LoadingState /></ScreenState>;
+  if (query.isError || !query.data) return <ScreenState><QueryErrorState error={query.error} onRetry={() => query.refetch()} /></ScreenState>;
+  return <Detail account={query.data} />;
+}
+
+const d = (v: string | null) => (v ? formatDayMonYear(v) : null);
+
+function Detail({ account: a }: { account: Account }) {
   const router = useRouter();
   const role = useRole();
-  const config = useConfig();
-  const currency = config.data?.settings.base_currency ?? "INR";
-  const account = useAccount(id);
-  const [tab, setTab] = React.useState<Tab>("overview");
-  const [editing, setEditing] = React.useState(false);
-  const [confirmDelete, setConfirmDelete] = React.useState(false);
-  const remove = useDeleteAccount();
   const banner = usePageBanner();
-
-  if (account.isError)
-    return (
-      <ScreenState>
-        <QueryErrorState error={account.error} onRetry={() => account.refetch()} />
-      </ScreenState>
-    );
-  if (account.isPending)
-    return (
-      <ScreenState>
-        <LoadingState />
-      </ScreenState>
-    );
-  const a = account.data;
+  const [tab, setTab] = React.useState<Tab>("initiatives");
+  const [editing, setEditing] = React.useState(false);
+  const [statusOpen, setStatusOpen] = React.useState(false);
+  const [contactOpen, setContactOpen] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const remove = useDeleteAccount();
+  const initiatives = useInitiatives({ account_id: a.id }, { skip: 0, limit: 100, sort: "-updated" });
+  const canAssign = !!role && ASSIGNING_ROLES.includes(role);
+  const canSell = !!role && SELLING_ROLES.includes(role);
+  const approved = a.account_status === "Approved";
 
   return (
     <PageShell
-      crumbs={[{ label: "Home", href: "/dashboard" }, { label: "Accounts", href: "/accounts" }, { label: a.name }]}
-      title={a.name}
-      subtitle={[a.industry, a.geography, a.city].filter(Boolean).join(" · ") || undefined}
+      crumbs={[{ label: "Accounts", href: "/accounts" }, { label: a.name }]}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          {a.name}
+          <StatusBadge value={a.account_status} size="lg" />
+          <StatusBadge value={a.lifecycle_status} size="lg" />
+          <StatusBadge value={a.engagement_status} size="lg" />
+          {a.is_strategic ? <span className="text-sm font-bold text-violet-700">★ Strategic</span> : null}
+        </span>
+      }
+      subtitle={[a.code, a.account_type, a.vertical_name, [a.geography_name, a.region_name].filter(Boolean).join(" › "), `Owner ${a.owner_name}`].filter(Boolean).join(" · ")}
       actions={
         <>
-          <Button variant="outline" onClick={() => setEditing(true)}>
-            <Pencil className="size-4" /> Edit
+          <Button variant="outline" onClick={() => setEditing(true)} disabled={!a.can_edit}><Pencil className="size-4" /> Edit</Button>
+          <Button variant="outline" onClick={() => setStatusOpen(true)} disabled={!canAssign} title={canAssign ? undefined : "Sales Manager, Sales Head or Administrator"}>
+            <CheckCircle2 className="size-4" /> Change status
+          </Button>
+          <Button
+            onClick={() => router.push(`/initiatives?create=1&account=${a.id}&account_name=${encodeURIComponent(a.name)}`)}
+            disabled={!approved || !canSell}
+            title={approved ? undefined : "Only Approved accounts can be used in Sales Initiatives"}
+          >
+            <Plus className="size-4" /> New Sales Initiative
           </Button>
           {role === "ADMIN" ? (
-            <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
-              <Trash2 className="size-4" /> Delete
-            </Button>
+            <Button variant="ghost" onClick={() => setDeleting(true)} aria-label="Delete account"><Trash2 className="size-4" /></Button>
           ) : null}
-          <Button asChild>
-            <Link href={`/opportunities?create=1&account=${a.id}&name=${encodeURIComponent(`${a.name} – `)}`}>
-              <Plus className="size-4" /> New opportunity
-            </Link>
-          </Button>
         </>
       }
     >
+      {!approved ? (
+        <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          {a.account_status === "Fresh"
+            ? "This account is Fresh: it must be Approved before it can be used in Sales Initiatives, Activities or other transactions."
+            : "This account is Inactive: it is not available for new transactions. Its history stays accessible."}
+        </p>
+      ) : null}
+
       <KpiRow>
-        <KpiTile tone="blue" label="Open pipeline" value={formatMoney(a.open_pipeline, currency)} onClick={() => router.push(opportunitiesHref({ account_id: a.id, status: "open", dims: {} }))} />
-        <KpiTile tone="violet" label="Open deals" value={a.open_opportunity_count} onClick={() => setTab("opportunities")} />
-        <KpiTile tone="slate" label="Contacts" value={a.contact_count} onClick={() => setTab("contacts")} />
-        <KpiTile tone="slate" label="Owner" value={<span className="text-base">{a.owner_name}</span>} />
+        <KpiTile tone="green" label="Customer Value" value={formatMoney(a.customer_value)} sub={a.customer_since ? `Customer since ${formatDayMonYear(a.customer_since)}` : "Confirmed orders only"} />
+        <KpiTile tone="blue" label="Open pipeline" value={formatMoney(a.open_pipeline)} sub={`${a.open_opportunity_count} open Opportunities`} />
+        <KpiTile tone="amber" label="Weighted pipeline" value={formatMoney(a.weighted_pipeline)} sub="Value × probability" />
+        <KpiTile tone="violet" label="Open order value" value={formatMoney(a.open_order_value)} sub={a.last_order_date ? `Last order ${formatDayMonYear(a.last_order_date)}` : "No orders yet"} />
       </KpiRow>
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-3">
+        <Card title="Account information" className="lg:col-span-2">
+          <InfoList
+            rows={[
+              ["Parent Account", a.parent_account_id ? <Link key="p" href={`/accounts/${a.parent_account_id}`} className="hover:underline">{a.parent_account_name}</Link> : null],
+              ["HQ", a.hq],
+              ["Phone", a.phone],
+              ["Website", a.website],
+              ["Account Currency", a.currency],
+              ["Billing Address", a.billing_address],
+              ["Description", a.description],
+            ]}
+          />
+        </Card>
+        <Card title="Key dates">
+          <InfoList
+            rows={[
+              ["Last interaction", d(a.last_interaction_date)],
+              ["Last won opportunity", d(a.last_won_date)],
+              ["First order", d(a.first_order_date)],
+              ["Last order", d(a.last_order_date)],
+              ["Customer since", d(a.customer_since)],
+              ["Contacts", String(a.contact_count)],
+            ]}
+          />
+          {a.order_value_by_fy.length ? (
+            <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
+              <div className="mb-1 text-xs font-semibold text-slate-500 uppercase">Order value by financial year</div>
+              {a.order_value_by_fy.map((r) => (
+                <div key={r.fy} className="flex justify-between"><span>{r.fy}</span><span className="tabular-nums">{formatMoney(r.value)}</span></div>
+              ))}
+            </div>
+          ) : null}
+        </Card>
+      </div>
+
       <Tabs<Tab>
         tabs={[
-          { id: "overview", label: "Overview" },
-          { id: "opportunities", label: "Opportunities" },
+          { id: "initiatives", label: "Sales Initiatives", count: initiatives.data?.total },
           { id: "contacts", label: "Contacts", count: a.contact_count },
-          { id: "interests", label: "Sales interests" },
-          { id: "timeline", label: "Activity timeline" },
+          { id: "activities", label: "Activity timeline" },
           { id: "tasks", label: "Tasks" },
+          { id: "orders", label: "Orders" },
+          { id: "audit", label: "Audit" },
           { id: "files", label: "Attachments" },
         ]}
         active={tab}
         onChange={setTab}
       />
-      {tab === "overview" ? (
-        <Card title="Details">
-          <InfoList
-            rows={[
-              ["Industry", a.industry],
-              ["Geography", a.geography],
-              ["City", a.city],
-              ["Owner", a.owner_name],
-              ["Email", a.email],
-              ["Phone", a.phone],
-              ["Remarks", a.remarks],
-              ["Created", formatDayMonYear(a.created_at)],
-            ]}
-          />
-        </Card>
+      {tab === "initiatives" ? (
+        initiatives.isLoading ? <LoadingState /> : initiatives.isError ? <QueryErrorState error={initiatives.error} onRetry={() => initiatives.refetch()} /> : initiatives.data?.items.length ? (
+          <InitiativeTable items={initiatives.data.items} compact onOpen={(si) => router.push(`/initiatives/${si.id}`)} />
+        ) : (
+          <p className="py-8 text-center text-slate-500">No Sales Initiatives yet.</p>
+        )
       ) : null}
-      {tab === "opportunities" ? <AccountOpportunities accountId={a.id} currency={currency} /> : null}
-      {tab === "contacts" ? <AccountContacts accountId={a.id} /> : null}
-      {tab === "interests" ? <AccountInterests accountId={a.id} /> : null}
-      {tab === "timeline" ? (
-        <RecordActivities
-          title="Consolidated activity timeline"
-          query={{ accountId: a.id }}
-          readOnly
-          showContext
-        />
-      ) : null}
-      {tab === "tasks" ? <RecordTasks contextType="account" contextId={a.id} label={a.name} /> : null}
-      {tab === "files" ? (
-        <Card>
-          <AttachmentsPanel entityType="account" entityId={a.id} />
-        </Card>
-      ) : null}
-      {tab === "timeline" ? (
-        <div className="mt-4">
-          <RecordActivities title="Log against the account itself" query={{ contextType: "account", contextId: a.id }} preset={{ contextType: "account", contextId: a.id, label: a.name }} />
+      {tab === "contacts" ? (
+        <div>
+          <div className="mb-3 flex justify-end">
+            <Button size="sm" onClick={() => setContactOpen(true)} disabled={!canSell || a.account_status === "Inactive"}><Plus className="size-3.5" /> Add contact</Button>
+          </div>
+          <ContactTable filter={{ account_id: a.id }} showAccount={false} />
         </div>
       ) : null}
+      {tab === "activities" ? (
+        <ActivityTimeline filter={{ account_id: a.id }} preset={{ context_type: "account", account_id: a.id, account_name: a.name }} canLog={approved} />
+      ) : null}
+      {tab === "tasks" ? <TaskList filter={{ account_id: a.id, view: "all" }} preset={{ account_id: a.id, account_name: a.name }} /> : null}
+      {tab === "orders" ? <OrderList filter={{ account_id: a.id }} preset={{ account_id: a.id, account_name: a.name }} /> : null}
+      {tab === "audit" ? <HistoryPanel entityType="account" entityId={a.id} /> : null}
+      {tab === "files" ? <Card><AttachmentsPanel entityType="account" entityId={a.id} /></Card> : null}
 
       <AccountFormDrawer open={editing} account={a} onClose={() => setEditing(false)} />
+      <ContactFormDrawer open={contactOpen} contact={null} accountId={a.id} accountName={a.name} onClose={() => setContactOpen(false)} />
+      <StatusDialog account={a} open={statusOpen} onClose={() => setStatusOpen(false)} />
       <ConfirmationDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
+        open={deleting}
+        onOpenChange={setDeleting}
         title="Delete account?"
-        message="Only accounts with no contacts, deals, interests, converted leads or activities can be deleted."
-        confirmLabel="Delete"
-        confirmVariant="destructive"
+        message="Accounts with Sales Initiatives, Activities, Orders, Contacts or Tasks cannot be deleted; set them Inactive instead."
         onConfirm={() =>
           remove.mutate(a.id, {
-            onSuccess: () => {
-              banner.showSuccess(`${a.name} deleted.`, { persistThroughNavigation: true });
-              router.push("/accounts");
-            },
-            onError: (err) => banner.showError(err instanceof ApiError ? err.message : "Could not delete the account."),
+            onSuccess: () => { banner.showSuccess("Account deleted.", { persistThroughNavigation: true }); router.push("/accounts"); },
+            onError: (err) => { setDeleting(false); banner.showError(err instanceof ApiError ? err.message : "Could not delete the account."); },
           })
         }
       />
@@ -158,170 +197,46 @@ export function AccountDetailView({ id }: { id: string }) {
   );
 }
 
-function AccountOpportunities({ accountId, currency }: { accountId: string; currency: string }) {
-  const router = useRouter();
-  const list = useOpportunities({ account_id: accountId, dims: {} }, { skip: 0, limit: 100, sort: "-created" });
-  if (list.isError) return <QueryErrorState error={list.error} onRetry={() => list.refetch()} />;
-  if (list.isPending) return <LoadingState />;
-  if (!list.data.total) return <EmptyState>No opportunities you can see on this account.</EmptyState>;
-  return (
-    <Card bodyClassName="p-0">
-      <ul className="divide-y divide-slate-100">
-        {list.data.items.map((o) => (
-          <li key={o.id}>
-            <button type="button" onClick={() => router.push(`/opportunities/${o.id}`)} className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-slate-50">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold text-slate-800">{o.name}</span>
-                <span className="block text-xs text-slate-500">
-                  {o.code} · {o.owner_name}
-                </span>
-              </span>
-              <StageBadge name={o.stage_name} color={o.stage_color} />
-              <span className="w-28 text-right font-semibold tabular-nums">{formatMoney(o.value_base, currency)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
-function AccountContacts({ accountId }: { accountId: string }) {
-  const [drawer, setDrawer] = React.useState<{ open: boolean; contact: Contact | null }>({ open: false, contact: null });
-  const list = useContacts({ accountId, skip: 0, limit: 200 });
-  const columns: RegisterColumn<Contact>[] = [
-    { key: "name", label: "Name" },
-    { key: "designation", label: "Designation" },
-    { key: "email", label: "Email" },
-    { key: "phone", label: "Phone" },
-  ];
-  return (
-    <Card
-      title="Contacts"
-      actions={
-        <Button size="sm" onClick={() => setDrawer({ open: true, contact: null })}>
-          <Plus className="size-3.5" /> Add contact
-        </Button>
-      }
-    >
-      {list.isError ? (
-        <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
-      ) : list.isPending ? (
-        <LoadingState />
-      ) : (
-        <RegisterTable items={list.data.items} columns={columns} emptyLabel="No contacts yet." onEdit={(c) => setDrawer({ open: true, contact: c })} />
-      )}
-      <ContactFormDrawer open={drawer.open} contact={drawer.contact} accountId={accountId} onClose={() => setDrawer({ open: false, contact: null })} />
-    </Card>
-  );
-}
-
-function AccountInterests({ accountId }: { accountId: string }) {
-  const list = useInterests({ accountId, skip: 0, limit: 100 });
-  if (list.isError) return <QueryErrorState error={list.error} onRetry={() => list.refetch()} />;
-  if (list.isPending) return <LoadingState />;
-  if (!list.data.total) return <EmptyState>No sales interests you can see on this account.</EmptyState>;
-  return (
-    <Card bodyClassName="p-0">
-      <ul className="divide-y divide-slate-100">
-        {list.data.items.map((i) => (
-          <li key={i.id}>
-            <Link href={`/interests/${i.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
-              <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{i.title}</span>
-              <span className="text-xs text-slate-500">{i.owner_name}</span>
-              <StatusBadge value={i.status} />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
-export function ContactDetailView({ id }: { id: string }) {
-  const router = useRouter();
-  const role = useRole();
-  const contact = useContact(id);
-  const [editing, setEditing] = React.useState(false);
-  const [confirmDelete, setConfirmDelete] = React.useState(false);
-  const remove = useDeleteContact();
+function StatusDialog({ account, open, onClose }: { account: Account; open: boolean; onClose: () => void }) {
+  const change = useChangeAccountStatus();
   const banner = usePageBanner();
-
-  if (contact.isError)
-    return (
-      <ScreenState>
-        <QueryErrorState error={contact.error} onRetry={() => contact.refetch()} />
-      </ScreenState>
-    );
-  if (contact.isPending)
-    return (
-      <ScreenState>
-        <LoadingState />
-      </ScreenState>
-    );
-  const c = contact.data;
-
+  const [status, setStatus] = React.useState<AccountStatus>(account.account_status === "Fresh" ? "Approved" : account.account_status);
+  const [remarks, setRemarks] = React.useState("");
   return (
-    <PageShell
-      crumbs={[{ label: "Home", href: "/dashboard" }, { label: "Contacts", href: "/contacts" }, { label: c.name }]}
-      title={c.name}
-      subtitle={
-        <>
-          {c.designation ? `${c.designation} at ` : ""}
-          <Link href={`/accounts/${c.account_id}`} className="font-semibold text-[#1a6fc4] hover:underline">
-            {c.account_name}
-          </Link>
-        </>
-      }
-      wide={false}
-      actions={
-        <>
-          <Button variant="outline" onClick={() => setEditing(true)}>
-            <Pencil className="size-4" /> Edit
+    <Dialog open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Change Account Status</DialogTitle>
+          <DialogDescription>Approval is an authorized status change. Inactivating keeps all existing records and history.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <Field label="Account Status" htmlFor="acc-status">
+            <NativeSelect id="acc-status" value={status} onChange={(e) => setStatus(e.target.value as AccountStatus)}>
+              {ACCOUNT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </NativeSelect>
+          </Field>
+          <Field label="Remarks" htmlFor="acc-status-remarks">
+            <Textarea id="acc-status-remarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+          </Field>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button
+            disabled={change.isPending || status === account.account_status}
+            onClick={() =>
+              change.mutate(
+                { id: account.id, status, remarks: remarks || null },
+                {
+                  onSuccess: () => { banner.showSuccess(`${account.name} is now ${status}.`); onClose(); },
+                  onError: (err) => banner.showError(err instanceof ApiError ? err.message : "Could not change the status."),
+                }
+              )
+            }
+          >
+            Save status
           </Button>
-          {role === "ADMIN" ? (
-            <Button variant="destructive" onClick={() => setConfirmDelete(true)}>
-              <Trash2 className="size-4" /> Delete
-            </Button>
-          ) : null}
-        </>
-      }
-    >
-      <div className="space-y-5">
-        <Card title="Details">
-          <InfoList
-            rows={[
-              ["Account", c.account_name],
-              ["Designation", c.designation],
-              ["Email", c.email],
-              ["Phone", c.phone],
-              ["Remarks", c.remarks],
-              ["Created", formatDayMonYear(c.created_at)],
-            ]}
-          />
-        </Card>
-        <Card title="Attachments">
-          <AttachmentsPanel entityType="contact" entityId={c.id} />
-        </Card>
-      </div>
-      <ContactFormDrawer open={editing} contact={c} onClose={() => setEditing(false)} />
-      <ConfirmationDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title="Delete contact?"
-        message="Contacts created from a converted lead are kept for that lead's history."
-        confirmLabel="Delete"
-        confirmVariant="destructive"
-        onConfirm={() =>
-          remove.mutate(c.id, {
-            onSuccess: () => {
-              banner.showSuccess(`${c.name} deleted.`, { persistThroughNavigation: true });
-              router.push("/contacts");
-            },
-            onError: (err) => banner.showError(err instanceof ApiError ? err.message : "Could not delete the contact."),
-          })
-        }
-      />
-    </PageShell>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
