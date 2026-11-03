@@ -1,0 +1,15 @@
+.venv/
+node_modules/
+.next/
+*.db
+*.db.*.bak
+storage/
+.env
+.env.local
+test-results/
+playwright-report/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+frontend/next-env.d.ts
