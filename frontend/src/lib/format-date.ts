@@ -27,3 +27,30 @@ export function formatDateTime(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${formatDayMonYear(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)} · ${formatTime(iso)}`;
 }
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function localIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Local calendar date `days` from today, as "YYYY-MM-DD" (due presets, Yesterday). */
+export function isoDaysFromToday(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return localIso(d);
+}
+
+/** The coming Monday (never today), as "YYYY-MM-DD": the "Next week" due preset. */
+export function nextMondayIso(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
+  return localIso(d);
+}
+
+/** "2026-11-05" -> "Thu 5 Nov". */
+export function formatWeekdayDayMon(iso: string): string {
+  const [y, m, day] = iso.slice(0, 10).split("-").map(Number);
+  const d = new Date(y, m - 1, day);
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}

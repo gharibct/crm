@@ -15,7 +15,7 @@ from app.schemas.enums import AgeingBucket, ClosedOutcome, InitiativeState, Main
 from app.services import analytics as svc
 from app.services import initiatives as si_svc
 from app.services import reports as report_svc
-from app.services.excel import workbook_response
+from app.services.excel import csv_response, workbook_response
 from app.services.reference import REPORTING_CURRENCY, load_config
 
 router = APIRouter(tags=["Dashboards & Reports"])
@@ -42,7 +42,8 @@ async def pipeline_opportunities(
     f: svc.DashFilters = Depends(svc.dash_filter_params),
     sub_stage_id: UUID | None = Query(default=None),
     ageing: AgeingBucket | None = Query(default=None, description="Days in the current stage."),
-    attention: bool = Query(default=False, description="Only records past their expected close or stale in stage."),
+    attention: bool = Query(default=False, description="Only records needing attention (no next step, past close, stale, long open)."),
+    long_open: bool = Query(default=False, description="Only records open more than 90 days."),
     sort: PipelineSort = Query(default=PipelineSort.VALUE),
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
@@ -50,7 +51,7 @@ async def pipeline_opportunities(
 ):
     return await svc.pipeline_opportunities(
         db, await load_config(db), scope, f, sub_stage_id=sub_stage_id, ageing=ageing, attention=attention,
-        sort=sort, page=pagination,
+        sort=sort, page=pagination, long_open=long_open,
     )
 
 
@@ -106,12 +107,15 @@ async def export_report(
     main_status: MainStatus | None = Query(default=None),
     state: InitiativeState | None = Query(default=None),
     classification_id: UUID | None = Query(default=None),
+    format_: str = Query(default="xlsx", alias="format", pattern="^(xlsx|csv)$", description="xlsx (formatted) or csv (plain, for loading elsewhere)."),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
     result = await _run(db, scope, report_id, f, main_status, state, classification_id)
     headers = [f"{c.label} ({REPORTING_CURRENCY})" if c.kind == "money" else c.label for c in result.columns]
     rows = [[row.get(c.key) for c in result.columns] for row in result.rows]
+    if format_ == "csv":
+        return csv_response(result.title, headers, rows)
     money = {i for i, c in enumerate(result.columns) if c.kind in ("money", "number")}
     subtitle = f"{result.period_label} · {result.description}" + (" (truncated)" if result.truncated else "")
     return workbook_response(result.title, headers, rows, subtitle=subtitle, money_columns=money)

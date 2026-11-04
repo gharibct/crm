@@ -56,6 +56,7 @@ class Task(Base, UUIDPrimaryKey, TimestampColumns):
     due_date: Mapped[date]
     status: Mapped[str]  # schemas.enums.TaskStatus
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    remarks: Mapped[str | None]
+    # Outcome when Completed (optional), reason when Cancelled (required).
+    closing_note: Mapped[str | None]
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     updated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

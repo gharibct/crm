@@ -1,34 +1,50 @@
 import Link from "next/link";
 
 import { EmptyState } from "@/components/forms/empty-state";
-import type { DealRow } from "@/lib/api/analytics";
+import type { AttentionFlag, DealRow } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { Panel } from "../shared/parts";
 
-// Mirrors backend analytics.STALE_STAGE_DAYS.
+// Mirror backend initiatives.STALE_STAGE_DAYS / LONG_OPEN_DAYS (wording only; the server sets the flags).
 export const STALE_STAGE_DAYS = 30;
+export const LONG_OPEN_DAYS = 90;
 
 const PILL =
   "inline-block rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap";
 
+function flagPill(flag: AttentionFlag, row: DealRow): [string, string] {
+  switch (flag) {
+    case "no_next_step":
+      return ["No next step", "bg-warning-wash text-attention-fg"];
+    case "past_close":
+      return ["Close date passed", "bg-danger-soft text-danger"];
+    case "stale_stage":
+      return [
+        `${row.days_in_stage} days in ${row.funnel_code ?? "stage"}`,
+        "bg-warning-soft text-warning",
+      ];
+    case "long_open":
+      return [`Open ${row.days_open} days`, "bg-slate-100 text-slate-700"];
+  }
+}
+
 export function AttentionFlags({ row }: { row: DealRow }) {
   return (
     <span className="flex flex-wrap gap-1.5">
-      {row.overdue_days !== null ? (
-        <span className={`${PILL} bg-danger-soft text-danger`}>
-          Close date passed
-        </span>
-      ) : null}
-      {row.days_in_stage > STALE_STAGE_DAYS ? (
-        <span className={`${PILL} bg-warning-soft text-warning`}>
-          {row.days_in_stage} days in stage
-        </span>
-      ) : null}
+      {row.attention_flags.map((flag) => {
+        const [label, tone] = flagPill(flag, row);
+        return (
+          <span key={flag} className={`${PILL} ${tone}`}>
+            {label}
+          </span>
+        );
+      })}
     </span>
   );
 }
 
-/** The largest open opportunities that are past their expected close or stale in their stage. */
+/** The largest open opportunities needing attention: no next step, past their expected close, stale in
+ *  their stage or open too long (the Sales Initiative list's "Need attention" uses the same rule). */
 export function AttentionCard({
   rows,
   count,
@@ -49,7 +65,7 @@ export function AttentionCard({
           </span>
         </>
       }
-      subtitle={`Past expected close date, or more than ${STALE_STAGE_DAYS} days in the current stage`}
+      subtitle={`No next step, close date passed, more than ${STALE_STAGE_DAYS} days in stage or open more than ${LONG_OPEN_DAYS} days`}
       actions={
         count ? (
           <button

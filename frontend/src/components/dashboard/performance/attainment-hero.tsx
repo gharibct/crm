@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import type { PerformanceDashboard } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -24,9 +26,10 @@ function Stat({
 const signed = (v: number) =>
   v < 0 ? `−${formatMoney(-v)}` : `+${formatMoney(v)}`;
 
-/** Bookings in the period against the applicable target, with the linear pace expected by today.
- *  Without an applicable target (exact filter combination, or the company total of geography targets
- *  when unfiltered for oversight roles) the target figures read N/A. */
+/** Bookings in the period against the Sales Target, with the pace expected by today (each quarter's
+ *  target × the share of that quarter elapsed, computed on the server). The target rolls up from the
+ *  teams / salespeople / regions underneath the filters, so it is only missing when no target exists
+ *  for the selection or anything under it; then the card says so and links to Sales Targets. */
 export function AttainmentHero({
   d,
   scopeLabel,
@@ -38,17 +41,21 @@ export function AttainmentHero({
   const booked = k.booked ?? 0;
   const target = k.target ?? null;
   const expected = d.expected_to_date;
+  const done = d.elapsed_pct >= 100;
+  const notStarted = d.elapsed_pct <= 0;
+  const showPace = expected !== null && !done && !notStarted;
   const ratio = target ? booked / target : null;
   const ahead = expected !== null && booked >= expected;
-  const scale = Math.max(target ?? 0, booked, 0.01);
+  const scale = Math.max(target ?? 0, booked, 0.01) * 1.02;
   const at = (v: number) => `${Math.min((v / scale) * 100, 100).toFixed(1)}%`;
+  const variance = target === null ? null : booked - target;
   const badge =
     ratio === null
       ? "bg-slate-100 text-slate-700"
       : ratio >= 1
         ? "bg-success-soft text-success"
         : ahead
-          ? "bg-info-soft text-brand"
+          ? "bg-brand-soft text-brand-dark"
           : "bg-warning-soft text-warning";
 
   return (
@@ -73,33 +80,31 @@ export function AttainmentHero({
                   target
                 </>
               ) : (
-                "booked · no applicable target"
+                "booked · no target set"
               )}
             </span>
           </div>
         </div>
         <div
           className={cn(
-            "rounded-full px-3 py-1.5 text-[13px] font-bold",
+            "rounded-full px-3 py-1.5 text-[13px] font-bold whitespace-nowrap",
             badge,
           )}
         >
           {ratio === null
-            ? "No target for these filters"
-            : ratio >= 1
-              ? `${Math.round(ratio * 100)}% of target · met`
-              : `${Math.round(ratio * 100)}% of target · ${ahead ? "on pace" : "behind pace"}`}
+            ? "No target set"
+            : `${Math.round(ratio * 100)}% of target${showPace ? (ahead ? " · on pace" : " · behind pace") : ""}`}
         </div>
       </div>
 
       {target !== null ? (
         <div>
-          <div className="relative h-7 rounded-md bg-bar-track">
+          <div className="relative flex h-7 rounded-md bg-line-soft">
             <div
               className="h-full rounded-l-md bg-perf-met"
               style={{ width: at(booked) }}
             />
-            {expected !== null ? (
+            {showPace ? (
               <div
                 aria-hidden
                 className="absolute -top-1.5 -bottom-1.5 w-0.5 bg-ink"
@@ -107,56 +112,76 @@ export function AttainmentHero({
               />
             ) : null}
           </div>
-          <div className="relative mt-1.5 h-4 text-[11px] font-semibold text-ink">
-            {expected !== null ? (
+          <div className="relative h-5 text-[11px] font-semibold text-ink">
+            {showPace ? (
               <span
-                className="absolute -translate-x-1/2 whitespace-nowrap tabular-nums"
+                className="absolute top-1.5 -translate-x-1/2 whitespace-nowrap tabular-nums"
                 style={{ left: at(expected) }}
               >
                 Expected by today {formatMoney(expected)}
               </span>
             ) : null}
-            <span className="absolute right-0 whitespace-nowrap tabular-nums">
+            <span className="absolute top-1.5 right-0 whitespace-nowrap text-ink-muted tabular-nums">
               Target {formatMoney(target)}
             </span>
           </div>
         </div>
       ) : (
-        <p className="text-[13px] text-ink-muted">{d.target_note}</p>
+        <p className="text-[13px] text-ink-muted">
+          {d.target_note}{" "}
+          <Link href="/targets" className="font-semibold text-link">
+            Set targets
+          </Link>
+        </p>
       )}
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
+      {target !== null ? (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
+          <Stat
+            label="Variance to target"
+            value={signed(variance ?? 0)}
+            className={(variance ?? 0) < 0 ? "text-danger" : "text-success"}
+          />
+          <Stat
+            label="Vs expected by today"
+            value={
+              notStarted || expected === null
+                ? "Not started"
+                : signed(booked - expected)
+            }
+            className={
+              notStarted || expected === null
+                ? "text-ink-muted"
+                : ahead
+                  ? "text-success"
+                  : "text-danger"
+            }
+          />
+          <Stat
+            label={
+              done
+                ? "Period closed"
+                : `Needed in remaining ${d.days_remaining} days`
+            }
+            value={
+              (variance ?? 0) >= 0
+                ? "Target met"
+                : done
+                  ? `Missed by ${formatMoney(-(variance ?? 0))}`
+                  : formatMoney(-(variance ?? 0))
+            }
+          />
+          <Stat
+            label="Period elapsed"
+            value={`${Math.round(d.elapsed_pct)}%`}
+          />
+        </div>
+      ) : (
         <Stat
-          label="Variance to target"
-          value={k.variance == null ? "N/A" : signed(k.variance)}
-          className={
-            k.variance == null
-              ? "text-ink-muted"
-              : k.variance < 0
-                ? "text-danger"
-                : "text-success"
-          }
+          label="Period elapsed"
+          value={`${Math.round(d.elapsed_pct)}%`}
         />
-        <Stat
-          label="Vs expected by today"
-          value={expected === null ? "N/A" : signed(booked - expected)}
-          className={
-            expected === null
-              ? "text-ink-muted"
-              : ahead
-                ? "text-success"
-                : "text-danger"
-          }
-        />
-        <Stat
-          label={`Needed in remaining ${d.days_remaining} days`}
-          value={
-            target === null ? "N/A" : formatMoney(Math.max(target - booked, 0))
-          }
-          className={target === null ? "text-ink-muted" : undefined}
-        />
-        <Stat label="Period elapsed" value={`${Math.round(d.elapsed_pct)}%`} />
-      </div>
+      )}
     </section>
   );
 }

@@ -234,7 +234,7 @@ export function FilteredCombo({
       ) : null}
 
       {filtered ? (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-slate-50 px-2.5 py-1.5">
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-600">
             <SlidersHorizontal className="size-3.5 shrink-0 text-slate-400" />
             <span className="truncate">Filtered: {summary}</span>
@@ -357,7 +357,7 @@ export function FilteredCombo({
                         ) : null}
                       </span>
                       {it.tag ? (
-                        <span className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-500">
+                        <span className="shrink-0 rounded border border-line bg-white px-1.5 py-0.5 text-[11px] text-slate-500">
                           {it.tag}
                         </span>
                       ) : null}

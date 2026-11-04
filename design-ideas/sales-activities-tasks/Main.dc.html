@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Activities</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button,select,input{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+  <header style="display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E"></div>
+      <div><div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div><div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div></div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 10px"><div style="text-align: right"><div style="font-weight: 600">Meera Krishnan</div><div style="font-size: 12px; color: #5B6472">Administrator</div></div><div style="width: 38px; height: 38px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">MK</div></div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap">
+    <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; background: #0B3B3C; padding: 18px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">SALES</div>
+      <a href="#" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Sales Initiatives</a>
+      <a href="#" aria-current="page" style="padding: 9px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">Activities</a>
+      <a href="Tasks.dc.html" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Tasks</a>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 20px 28px 40px; box-sizing: border-box">
+      <div style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+          <div style="flex: 1 1 320px">
+            <div style="font-size: 13px; color: #5B6472">Sales <span aria-hidden="true">›</span> Activities</div>
+            <h1 style="margin: 2px 0 0; font-size: 24px">Activities</h1>
+            <div style="font-size: 13px; color: #5B6472">Every call, meeting, visit and email with customers, newest first</div>
+          </div>
+          <div role="group" aria-label="Whose activities" style="display: flex; border: 1px solid #CBD5E1; border-radius: 8px; overflow: hidden; height: 38px">
+            <sc-for list="{{ scopeOpts }}" as="so" hint-placeholder-count="3"><button aria-pressed="{{ so.on }}" onClick="{{ so.pick }}" style="{{ so.style }}">{{ so.label }}</button></sc-for>
+          </div>
+        </div>
+
+        <!-- Quick composer -->
+        <section aria-label="Log an activity" style="background: #ECF8F6; border: 2px solid #0F766E; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <span style="font-weight: 700; color: #115E59">Log what happened</span>
+            <sc-for list="{{ quickTypes }}" as="qt" hint-placeholder-count="5"><a href="QuickLog.dc.html" style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; background: #FFFFFF; border: 1px solid #99D6CF; color: #115E59; font-weight: 600; font-size: 13px; text-decoration: none; box-sizing: border-box">{{ qt }}</a></sc-for>
+          </div>
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px">
+            <label style="position: relative"><span style="position: absolute; left: -9999px">Account or initiative</span><input type="text" placeholder="Account or initiative…" style="width: 100%; height: 40px; box-sizing: border-box; padding: 0 10px; border: 1px solid #99D6CF; border-radius: 8px; font-size: 14px"></label>
+            <label style="position: relative"><span style="position: absolute; left: -9999px">What happened</span><input type="text" placeholder="e.g. Called Layla about the proposal; she wants a demo next week" style="width: 100%; height: 40px; box-sizing: border-box; padding: 0 10px; border: 1px solid #99D6CF; border-radius: 8px; font-size: 14px"></label>
+            <a href="QuickLog.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 8px; background: #0F766E; color: #FFFFFF; font-weight: 600; text-decoration: none; box-sizing: border-box">Log</a>
+          </div>
+          <div style="font-size: 12px; color: #115E59">Faster from the record itself: every initiative, account and contact has a Log activity button with the details already filled in.</div>
+        </section>
+
+        <!-- Signals -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px">
+          <sc-for list="{{ stats }}" as="st" hint-placeholder-count="4">
+            <div style="{{ st.boxStyle }}"><div style="font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #5B6472">{{ st.label }}</div><div class="num" style="{{ st.valStyle }}">{{ st.value }}</div><div style="font-size: 12px; color: #5B6472">{{ st.sub }}</div></div>
+          </sc-for>
+        </div>
+
+        <!-- Filters -->
+        <section aria-label="Filters" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+          <sc-for list="{{ typeFilters }}" as="tf" hint-placeholder-count="5"><button aria-pressed="{{ tf.on }}" onClick="{{ tf.pick }}" style="{{ tf.style }}">{{ tf.label }} <span class="num" style="opacity: .75">{{ tf.count }}</span></button></sc-for>
+          <label style="margin-left: auto; position: relative"><span style="position: absolute; left: -9999px">Purpose</span><select style="height: 34px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 13px"><option>Purpose [All]</option><option>Introduction</option><option>Discovery / Requirements</option><option>Solution Presentation</option><option>Proposal Discussion</option><option>Negotiation</option><option>Follow-up</option></select></label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Period</span><select style="height: 34px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 13px"><option>Last 60 days</option><option>This week</option><option>This month</option><option>This quarter</option><option>Custom range…</option></select></label>
+        </section>
+
+        <!-- Timeline -->
+        <section aria-label="Activity timeline" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 8px 18px 16px">
+          <sc-for list="{{ acts }}" as="a" hint-placeholder-count="10">
+            <div>
+              <sc-if value="{{ a.hasHeader }}" hint-placeholder-val="{{ false }}"><div style="font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #5B6472; padding: 14px 0 6px 92px">{{ a.header }}</div></sc-if>
+              <div style="display: grid; grid-template-columns: 64px 18px 40px minmax(0, 1fr); gap: 0 10px">
+                <div class="num" style="text-align: right; padding-top: 12px; font-size: 13px; font-weight: 600; color: #334155">{{ a.date }}<div style="font-size: 11px; font-weight: 500; color: #5B6472">{{ a.dow }}</div></div>
+                <div aria-hidden="true" style="position: relative"><div style="position: absolute; left: 8px; top: 0; bottom: 0; width: 2px; background: #E2E8F0"></div><div style="position: absolute; left: 3px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: #FFFFFF; border: 2px solid #94A3B8; box-sizing: border-box"></div></div>
+                <div style="padding-top: 8px"><span aria-hidden="true" style="{{ a.tileStyle }}">
+                  <sc-if value="{{ a.k.call }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"></path></svg></sc-if>
+                  <sc-if value="{{ a.k.email }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg></sc-if>
+                  <sc-if value="{{ a.k.meeting }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0113 0"></path><circle cx="17" cy="9" r="2.5"></circle><path d="M16 14.5a5 5 0 016 5"></path></svg></sc-if>
+                  <sc-if value="{{ a.k.visit }}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.5-7-12a7 7 0 0114 0c0 5.5-7 12-7 12z"></path><circle cx="12" cy="9" r="2.5"></circle></svg></sc-if>
+                </span></div>
+                <div style="padding: 4px 0 8px; min-width: 0">
+                  <div style="padding: 10px 12px; border: 1px solid #E2E8F0; border-radius: 10px; display: flex; flex-direction: column; gap: 4px">
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+                      <span style="font-weight: 700">{{ a.title }}</span>
+                      <span style="padding: 1px 8px; border-radius: 6px; background: #F1F5F9; color: #334155; font-size: 11px; font-weight: 600">{{ a.purpose }}</span>
+                      <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #5B6472">{{ a.code }}</span>
+                      <a href="QuickLog.dc.html" aria-label="Edit {{ a.code }}" style="width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: #334155"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"></path></svg></a>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px">
+                      <a href="#" style="padding: 1px 8px; border-radius: 999px; background: #F8FAFB; border: 1px solid #E2E8F0; color: #0F172A; text-decoration: none; font-weight: 600">{{ a.account }}</a>
+                      <sc-if value="{{ a.hasSi }}" hint-placeholder-val="{{ true }}"><a href="#" style="padding: 1px 8px; border-radius: 999px; background: #EDE9FE; color: #5B21B6; text-decoration: none; font-weight: 600">{{ a.si }}</a></sc-if>
+                      <span style="color: #5B6472; align-self: center">by {{ a.by }}</span>
+                      <sc-if value="{{ a.hasTask }}" hint-placeholder-val="{{ false }}"><a href="Tasks.dc.html" style="padding: 1px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E; text-decoration: none; font-weight: 600">1 follow-up task</a></sc-if>
+                    </div>
+                    <div style="font-size: 13px; color: #334155">{{ a.notes }}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </sc-for>
+          <div style="display: flex; justify-content: center; padding-top: 10px"><button style="height: 36px; padding: 0 16px; border: 1px solid #CBD5E1; background: #FFFFFF; border-radius: 8px; cursor: pointer; font-weight: 600">Show older · 50 more</button></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1700}}'>
+var ACT = [
+  ['2026-11-02','Internal Meeting','Solution Presentation','ACT-2026-0069','Kaveri Pharma','SI-2026-0026 · Kaveri – Data Platform Modernization','Sneha Nair','Lakshmi Narayanan',false],
+  ['2026-11-02','Internal Meeting','Negotiation','ACT-2026-0035','Pacific Health Systems','SI-2026-0035 · Pacific – Infrastructure Managed Services','Mei Lin Wong','Tan Wei Ming',false],
+  ['2026-11-02','Internal Meeting','Introduction','ACT-2026-0001','ABC Bank','','Ahmed Al-Mansoori','Sameer Al-Hashimi',true],
+  ['2026-10-28','Email','Proposal Discussion','ACT-2026-0070','Sundaram Healthcare','','Ananya Reddy','Rohit Malhotra',false],
+  ['2026-10-28','Event / Conference','Follow-up','ACT-2026-0036','Desert Industrial Holdings','SI-2026-0036 · Desert – Data Platform Modernization','Omar Haddad','Mariam Khalifa',false],
+  ['2026-10-28','Phone Call','Discovery / Requirements','ACT-2026-0002','Deccan Manufacturing Ltd','SI-2026-0002 · Deccan – Identity & Access Management','Ananya Reddy','Amit Verma',false],
+  ['2026-10-23','Customer / Prospect Visit','Introduction','ACT-2026-0037','Bharat Steel Works','','Priya Sharma','Saif Al-Rawahi',true],
+  ['2026-10-23','Virtual Meeting','Solution Presentation','ACT-2026-0003','Straits Energy Pte Ltd','SI-2026-0003 · Straits – Cloud Migration','Daniel Tan','Nur Aisyah',false],
+  ['2026-10-18','Phone Call','Discovery / Requirements','ACT-2026-0038','Al Noor Retail Group','SI-2026-0038 · Al Noor – Disaster Recovery on Cloud','Ahmed Al-Mansoori','Yousef Al-Otaibi',false],
+  ['2026-10-18','Email','Proposal Discussion','ACT-2026-0004','Riyadh Petrochemicals','','Ahmed Al-Mansoori','Hamad Al-Busaidi',false],
+  ['2026-10-13','Virtual Meeting','Solution Presentation','ACT-2026-0039','Lotus Retail India','SI-2026-0039 · Lotus – Customer Portal','Vikram Iyer','Arjun Patel',false],
+  ['2026-10-13','Messaging','Negotiation','ACT-2026-0005','Pacific Health Systems','SI-2026-0005 · Pacific – Infrastructure Managed Services','Mei Lin Wong','Tan Wei Ming',true],
+  ['2026-10-08','Email','Proposal Discussion','ACT-2026-0040','Sundaram Healthcare','','Ananya Reddy','Rohit Malhotra',false],
+  ['2026-10-08','Event / Conference','Follow-up','ACT-2026-0006','Desert Industrial Holdings','SI-2026-0006 · Desert – Data Platform Modernization','Omar Haddad','Mariam Khalifa',false],
+  ['2026-10-03','Customer / Prospect Visit','Introduction','ACT-2026-0007','Bharat Steel Works','','Priya Sharma','Saif Al-Rawahi',false],
+  ['2026-10-03','Messaging','Negotiation','ACT-2026-0041','Kaveri Pharma','SI-2026-0041 · Kaveri – GenAI Assistant','Sneha Nair','Lakshmi Narayanan',true],
+  ['2026-09-28','Phone Call','Discovery / Requirements','ACT-2026-0008','Al Noor Retail Group','SI-2026-0008 · Al Noor – Disaster Recovery on Cloud','Ahmed Al-Mansoori','Yousef Al-Otaibi',false],
+  ['2026-09-28','Event / Conference','Follow-up','ACT-2026-0042','Oman Energy Corporation','SI-2026-0042 · Oman – Identity & Access Management','Omar Haddad','Faisal Al-Qahtani',false],
+  ['2026-09-23','Customer / Prospect Visit','Introduction','ACT-2026-0043','Singapore Metro Bank','','Daniel Tan','Deepa Krishnan',false],
+  ['2026-09-23','Virtual Meeting','Solution Presentation','ACT-2026-0009','Lotus Retail India','SI-2026-0009 · Lotus – Customer Portal','Vikram Iyer','Arjun Patel',true]
+].map(function (a) { return { d: new Date(a[0] + 'T00:00:00'), type: a[1], purpose: a[2], code: a[3], account: a[4], si: a[5], by: a[6], with: a[7], task: a[8] }; });
+var GROUP = { 'Phone Call': 'call', 'Email': 'email', 'Messaging': 'email', 'Virtual Meeting': 'meeting', 'Internal Meeting': 'meeting', 'Event / Conference': 'meeting', 'Customer / Prospect Visit': 'visit' };
+var VERB = { 'Phone Call': 'Call with', 'Email': 'Email with', 'Messaging': 'Messages with', 'Virtual Meeting': 'Online meeting with', 'Internal Meeting': 'Meeting with', 'Event / Conference': 'Met at an event:', 'Customer / Prospect Visit': 'Visit to' };
+var TILE = { call: ['#DDF3EF', '#0F766E'], email: ['#E8E6FB', '#5B4BD6'], meeting: ['#FDEFD3', '#B45309'], visit: ['#E0F2FE', '#075985'] };
+var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function weekHeader(d) {
+  var t = new Date('2026-11-04T00:00:00');
+  var monday = new Date('2026-11-02T00:00:00');
+  if (d >= monday) return 'THIS WEEK';
+  if (d >= new Date('2026-10-26T00:00:00')) return 'LAST WEEK';
+  return MONTHS[d.getMonth()].toUpperCase() + ' ' + d.getFullYear();
+}
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { scope: 'team', type: 'all' }; }
+  renderVals() {
+    var self = this, s = this.state;
+    var list = ACT.filter(function (a) { return s.type === 'all' || GROUP[a.type] === s.type; });
+    var last = '';
+    var acts = list.map(function (a) {
+      var g = GROUP[a.type], h = weekHeader(a.d), hasHeader = h !== last; last = h;
+      var who = a.type === 'Customer / Prospect Visit' ? a.account + ' · met ' + a.with : (a.type === 'Event / Conference' ? a.with : a.with);
+      return { hasHeader: hasHeader, header: h, date: a.d.getDate() + ' ' + MONTHS[a.d.getMonth()], dow: DOW[a.d.getDay()],
+        title: VERB[a.type] + ' ' + who, purpose: a.purpose, code: a.code, account: a.account, si: a.si.split(' · ')[1] || '', hasSi: !!a.si, by: a.by, hasTask: a.task,
+        notes: 'Discussed scope, timelines and next steps.',
+        k: { call: g === 'call', email: g === 'email', meeting: g === 'meeting', visit: g === 'visit' },
+        tileStyle: 'width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: ' + TILE[g][0] + '; color: ' + TILE[g][1] };
+    });
+    var F = [['all', 'All'], ['call', 'Calls'], ['meeting', 'Meetings'], ['visit', 'Visits'], ['email', 'Emails & messages']];
+    return {
+      scopeOpts: [['mine', 'Mine'], ['team', 'My teams'], ['all', 'Everyone']].map(function (o) { var on = s.scope === o[0]; return { label: o[1], on: on, pick: function () { self.setState({ scope: o[0] }); }, style: 'height: 100%; padding: 0 12px; border: 0; cursor: pointer; font-size: 13px; font-weight: ' + (on ? '600' : '500') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') }; }),
+      quickTypes: ['Call', 'Meeting', 'Visit', 'Email', 'Note'],
+      stats: [
+        { label: 'THIS WEEK', value: '3', sub: 'activities logged · 3 accounts', boxStyle: 'background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px 14px', valStyle: 'font-size: 22px; font-weight: 700' },
+        { label: 'LAST 30 DAYS', value: '14', sub: 'activities across 11 accounts', boxStyle: 'background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px 14px', valStyle: 'font-size: 22px; font-weight: 700' },
+        { label: 'ACCOUNTS WITH NO ACTIVITY IN 30 DAYS', value: '6', sub: 'Gulf National Bank, Indus Finance, Oman Energy + 3 more', boxStyle: 'background: #FFF7E6; border: 1px solid #F5C77A; border-radius: 12px; padding: 12px 14px', valStyle: 'font-size: 22px; font-weight: 700; color: #92400E' },
+        { label: 'FOLLOW-UPS CREATED', value: '5', sub: 'tasks from these activities', boxStyle: 'background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px 14px', valStyle: 'font-size: 22px; font-weight: 700' }
+      ],
+      typeFilters: F.map(function (f) { var on = s.type === f[0]; return { label: f[1], count: String(f[0] === 'all' ? ACT.length : ACT.filter(function (a) { return GROUP[a.type] === f[0]; }).length), on: on, pick: function () { self.setState({ type: f[0] }); }, style: 'height: 34px; padding: 0 12px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; border: 1px solid ' + (on ? '#0F766E' : '#E2E8F0') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') }; }),
+      acts: acts
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -20,9 +20,31 @@ CREATE TABLE IF NOT EXISTS financial_years (
     is_active  BOOLEAN NOT NULL
 );
 
+-- Simple configurable lists: loss reasons, activity types / purposes, lead sources,
+-- lead types, business categories, contributor roles, contact roles, account types,
+-- hold reasons, sales item categories, revenue streams, task templates (titles offered as quick picks).
+-- is_interaction is only meaningful for ACTIVITY_TYPE: whether an activity of that
+-- type updates the Account's Last Interaction Date. is_key_role only for CONTACT_ROLE:
+-- an Approved account without an Active contact in a key role has a coverage gap.
+-- DEPARTMENT holds the contact departments.
+CREATE TABLE IF NOT EXISTS lookup_values (
+    id             UUID PRIMARY KEY,
+    category       TEXT NOT NULL,
+    label          TEXT NOT NULL,
+    description    TEXT,
+    sort_order     INTEGER NOT NULL,
+    is_interaction BOOLEAN NOT NULL,
+    is_key_role    BOOLEAN NOT NULL,
+    is_active      BOOLEAN NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_lookup_values_category ON lookup_values (category, sort_order);
+
 -- Configurable Sub-Stages of the three fixed Main Statuses. stage_type open | won | lost;
 -- only Opportunity sub-stages carry a funnel code. The *_required flags make a field
 -- mandatory from this sub-stage onwards (later Opportunity sub-stages included).
+-- activity_purpose_id: the ACTIVITY_PURPOSE suggested when logging an activity on an
+-- initiative in this sub-stage (a suggestion only, never enforced).
 CREATE TABLE IF NOT EXISTS sub_stages (
     id                         UUID PRIMARY KEY,
     main_status                TEXT NOT NULL,  -- Prospect | Lead | Opportunity
@@ -36,6 +58,7 @@ CREATE TABLE IF NOT EXISTS sub_stages (
     close_date_required        BOOLEAN NOT NULL,
     business_category_required BOOLEAN NOT NULL,
     line_items_required        BOOLEAN NOT NULL,
+    activity_purpose_id        UUID REFERENCES lookup_values(id),
     is_active                  BOOLEAN NOT NULL
 );
 
@@ -48,22 +71,6 @@ CREATE TABLE IF NOT EXISTS app_settings (
     probability_override_roles  TEXT,     -- comma-separated role codes
     planning_roles              TEXT,     -- comma-separated role codes
     engagement_inactivity_months INTEGER NOT NULL,
+    account_stale_days          INTEGER NOT NULL,  -- "Need attention": no interaction for more than this
     updated_at                  TIMESTAMPTZ NOT NULL
 );
-
--- Simple configurable lists: loss reasons, activity types / purposes, lead sources,
--- lead types, business categories, contributor roles, contact roles, account types,
--- hold reasons, sales item categories, revenue streams.
--- is_interaction is only meaningful for ACTIVITY_TYPE: whether an activity of that
--- type updates the Account's Last Interaction Date.
-CREATE TABLE IF NOT EXISTS lookup_values (
-    id             UUID PRIMARY KEY,
-    category       TEXT NOT NULL,
-    label          TEXT NOT NULL,
-    description    TEXT,
-    sort_order     INTEGER NOT NULL,
-    is_interaction BOOLEAN NOT NULL,
-    is_active      BOOLEAN NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS ix_lookup_values_category ON lookup_values (category, sort_order);

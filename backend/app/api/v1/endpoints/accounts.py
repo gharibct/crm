@@ -16,12 +16,14 @@ from app.api.deps import (
     PaginationParams,
     Scope,
     get_scope,
+    initiative_scope_conditions,
     pagination_params,
     require_role,
 )
 from app.core.db import get_db
 from app.crud.audit import diff, record_audit
 from app.models.accounts import Account, Contact
+from app.models.config import LookupValue
 from app.models.engagement import Activity, ActivityContact, Task
 from app.models.initiative import InitiativeContact, SalesInitiative
 from app.models.order import CustomerOrder
@@ -30,14 +32,17 @@ from app.schemas.accounts import (
     AccountCreate,
     AccountRead,
     AccountStatusChange,
+    AccountSummary,
     AccountUpdate,
     ContactCreate,
     ContactRead,
     ContactUpdate,
+    CoverageSummary,
     DuplicateRead,
     FyValue,
 )
 from app.schemas.common import Page
+from app.schemas.initiative import InitiativeRead
 from app.schemas.enums import (
     AccountStatus,
     ContactStatus,
@@ -48,11 +53,13 @@ from app.schemas.enums import (
 )
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
+from app.services import initiatives as initiative_svc
 from app.services.code_generator import generate_code
 from app.services.reference import (
     ConfigSnapshot,
     check_currency,
     check_geo,
+    get_settings,
     load_config,
     require_active_user,
     require_lookup,
@@ -106,6 +113,7 @@ async def _serialize(
     db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, accounts: list[Account], *, detail: bool = False
 ) -> list[AccountRead]:
     figures = await account_svc.account_figures(db, cfg, accounts, by_fy=detail)
+    attention = await account_svc.attention_details(db, cfg, accounts, (await get_settings(db)).account_stale_days)
     names = await user_names(db, [a.owner_id for a in accounts])
     parents = {a.parent_account_id for a in accounts if a.parent_account_id}
     parent_names = dict(
@@ -135,8 +143,15 @@ async def _serialize(
                     "open_pipeline": fig.open_pipeline,
                     "weighted_pipeline": fig.weighted_pipeline,
                     "open_opportunity_count": fig.open_opportunity_count,
+                    "open_order_count": fig.open_order_count,
+                    "won_this_fy": fig.won_this_fy,
+                    "won_this_fy_count": fig.won_this_fy_count,
+                    "current_fy": fig.current_fy,
                     "contact_count": fig.contact_count,
                     "order_value_by_fy": [FyValue(**r) for r in fig.order_value_by_fy],
+                    "attention_reasons": attention[a.id][0],
+                    "days_since_interaction": account_svc.days_since_interaction(a),
+                    "has_key_contact": attention[a.id][1],
                     "can_edit": _can_edit(scope, a),
                 }
             )
@@ -202,44 +217,98 @@ def _duplicate_conflict(rows: list[tuple[Account, str]], what: str = "account") 
 # --- Accounts ------------------------------------------------------------------
 
 
+class AccountFilters:
+    """List filters shared by GET /accounts and GET /accounts/summary."""
+
+    def __init__(
+        self,
+        search: str | None = Query(default=None, description="Matches code, name or HQ."),
+        account_status: AccountStatus | None = Query(default=None),
+        lifecycle_status: LifecycleStatus | None = Query(default=None),
+        engagement_status: EngagementStatus | None = Query(default=None),
+        owner_id: UUID | None = Query(default=None),
+        geography_id: UUID | None = Query(default=None),
+        region_id: UUID | None = Query(default=None),
+        is_strategic: bool | None = Query(default=None),
+        parent_account_id: UUID | None = Query(default=None),
+        selectable: bool = Query(default=False, description="Only Approved accounts (transaction lookups)."),
+        attention: bool = Query(default=False, description="Need attention (review A1)."),
+        coverage_gap: bool = Query(default=False, description="Approved, no Active contact in a key role (review A6)."),
+    ):
+        self.search, self.account_status, self.lifecycle_status = search, account_status, lifecycle_status
+        self.engagement_status, self.owner_id, self.geography_id = engagement_status, owner_id, geography_id
+        self.region_id, self.is_strategic, self.parent_account_id = region_id, is_strategic, parent_account_id
+        self.selectable, self.attention, self.coverage_gap = selectable, attention, coverage_gap
+
+    def conditions(self, cfg: ConfigSnapshot, stale_days: int, *, cards: bool = False) -> list:
+        """`cards`: leave out the group cards' own filters (lifecycle, strategic, attention)."""
+        conditions = []
+        if self.search and self.search.strip():
+            pattern = f"%{self.search.strip()}%"
+            conditions.append(or_(Account.name.ilike(pattern), Account.code.ilike(pattern), Account.hq.ilike(pattern)))
+        if self.selectable:
+            conditions.append(Account.account_status == AccountStatus.APPROVED.value)
+        pairs = [
+            (Account.account_status, self.account_status), (Account.engagement_status, self.engagement_status),
+            (Account.owner_id, self.owner_id), (Account.geography_id, self.geography_id), (Account.region_id, self.region_id),
+            (Account.parent_account_id, self.parent_account_id),
+        ]
+        if not cards:
+            pairs += [(Account.lifecycle_status, self.lifecycle_status), (Account.is_strategic, self.is_strategic)]
+        for column, value in pairs:
+            if value is not None:
+                conditions.append(column == (value.value if hasattr(value, "value") else value))
+        if self.attention and not cards:
+            conditions.append(account_svc.attention_condition(cfg, account_svc.stale_cutoff(stale_days)))
+        if self.coverage_gap:
+            conditions.append(account_svc.coverage_gap_condition())
+        return conditions
+
+
 @router.get("/accounts", response_model=Page[AccountRead])
 async def list_accounts(
-    search: str | None = Query(default=None, description="Matches code, name or HQ."),
-    account_status: AccountStatus | None = Query(default=None),
-    lifecycle_status: LifecycleStatus | None = Query(default=None),
-    engagement_status: EngagementStatus | None = Query(default=None),
-    owner_id: UUID | None = Query(default=None),
-    geography_id: UUID | None = Query(default=None),
-    region_id: UUID | None = Query(default=None),
-    is_strategic: bool | None = Query(default=None),
-    parent_account_id: UUID | None = Query(default=None),
-    selectable: bool = Query(default=False, description="Only Approved accounts (transaction lookups)."),
+    f: AccountFilters = Depends(),
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    conditions = []
-    if search and search.strip():
-        pattern = f"%{search.strip()}%"
-        conditions.append(or_(Account.name.ilike(pattern), Account.code.ilike(pattern), Account.hq.ilike(pattern)))
-    if selectable:
-        conditions.append(Account.account_status == AccountStatus.APPROVED.value)
-    for column, value in (
-        (Account.account_status, account_status), (Account.lifecycle_status, lifecycle_status),
-        (Account.engagement_status, engagement_status), (Account.owner_id, owner_id),
-        (Account.geography_id, geography_id), (Account.region_id, region_id), (Account.is_strategic, is_strategic),
-        (Account.parent_account_id, parent_account_id),
-    ):
-        if value is not None:
-            conditions.append(column == (value.value if hasattr(value, "value") else value))
+    cfg = await load_config(db)
+    conditions = f.conditions(cfg, (await get_settings(db)).account_stale_days)
     total = (await db.execute(select(func.count()).select_from(Account).where(*conditions))).scalar_one()
     rows = list(
         (await db.execute(
             select(Account).where(*conditions).order_by(Account.name).offset(pagination.skip).limit(pagination.limit)
         )).scalars()
     )
-    cfg = await load_config(db)
     return Page(items=await _serialize(db, cfg, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+# Declared before /accounts/{account_id} so "summary" is not parsed as an id.
+@router.get("/accounts/summary", response_model=AccountSummary)
+async def account_summary(f: AccountFilters = Depends(), db: AsyncSession = Depends(get_db)):
+    """Review A2: card counts with the other filters (not the cards' own), and the totals of
+    exactly the filtered list in USD (Customer Value and open pipeline, account figure rules)."""
+    cfg = await load_config(db)
+    stale_days = (await get_settings(db)).account_stale_days
+    base = f.conditions(cfg, stale_days, cards=True)
+
+    async def count(*extra) -> int:
+        return (await db.execute(select(func.count()).select_from(Account).where(*base, *extra))).scalar_one()
+
+    cards = {
+        "all": await count(),
+        "customers": await count(Account.lifecycle_status == LifecycleStatus.CUSTOMER.value),
+        "prospects": await count(Account.lifecycle_status == LifecycleStatus.PROSPECT.value),
+        "strategic": await count(Account.is_strategic.is_(True)),
+        "attention": await count(account_svc.attention_condition(cfg, account_svc.stale_cutoff(stale_days))),
+    }
+    rows = list((await db.execute(select(Account).where(*f.conditions(cfg, stale_days)))).scalars())
+    figures = await account_svc.account_figures(db, cfg, rows)
+    return AccountSummary(
+        cards=cards, count=len(rows),
+        open_pipeline=sum(fig.open_pipeline for fig in figures.values()),
+        customer_value=sum(fig.customer_value for fig in figures.values()),
+    )
 
 
 @router.get("/accounts/duplicates", response_model=list[DuplicateRead])
@@ -250,8 +319,17 @@ async def account_duplicates(
     exclude_id: UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
+    """Searched while the name is typed (review item 13): `detail` says what the match is
+    ("Customer · owner · HQ") so the user can tell whether to open it instead."""
     rows = await account_svc.find_duplicates(db, name=name, website=website, phone=phone, exclude_id=exclude_id)
-    return [DuplicateRead(id=a.id, code=a.code, name=a.name, reason=r, status=a.account_status, detail=a.hq or "") for a, r in rows]
+    names = await user_names(db, [a.owner_id for a, _ in rows])
+    return [
+        DuplicateRead(
+            id=a.id, code=a.code, name=a.name, reason=r, status=a.account_status,
+            detail=" · ".join(filter(None, (a.lifecycle_status, names.get(a.owner_id, ""), a.hq))),
+        )
+        for a, r in rows
+    ]
 
 
 @router.get("/accounts/{account_id}", response_model=AccountRead)
@@ -368,15 +446,34 @@ async def _contact_reads(db: AsyncSession, cfg: ConfigSnapshot, contacts: list[C
     accounts = {
         a.id: a for a in (await db.execute(select(Account).where(Account.id.in_({c.account_id for c in contacts})))).scalars()
     } if contacts else {}
+    # Role coverage per account: one query for the accounts on this page.
+    covered: dict[UUID, set[UUID]] = {}
+    if contacts:
+        rows = await db.execute(
+            select(Contact.account_id, Contact.account_role_id).where(
+                Contact.account_id.in_(accounts.keys()), Contact.status == ContactStatus.ACTIVE.value,
+                Contact.account_role_id.is_not(None),
+            )
+        )
+        for account_id, role_id in rows:
+            covered.setdefault(account_id, set()).add(role_id)
+    key_role_ids = set((await db.execute(
+        select(LookupValue.id).where(LookupValue.category == LookupCategory.CONTACT_ROLE.value, LookupValue.is_key_role.is_(True))
+    )).scalars()) if contacts else set()
     out = []
     for c in contacts:
         acc = accounts.get(c.account_id)
+        held = covered.get(c.account_id, set())
         out.append(
             ContactRead.model_validate(c).model_copy(
                 update={
+                    "account_covered_roles": sorted(cfg.lookup_label(r) for r in held),
+                    # No key role configured means no gap (same rule as coverage_gap_condition).
+                    "account_has_key_contact": not key_role_ids or bool(held & key_role_ids),
                     "account_name": acc.name if acc else "",
                     "account_status": AccountStatus(acc.account_status) if acc else None,
                     "account_role": cfg.lookup_label(c.account_role_id),
+                    "department": cfg.lookup_label(c.department_id) if c.department_id else "",
                     "selectable": c.status == ContactStatus.ACTIVE.value and acc is not None
                     and acc.account_status == AccountStatus.APPROVED.value,
                 }
@@ -420,20 +517,28 @@ async def _email_taken(db: AsyncSession, email: str | None, exclude_id: UUID | N
 
 @router.get("/contacts", response_model=Page[ContactRead])
 async def list_contacts(
-    search: str | None = Query(default=None, description="Matches code, name, email or designation."),
+    search: str | None = Query(default=None, description="Matches code, name, email, designation or account name."),
     account_id: UUID | None = Query(default=None),
+    group_by_account: bool = Query(default=False, description="Order by account name first (By account view)."),
     status_: ContactStatus | None = Query(default=None, alias="status"),
     selectable: bool = Query(default=False, description="Only active contacts of Approved accounts."),
+    account_role_id: UUID | None = Query(default=None),
+    coverage_gap: bool = Query(default=False, description="Contacts of Approved accounts with no Active key-role contact."),
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
 ):
     conditions = []
+    if account_role_id:
+        conditions.append(Contact.account_role_id == account_role_id)
+    if coverage_gap:
+        conditions.append(Contact.account_id.in_(select(Account.id).where(account_svc.coverage_gap_condition())))
     if search and search.strip():
         pattern = f"%{search.strip()}%"
         conditions.append(or_(
             Contact.code.ilike(pattern), Contact.first_name.ilike(pattern), Contact.last_name.ilike(pattern),
             (Contact.first_name + " " + Contact.last_name).ilike(pattern), Contact.email.ilike(pattern),
             Contact.designation.ilike(pattern),
+            Contact.account_id.in_(select(Account.id).where(Account.name.ilike(pattern))),
         ))
     if account_id:
         conditions.append(Contact.account_id == account_id)
@@ -442,11 +547,20 @@ async def list_contacts(
     if selectable:
         conditions.extend(selectable_contact_conditions())
     total = (await db.execute(select(func.count()).select_from(Contact).where(*conditions))).scalar_one()
+    stmt = select(Contact).where(*conditions)
+    if group_by_account:
+        stmt = stmt.join(Account, Account.id == Contact.account_id).order_by(func.lower(Account.name), Account.id)
     rows = list((await db.execute(
-        select(Contact).where(*conditions).order_by(Contact.first_name, Contact.last_name)
-        .offset(pagination.skip).limit(pagination.limit)
+        stmt.order_by(Contact.first_name, Contact.last_name).offset(pagination.skip).limit(pagination.limit)
     )).scalars())
     return Page(items=await _contact_reads(db, await load_config(db), rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+@router.get("/contacts/coverage", response_model=CoverageSummary)
+async def contact_coverage(db: AsyncSession = Depends(get_db)):
+    """Review A6: how many Approved accounts have no Active contact in a key role (Contacts banner)."""
+    gaps = (await db.execute(select(func.count()).select_from(Account).where(account_svc.coverage_gap_condition()))).scalar_one()
+    return CoverageSummary(gap_accounts=gaps)
 
 
 @router.get("/contacts/duplicates", response_model=list[DuplicateRead])
@@ -474,6 +588,20 @@ async def get_contact(contact_id: UUID, db: AsyncSession = Depends(get_db)):
     return (await _contact_reads(db, await load_config(db), [await _get_contact(db, contact_id)]))[0]
 
 
+@router.get("/contacts/{contact_id}/initiatives", response_model=list[InitiativeRead])
+async def contact_initiatives(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Review C3: the initiatives the contact is linked to, only those the caller may see."""
+    contact = await _get_contact(db, contact_id)
+    cfg = await load_config(db)
+    rows = list((await db.execute(
+        select(SalesInitiative).where(
+            SalesInitiative.id.in_(select(InitiativeContact.initiative_id).where(InitiativeContact.contact_id == contact.id)),
+            *initiative_scope_conditions(scope),
+        ).order_by(SalesInitiative.created_at.desc()).limit(100)
+    )).scalars())
+    return await initiative_svc.serialize(db, cfg, scope, rows)
+
+
 @router.post("/contacts", response_model=ContactRead, status_code=status.HTTP_201_CREATED, dependencies=_can_create)
 async def create_contact(payload: ContactCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
@@ -483,6 +611,7 @@ async def create_contact(payload: ContactCreate, scope: Scope = Depends(get_scop
     if account.account_status == AccountStatus.INACTIVE.value:
         raise unprocessable("Contacts cannot be added to an Inactive account.", "ACCOUNT_INACTIVE")
     require_lookup(cfg, payload.account_role_id, LookupCategory.CONTACT_ROLE, "contact role")
+    require_lookup(cfg, payload.department_id, LookupCategory.DEPARTMENT, "department")
     if await _email_taken(db, payload.email):
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "EMAIL_TAKEN", "message": "Another contact already uses that business email."})
     if not payload.ignore_duplicates:
@@ -520,6 +649,8 @@ async def update_contact(
         changes["status"] = changes["status"].value
     if "account_role_id" in changes:
         require_lookup(cfg, changes["account_role_id"], LookupCategory.CONTACT_ROLE, "contact role", allow=obj.account_role_id)
+    if "department_id" in changes:
+        require_lookup(cfg, changes["department_id"], LookupCategory.DEPARTMENT, "department", allow=obj.department_id)
     if changes.get("email") and await _email_taken(db, changes["email"], obj.id):
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "EMAIL_TAKEN", "message": "Another contact already uses that business email."})
     delta = diff(obj, changes)

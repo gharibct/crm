@@ -29,3 +29,28 @@ const RULES: [RegExp, ActivityTypeStyle][] = [
 export function activityTypeStyle(label: string): ActivityTypeStyle {
   return RULES.find(([re]) => re.test(label))?.[1] ?? { Icon: StickyNote, tile: NOTE };
 }
+
+// Opening words of the automatic subject ("Call with Layla Nasser – Proposal Discussion"),
+// matched on the type's wording like the styles above. The user can edit the result.
+const PHRASES: [RegExp, string][] = [
+  [/call|phone/i, "Call with"],
+  [/e-?mail/i, "Email with"],
+  [/messag|chat|whatsapp|sms/i, "Messages with"],
+  [/virtual|video|online/i, "Online meeting with"],
+  [/visit/i, "Visit with"],
+  [/internal/i, "Internal meeting about"],
+  [/meeting/i, "Meeting with"],
+  [/event|conference|webinar/i, "Met at an event:"],
+];
+
+export function subjectPhrase(label: string): string {
+  return PHRASES.find(([re]) => re.test(label))?.[1] ?? (label ? `${label} with` : "Activity with");
+}
+
+/** Review A2: a timeline title from the type and the people met ("Call with Tan Wei Ming"),
+ *  falling back to the account; the purpose shows as its own chip, so it isn't repeated here. */
+export function activityTitle(typeLabel: string, contactNames: string[], accountName: string): string {
+  const [first, second, ...rest] = contactNames;
+  const who = !first ? accountName : !second ? first : rest.length ? `${first}, ${second} +${rest.length}` : `${first} and ${second}`;
+  return `${subjectPhrase(typeLabel)} ${who || "the customer"}`;
+}

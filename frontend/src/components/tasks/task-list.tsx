@@ -1,25 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
+import { GatedButton } from "@/components/forms/gated-button";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
+import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { useTask, useTasks, type Task } from "@/lib/api/engagement";
 import { formatDayMonYear } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
+import { taskEditBlock } from "./task-actions";
 import { TaskFormDrawer, type TaskPreset } from "./task-form-drawer";
-
-const PAGE = 25;
 
 /** Task list for any filter; overdue tasks are highlighted. `openId` opens one directly (notification links). */
 export function TaskList({ filter, preset, canCreate = true, openId }: { filter: UrlFilter; preset?: TaskPreset; canCreate?: boolean; openId?: string }) {
   const [skip, setSkip] = React.useState(0);
+  const PAGE = useFitPageSize(58);
   const list = useTasks(filter, skip, PAGE);
   const [selected, setSelected] = React.useState<Task | null>(null);
   const [creating, setCreating] = React.useState(false);
@@ -53,6 +55,7 @@ export function TaskList({ filter, preset, canCreate = true, openId }: { filter:
                   <th className="px-3 py-3">Assigned to</th>
                   <th className="px-3 py-3">Due</th>
                   <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-table-divider">
@@ -76,6 +79,11 @@ export function TaskList({ filter, preset, canCreate = true, openId }: { filter:
                         <StatusBadge value={t.status} />
                         {t.is_overdue ? <StatusBadge value="Overdue" /> : null}
                       </div>
+                    </td>
+                    <td className="px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                      <GatedButton reason={taskEditBlock(t)} variant="ghost" size="icon" aria-label={`Edit ${t.title}`} title={`Edit ${t.title}`} onClick={() => setSelected(t)}>
+                        <Pencil className="size-4" />
+                      </GatedButton>
                     </td>
                   </tr>
                 ))}

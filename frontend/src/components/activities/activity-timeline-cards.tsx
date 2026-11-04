@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ExternalLink, ListChecks, Plus, Trash2, Users as UsersIcon, CalendarDays, AlignLeft } from "lucide-react";
+import { ExternalLink, ListChecks, Trash2, Users as UsersIcon, CalendarDays, AlignLeft } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { EmptyState } from "@/components/forms/empty-state";
@@ -10,16 +10,16 @@ import { PaginationBar } from "@/components/forms/pagination-bar";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { ApiError } from "@/lib/api/client";
-import { lookupLabel, lookupsOf, useConfig } from "@/lib/api/config";
+import { lookupLabel, useConfig } from "@/lib/api/config";
 import { useActivities, useActivityTypeCounts, useDeleteActivity, type Activity } from "@/lib/api/engagement";
 import { formatDateTime, formatDayMon, formatTime } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { ActivityFormDrawer, type ActivityPreset } from "./activity-form-drawer";
 import { activityTypeStyle } from "./activity-type-style";
+import { LogActivitySplitButton } from "./log-activity-split-button";
 
 // Activity timeline (redesign 2026-11): newest first, split into Upcoming (dated
 // after now) and Past, with type filters (server-side, counts from
@@ -60,7 +60,6 @@ export function ActivityTimelineCards({
   // "Upcoming" = after the moment the list was fetched (keeps render pure; refreshes with the data).
   const now = list.dataUpdatedAt;
   const items = list.data?.items ?? [];
-  const logTypes = lookupsOf(cfg, "ACTIVITY_TYPE");
 
   return (
     <section aria-label="Activity timeline" className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface px-5 pt-4 pb-5">
@@ -69,31 +68,7 @@ export function ActivityTimelineCards({
           <h2 className="text-[15px] font-semibold text-ink">Activity timeline</h2>
           {description ? <p className="text-xs text-ink-muted">{description}</p> : null}
         </div>
-        <div className="flex">
-          <GatedButton reason={logReason} size="lg" className="rounded-r-none" onClick={() => setDrawer({ activity: null })}>
-            <Plus className="size-4" /> Log activity
-          </GatedButton>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild disabled={!!logReason}>
-              <Button size="icon-lg" aria-label="Choose activity type" className="rounded-l-none border-l border-l-brand-divider" disabled={!!logReason}>
-                <ChevronDown className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-56">
-              {logTypes.map((t) => {
-                const { Icon, tile } = activityTypeStyle(t.label);
-                return (
-                  <DropdownMenuItem key={t.id} onSelect={() => setDrawer({ activity: null, typeId: t.id })}>
-                    <span className={cn("flex size-6.5 items-center justify-center rounded-md", tile)} aria-hidden>
-                      <Icon className="size-3.5" />
-                    </span>
-                    {t.label}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        <LogActivitySplitButton reason={logReason} onLog={(typeId) => setDrawer({ activity: null, typeId })} />
       </div>
 
       {counts.data && counts.data.length > 0 ? (

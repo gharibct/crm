@@ -17,6 +17,8 @@ def si_payload(ids, **overrides) -> dict:
         "geography_id": str(ids["geo:ME"]),
         "region_id": str(ids["reg:UAE"]),
         "classifications": {str(ids["cls:SBU"]): str(ids["val:DIGITAL"])},
+        # A record without a next step needs attention (initiatives.attention_flags).
+        "next_step": "Schedule a discovery call",
     }
     body.update(overrides)
     return body

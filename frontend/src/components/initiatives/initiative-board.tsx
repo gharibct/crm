@@ -8,6 +8,7 @@ import { GatedButton } from "@/components/forms/gated-button";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { MainStatusBadge } from "@/components/shared/stage-badges";
+import { TopScrollX } from "@/components/shared/top-scroll-x";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { MAIN_STATUSES, stagesOf, todayIso, useConfig, type ConfigBundle, type SubStage } from "@/lib/api/config";
 import { useStageTotals, type Initiative } from "@/lib/api/initiatives";
@@ -155,7 +156,7 @@ export function InitiativeBoard({
       </div>
 
       {totals.isError ? <QueryErrorState error={totals.error} onRetry={() => totals.refetch()} /> : null}
-      <div className="overflow-x-auto pb-2">
+      <TopScrollX>
         <div className="flex w-max items-start gap-3">
           {columns.map((col) => {
             const cards = items.filter((si) => col.stages.some((s) => s.id === si.sub_stage_id));
@@ -224,7 +225,7 @@ export function InitiativeBoard({
             );
           })}
         </div>
-      </div>
+      </TopScrollX>
 
       {move ? <LifecycleDialog si={move.si} action="transition" presetStage={move.stageId} onClose={() => setMove(null)} /> : null}
     </section>

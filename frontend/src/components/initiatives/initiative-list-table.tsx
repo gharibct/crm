@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Pencil } from "lucide-react";
 
+import { GatedButton } from "@/components/forms/gated-button";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { FunnelCodeBadge, MainStatusBadge } from "@/components/shared/stage-badges";
 import { todayIso, useConfig } from "@/lib/api/config";
@@ -9,12 +12,14 @@ import type { Initiative } from "@/lib/api/initiatives";
 import { formatDayMonYear } from "@/lib/format-date";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { initiativeActionReasons } from "./initiative-actions";
 import { journeyStages } from "./initiative-list-model";
 
 // Sales Initiative list table (redesign 2026-11): one stage column (status, sub-stage,
 // funnel code, a progress bar over every sub-stage, days in stage) and a Next step column.
 
 export function InitiativeListTable({ items }: { items: Initiative[] }) {
+  const router = useRouter();
   const cfg = useConfig().data;
   const journey = journeyStages(cfg);
   const today = todayIso();
@@ -29,7 +34,8 @@ export function InitiativeListTable({ items }: { items: Initiative[] }) {
             <th className="px-3 py-2.5 text-right font-semibold">Value</th>
             <th className="px-3 py-2.5 text-right font-semibold">Prob.</th>
             <th className="px-3 py-2.5 font-semibold">Close</th>
-            <th className="py-2.5 pr-4 pl-3 font-semibold">Next step</th>
+            <th className="py-2.5 pl-3 font-semibold">Next step</th>
+            <th className="py-2.5 pr-4 pl-1 text-right font-semibold"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -86,7 +92,7 @@ export function InitiativeListTable({ items }: { items: Initiative[] }) {
                     <span className="text-ink-muted">Not set</span>
                   )}
                 </td>
-                <td className="min-w-[180px] py-2.5 pr-4 pl-3">
+                <td className="min-w-[180px] py-2.5 pl-3">
                   {si.next_step ? (
                     <span className="text-ink">{si.next_step}</span>
                   ) : closed || si.disposition ? (
@@ -95,6 +101,19 @@ export function InitiativeListTable({ items }: { items: Initiative[] }) {
                     <span className="font-semibold text-warning">No next step</span>
                   )}
                   {si.next_follow_up_date && !closed ? <div className="text-xs text-ink-muted tabular-nums">Follow-up {formatDayMonYear(si.next_follow_up_date)}</div> : null}
+                </td>
+                <td className="py-2 pr-4 pl-1 text-right">
+                  {/* Quick action: the same rules as the detail page's Edit (closed, discontinued, view-only). */}
+                  <GatedButton
+                    reason={initiativeActionReasons(si).edit}
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Edit ${si.name}`}
+                    title={`Edit ${si.name}`}
+                    onClick={() => router.push(`/initiatives/${si.id}/edit`)}
+                  >
+                    <Pencil className="size-4" />
+                  </GatedButton>
                 </td>
               </tr>
             );

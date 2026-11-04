@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button,select,input{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+  <header style="display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E"></div>
+      <div><div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div><div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div></div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 10px"><div style="text-align: right"><div style="font-weight: 600">Meera Krishnan</div><div style="font-size: 12px; color: #5B6472">Administrator</div></div><div style="width: 38px; height: 38px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">MK</div></div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap">
+    <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; background: #0B3B3C; padding: 18px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">SALES</div>
+      <a href="#" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Sales Initiatives</a>
+      <a href="Main.dc.html" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Activities</a>
+      <a href="#" aria-current="page" style="padding: 9px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">Tasks</a>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 20px 28px 40px; box-sizing: border-box">
+      <div style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+          <div style="flex: 1 1 320px">
+            <div style="font-size: 13px; color: #5B6472">Sales <span aria-hidden="true">›</span> Tasks</div>
+            <h1 style="margin: 2px 0 0; font-size: 24px">Tasks</h1>
+            <div style="font-size: 13px; color: #5B6472">Follow-ups for anyone: Sales, Presales, Delivery, Finance, Legal</div>
+          </div>
+          <a href="TaskForm.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 8px; background: #0F766E; color: #FFFFFF; font-weight: 600; text-decoration: none; box-sizing: border-box">+ New task</a>
+        </div>
+
+        <div role="tablist" aria-label="Task views" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px">
+          <sc-for list="{{ views }}" as="v" hint-placeholder-count="5">
+            <button role="tab" aria-selected="{{ v.on }}" onClick="{{ v.pick }}" style="{{ v.style }}">
+              <span style="font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #5B6472">{{ v.label }}</span>
+              <span class="num" style="{{ v.valStyle }}">{{ v.count }}</span>
+              <span style="font-size: 12px; color: #5B6472">{{ v.sub }}</span>
+            </button>
+          </sc-for>
+        </div>
+        <div style="font-size: 12px; color: #5B6472">{{ viewNote }}</div>
+
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) 160px 170px auto; gap: 8px; align-items: center; padding: 10px 12px; background: #FFFFFF; border: 1px dashed #CBD5E1; border-radius: 10px">
+          <label style="position: relative"><span style="position: absolute; left: -9999px">New task</span><input type="text" placeholder="Quick add: e.g. Send meeting minutes to Layla" style="width: 100%; height: 38px; box-sizing: border-box; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 14px"></label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Due</span><select style="width: 100%; height: 38px; padding: 0 8px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 13px; background: #FFFFFF"><option>Due tomorrow</option><option>In 3 days</option><option>Next week</option><option>Pick a date…</option></select></label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Assignee</span><input type="text" placeholder="Assign to…" style="width: 100%; height: 38px; box-sizing: border-box; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 13px"></label>
+          <button style="height: 38px; padding: 0 14px; border: 0; background: #0F766E; color: #FFFFFF; border-radius: 8px; font-weight: 600; cursor: pointer">Add</button>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+          <label style="flex: 0 1 280px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 8px; color: #5B6472; background: #FFFFFF">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+            <span style="position: absolute; left: -9999px">Search tasks</span><input type="search" placeholder="Task, account or initiative" style="flex: 1; border: 0; outline: none; font-size: 14px; min-width: 0; background: transparent">
+          </label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Assignee</span><select style="height: 36px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 13px"><option>Assignee [All]</option><option>Ravi Shankar</option><option>Neha Gupta</option><option>John Mathew</option><option>Lakshmi Pillai</option></select></label>
+          <label style="display: flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; margin-left: auto"><input type="checkbox" checked="{{ showDone }}" onChange="{{ toggleDone }}" style="width: 16px; height: 16px; accent-color: #0F766E">Show completed and cancelled</label>
+        </div>
+
+        <sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+          <section aria-label="{{ g.label }}">
+            <div style="{{ g.headStyle }}">{{ g.label }} <span class="num" style="opacity: .8">{{ g.count }}</span></div>
+            <ul style="list-style: none; margin: 0; padding: 0; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; overflow: hidden">
+              <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="3">
+                <li style="{{ t.rowStyle }}">
+                  <input type="checkbox" checked="{{ t.done }}" onChange="{{ t.toggle }}" aria-label="Mark {{ t.title }} done" style="width: 18px; height: 18px; margin: 0; accent-color: #0F766E">
+                  <span style="min-width: 0">
+                    <a href="TaskForm.dc.html" style="{{ t.titleStyle }}">{{ t.title }}</a>
+                    <span style="display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; margin-top: 2px">
+                      <a href="#" style="font-weight: 600; color: #334155; text-decoration: none">{{ t.related }}</a>
+                      <sc-if value="{{ t.hasFrom }}" hint-placeholder-val="{{ false }}"><a href="Main.dc.html" style="color: #5B6472; text-decoration: none">from {{ t.from }}</a></sc-if>
+                    </span>
+                  </span>
+                  <span style="font-size: 13px; min-width: 0"><span style="display: block; font-weight: 600">{{ t.assignee }}</span><span style="display: block; font-size: 12px; color: #5B6472">by {{ t.by }}</span></span>
+                  <span style="{{ t.statusStyle }}">{{ t.status }}</span>
+                  <span class="num" style="{{ t.dueStyle }}">{{ t.due }}<span style="display: block; font-size: 11px; font-weight: 500">{{ t.dueRel }}</span></span>
+                </li>
+              </sc-for>
+            </ul>
+          </section>
+        </sc-for>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+var TODAY = '2026-11-04';
+var T = [
+  ['Prepare commercial proposal','TSK-2026-0001','ABC Bank','Introduction – ABC Bank','Ravi Shankar','Ahmed Al-Mansoori','2026-10-30','Not Started'],
+  ['Credit check','TSK-2026-0010','Sundaram Healthcare','','Neha Gupta','Suresh Menon','2026-10-30','Not Started'],
+  ['Send meeting minutes','TSK-2026-0019','Bharat Steel Works','Introduction – Bharat Steel Works','Priya Sharma','Priya Sharma','2026-10-30','Not Started'],
+  ['Update BoQ','TSK-2026-0028','Singapore Metro Bank','','Daniel Tan','Suresh Menon','2026-10-30','Not Started'],
+  ['Solution architecture review','TSK-2026-0002','Gulf National Bank','','John Mathew','Suresh Menon','2026-10-31','In Progress'],
+  ['Contract redlines','TSK-2026-0011','Desert – GenAI Assistant','Solution Presentation – Desert Industrial Holdings','Lakshmi Pillai','Omar Haddad','2026-10-31','Cancelled'],
+  ['Arrange reference call','TSK-2026-0020','Al Noor Retail Group','','Ahmed Al-Mansoori','Suresh Menon','2026-10-31','In Progress'],
+  ['Credit check','TSK-2026-0003','Pacific – Infrastructure Managed Services','Negotiation – Pacific Health Systems','Neha Gupta','Mei Lin Wong','2026-11-01','Completed'],
+  ['Send meeting minutes','TSK-2026-0012','Lotus Retail India','','Priya Sharma','Suresh Menon','2026-11-01','In Progress'],
+  ['Update BoQ','TSK-2026-0021','Kaveri – GenAI Assistant','Negotiation – Kaveri Pharma','Daniel Tan','Sneha Nair','2026-11-01','Completed'],
+  ['Contract redlines','TSK-2026-0004','Riyadh Petrochemicals','','Lakshmi Pillai','Suresh Menon','2026-11-02','Not Started'],
+  ['Arrange reference call','TSK-2026-0013','Sundaram Healthcare','Introduction – Sundaram Healthcare','Ahmed Al-Mansoori','Ananya Reddy','2026-11-02','Not Started'],
+  ['Prepare commercial proposal','TSK-2026-0022','Bharat Steel Works','','Ravi Shankar','Suresh Menon','2026-11-02','Not Started'],
+  ['Send meeting minutes','TSK-2026-0005','Lotus – Customer Portal','Solution Presentation – Lotus Retail India','Priya Sharma','Vikram Iyer','2026-11-03','Cancelled'],
+  ['Update BoQ','TSK-2026-0014','Pacific Health Systems','','Daniel Tan','Suresh Menon','2026-11-03','In Progress'],
+  ['Solution architecture review','TSK-2026-0023','Deccan – Identity & Access Management','Solution Presentation – Deccan Manufacturing Ltd','John Mathew','Ananya Reddy','2026-11-03','Cancelled'],
+  ['Arrange reference call','TSK-2026-0006','Desert Industrial Holdings','','Ahmed Al-Mansoori','Suresh Menon','2026-11-04','In Progress'],
+  ['Prepare commercial proposal','TSK-2026-0015','Gulf – Customer Portal','Negotiation – Gulf National Bank','Ravi Shankar','Ahmed Al-Mansoori','2026-11-04','Completed'],
+  ['Credit check','TSK-2026-0024','Indus Finance Corporation','','Neha Gupta','Suresh Menon','2026-11-04','In Progress'],
+  ['Update BoQ','TSK-2026-0007','Singapore Metro Bank','Introduction – Singapore Metro Bank','Daniel Tan','Daniel Tan','2026-11-05','Not Started'],
+  ['Solution architecture review','TSK-2026-0016','ABC Bank','','John Mathew','Suresh Menon','2026-11-05','Not Started'],
+  ['Contract redlines','TSK-2026-0025','Riyadh Petrochemicals','Introduction – Riyadh Petrochemicals','Lakshmi Pillai','Ahmed Al-Mansoori','2026-11-05','Not Started'],
+  ['Prepare commercial proposal','TSK-2026-0008','Deccan Manufacturing Ltd','','Ravi Shankar','Suresh Menon','2026-11-06','In Progress'],
+  ['Credit check','TSK-2026-0017','Straits – Cloud Migration','Solution Presentation – Straits Energy Pte Ltd','Neha Gupta','Daniel Tan','2026-11-06','Cancelled'],
+  ['Send meeting minutes','TSK-2026-0026','Kaveri Pharma','','Priya Sharma','Suresh Menon','2026-11-06','In Progress']
+].map(function (a) { return { title: a[0], code: a[1], related: a[2], from: a[3], assignee: a[4], by: a[5], due: a[6], status: a[7] }; });
+var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function closed(t, ov) { var st = ov[t.code] || t.status; return st === 'Completed' || st === 'Cancelled'; }
+function days(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+var SC = { 'Not Started': ['#F1F5F9', '#334155'], 'In Progress': ['#E0F2FE', '#075985'], 'Completed': ['#DCFCE7', '#166534'], 'Cancelled': ['#F1F5F9', '#5B6472'] };
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { view: 'teamOverdue', showDone: false, ov: {} }; }
+  renderVals() {
+    var self = this, s = this.state, ov = s.ov;
+    var open = T.filter(function (t) { return !closed(t, ov); });
+    var overdue = open.filter(function (t) { return t.due < TODAY; });
+    var week = open.filter(function (t) { return t.due >= TODAY && t.due <= '2026-11-08'; });
+    var doneRecent = T.filter(function (t) { return (ov[t.code] || t.status) === 'Completed'; });
+    var V = [
+      ['mine', 'MY OPEN TASKS', '0', 'Nothing assigned to you', false],
+      ['byMe', 'ASSIGNED BY ME', '0', 'Tasks you gave others', false],
+      ['teamOverdue', 'TEAM OVERDUE', String(overdue.length), 'Visible to you · oldest 5 days', true],
+      ['week', 'DUE THIS WEEK', String(week.length), 'Today to Sunday', false],
+      ['all', 'ALL OPEN', String(open.length), doneRecent.length + ' completed recently', false]
+    ];
+    var views = V.map(function (v) {
+      var on = s.view === v[0];
+      return { label: v[1], count: v[2], sub: v[3], on: on, pick: function () { self.setState({ view: v[0] }); },
+        valStyle: 'font-size: 22px; font-weight: 700; line-height: 1.2; color: ' + (v[4] && v[2] !== '0' ? '#B42318' : '#0F172A'),
+        style: 'text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; cursor: pointer; font: inherit; color: inherit; background: ' + (v[4] && !on ? '#FFF8F7' : '#FFFFFF') + '; border: ' + (on ? '2px solid #0F766E' : (v[4] ? '1px solid #F4B7AE' : '1px solid #E2E8F0')) };
+    });
+    var pool = s.view === 'teamOverdue' ? overdue : (s.view === 'week' ? week : (s.view === 'all' ? open : []));
+    if (s.showDone) pool = pool.concat(T.filter(function (t) { return closed(t, ov); }));
+    var item = function (t) {
+      var st = ov[t.code] || t.status, isClosed = st === 'Completed' || st === 'Cancelled', over = !isClosed && t.due < TODAY, d = new Date(t.due + 'T00:00:00'), n = days(TODAY, t.due);
+      return { title: t.title, related: t.related, from: t.from, hasFrom: !!t.from, assignee: t.assignee, by: t.by, done: st === 'Completed', status: st,
+        toggle: function () { var o = Object.assign({}, self.state.ov); o[t.code] = st === 'Completed' ? 'Not Started' : 'Completed'; self.setState({ ov: o }); },
+        statusStyle: 'justify-self: start; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: ' + SC[st][0] + '; color: ' + SC[st][1],
+        due: d.getDate() + ' ' + MONTHS[d.getMonth()], dueRel: isClosed ? '' : (n < 0 ? (-n) + (n === -1 ? ' day' : ' days') + ' overdue' : (n === 0 ? 'Today' : 'In ' + n + (n === 1 ? ' day' : ' days'))),
+        dueStyle: 'text-align: right; font-size: 13px; font-weight: 700; color: ' + (over ? '#B42318' : (n === 0 && !isClosed ? '#92400E' : '#334155')),
+        titleStyle: 'display: block; font-weight: 600; text-decoration: ' + (isClosed ? 'line-through' : 'none') + '; color: ' + (isClosed ? '#5B6472' : '#0F172A'),
+        rowStyle: 'display: grid; grid-template-columns: 18px minmax(0, 2fr) minmax(0, 1fr) 100px 110px; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid #EEF2F5; background: ' + (over ? '#FFF8F7' : '#FFFFFF') };
+    };
+    var G = s.view === 'teamOverdue' ? [['Overdue', pool, '#B42318']]
+      : [['Overdue', pool.filter(function (t) { return !closed(t, ov) && t.due < TODAY; }), '#B42318'], ['Today', pool.filter(function (t) { return !closed(t, ov) && t.due === TODAY; }), '#92400E'], ['Later this week', pool.filter(function (t) { return !closed(t, ov) && t.due > TODAY; }), '#0F172A'], ['Completed and cancelled', pool.filter(function (t) { return closed(t, ov); }), '#5B6472']];
+    if (s.view === 'teamOverdue' && s.showDone) G = [['Overdue', overdue, '#B42318'], ['Completed and cancelled', pool.filter(function (t) { return closed(t, ov); }), '#5B6472']];
+    var groups = G.filter(function (g) { return g[1].length; }).map(function (g) { return { label: g[0], count: String(g[1].length), headStyle: 'font-size: 12px; font-weight: 700; letter-spacing: .04em; margin: 4px 0 6px; color: ' + g[2], items: g[1].map(item) }; });
+    return {
+      views: views, groups: groups, showDone: s.showDone, toggleDone: function () { self.setState({ showDone: !self.state.showDone }); },
+      viewNote: s.view === 'teamOverdue' ? 'Opened on Team overdue because you have no tasks of your own. Sales people land on My open tasks.' : (s.view === 'mine' || s.view === 'byMe' ? 'Nothing here for you yet.' : '')
+    };
+  }
+}
+</script>
+</body>
+</html>

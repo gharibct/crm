@@ -25,7 +25,7 @@ export function PaginationBar({
   );
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-4 py-3 text-sm">
       <p className="text-slate-500">
         Showing <span className="font-semibold text-slate-900">{rangeStart}</span> to{" "}
         <span className="font-semibold text-slate-900">{rangeEnd}</span> of{" "}
@@ -37,7 +37,7 @@ export function PaginationBar({
           type="button"
           disabled={currentPage <= 1}
           onClick={() => onPageChange(Math.max(0, skip - limit))}
-          className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md border border-line px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Previous
         </button>
@@ -55,7 +55,7 @@ export function PaginationBar({
                   "rounded-md border px-3 py-1.5 font-semibold",
                   page === currentPage
                     ? "border-link bg-link text-white"
-                    : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                    : "border-line text-slate-600 hover:bg-slate-50"
                 )}
               >
                 {page}
@@ -68,7 +68,7 @@ export function PaginationBar({
           type="button"
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(skip + limit)}
-          className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md border border-line px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Next
         </button>

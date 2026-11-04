@@ -264,7 +264,7 @@ async def main() -> None:
         for i, (first, last, title) in enumerate(CONTACTS):
             key = approved[i % len(approved)]
             c = Contact(id=uuid4(), code=await generate_code(db, "CONTACT"), account_id=accounts[key].id, first_name=first,
-                        last_name=last, designation=title, department="IT" if "IT" in title or "C" in title[:2] else "Business",
+                        last_name=last, designation=title, department_id=lk(LC.DEPARTMENT, "IT" if "IT" in title or "C" in title[:2] else "Business"),
                         email=f"{first.lower()}.{last.lower().replace(' ', '')}@{accounts[key].name.split()[0].lower()}.example",
                         mobile=None, office_phone=None, account_role_id=lk(LC.CONTACT_ROLE, roles[i % 4]),
                         status="Inactive" if i == 24 else "Active", remarks=None, created_by=users["meera"],
@@ -452,7 +452,7 @@ async def main() -> None:
                 description=None, account_id=src.account_id if src else accounts[approved[i % len(approved)]].id,
                 initiative_id=src.initiative_id if src else None, source_activity_id=src.id if src else None,
                 parent_task_id=None, assignee_id=users[assignees[i % len(assignees)]], assigned_by=assigner, due_date=due,
-                status=status_, completed_at=now if status_ == "Completed" else None, remarks=None, created_by=assigner,
+                status=status_, completed_at=now if status_ == "Completed" else None, created_by=assigner,
                 updated_by=assigner, created_at=now - timedelta(days=10), updated_at=now,
             ))
         await db.flush()

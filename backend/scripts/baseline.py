@@ -59,7 +59,24 @@ LOOKUPS: dict[LookupCategory, list[str]] = {
     LookupCategory.HOLD_REASON: ["Customer deferred", "Budget not available", "Other"],
     LookupCategory.SALES_ITEM_CATEGORY: ["Hardware", "Software Licenses", "Professional Services", "Support", "Subscriptions", "Other"],
     LookupCategory.REVENUE_STREAM: ["One-time", "Recurring"],
+    LookupCategory.DEPARTMENT: ["IT", "Business", "Finance", "Procurement", "Operations", "Other"],
+    LookupCategory.TASK_TEMPLATE: [
+        "Prepare commercial proposal", "Credit check", "Contract redlines", "Solution architecture review",
+        "Send meeting minutes", "Update BoQ", "Arrange reference call",
+    ],
 }
+# Activity purpose suggested per sub-stage (SubStage.activity_purpose_id); mirrors seed_deployment.sql.
+STAGE_PURPOSES = {
+    "Identified": "Introduction", "Initial Contact": "Introduction", "Engaged": "Discovery / Requirements",
+    "Active Dialogue": "Discovery / Requirements", "Qualification": "Discovery / Requirements",
+    "Qualified": "Solution Presentation", "Opportunity Identification": "Discovery / Requirements",
+    "Client Meeting / Scope Discussion": "Discovery / Requirements", "Solution Development": "Solution Presentation",
+    "Proposal Preparation": "Proposal Discussion", "Proposal Submission": "Proposal Discussion",
+    "Commercial Negotiation": "Negotiation", "Contract Finalization": "Negotiation",
+    "Closed Won": "Relationship Building", "Closed Won – Extension": "Relationship Building",
+}
+# Contact roles an Approved account should have an Active contact in (review A6).
+KEY_CONTACT_ROLES = {"Decision Maker"}
 # Activity types that are not customer interactions (do not move Last Interaction Date).
 NON_INTERACTION_TYPES = {"Internal Meeting"}
 
@@ -88,24 +105,26 @@ async def seed_baseline(db: AsyncSession, *, company_name: str = "My Company") -
         role = Role(id=uuid4(), code=code.value, name=ROLE_LABELS[code], description=ROLE_DESCRIPTIONS[code])
         db.add(role)
         out.roles[code] = role.id
-    for order, (status, name, purpose, probability, kind, funnel, color, close_required) in enumerate(SUB_STAGES, start=1):
-        stage = SubStage(
-            id=uuid4(), main_status=status.value, name=name, description=purpose, sort_order=order,
-            probability=probability, stage_type=kind.value, funnel_code=funnel.value if funnel else None, color=color,
-            close_date_required=close_required, business_category_required=False, line_items_required=False,
-            is_active=True,
-        )
-        db.add(stage)
-        out.stages[name] = stage.id
     for category, labels in LOOKUPS.items():
         for order, label in enumerate(labels, start=1):
             row = LookupValue(
                 id=uuid4(), category=category.value, label=label, description=None, sort_order=order,
                 is_interaction=category == LookupCategory.ACTIVITY_TYPE and label not in NON_INTERACTION_TYPES,
+                is_key_role=category == LookupCategory.CONTACT_ROLE and label in KEY_CONTACT_ROLES,
                 is_active=True,
             )
             db.add(row)
             out.lookups[(category, label)] = row.id
+    for order, (status, name, purpose, probability, kind, funnel, color, close_required) in enumerate(SUB_STAGES, start=1):
+        stage = SubStage(
+            id=uuid4(), main_status=status.value, name=name, description=purpose, sort_order=order,
+            probability=probability, stage_type=kind.value, funnel_code=funnel.value if funnel else None, color=color,
+            close_date_required=close_required, business_category_required=False, line_items_required=False,
+            activity_purpose_id=out.lookups.get((LookupCategory.ACTIVITY_PURPOSE, STAGE_PURPOSES.get(name, ""))),
+            is_active=True,
+        )
+        db.add(stage)
+        out.stages[name] = stage.id
     for order, (code, name, purpose, mandatory, depends_on) in enumerate(CLASSIFICATIONS, start=1):
         cls = Classification(
             id=uuid4(), code=code, name=name, description=purpose, sort_order=order, is_mandatory=mandatory,
@@ -123,6 +142,7 @@ async def seed_baseline(db: AsyncSession, *, company_name: str = "My Company") -
         probability_override_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER, RoleCode.SALESPERSON],
         planning_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER],
         engagement_inactivity_months=6,
+        account_stale_days=60,
         updated_at=datetime.now(UTC),
     )
     db.add(settings)

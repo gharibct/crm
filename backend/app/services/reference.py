@@ -44,6 +44,7 @@ async def get_settings(db: AsyncSession) -> AppSettings:
             probability_override_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER, RoleCode.SALESPERSON],
             planning_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER],
             engagement_inactivity_months=6,
+            account_stale_days=60,
             updated_at=datetime.now(UTC),
         )
         db.add(row)

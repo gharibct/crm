@@ -14,6 +14,7 @@ import { LoadingState, PageShell, StageBadge } from "@/components/shared/page-sh
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import { useUrlFilter, type UrlFilter } from "@/hooks/use-url-filter";
 import { SELLING_ROLES } from "@/lib/api/auth";
 import { exportInitiatives, useInitiativeSummary, useInitiatives, type Initiative } from "@/lib/api/initiatives";
@@ -28,7 +29,6 @@ import { InitiativeListToolbar, LifecycleCards } from "./initiative-list-control
 import { activeCard, apiFilter, hasFilters } from "./initiative-list-model";
 import { InitiativeListTable } from "./initiative-list-table";
 
-const PAGE_SIZE = 25;
 const BOARD_LIMIT = 200;
 const SORTS = [
   { value: "-updated", label: "Recently updated" },
@@ -46,6 +46,7 @@ export function InitiativesView() {
   const userId = useSession((s) => s.user?.id);
   const banner = usePageBanner();
   const { filter, setFilter, patch } = useUrlFilter();
+  const PAGE_SIZE = useFitPageSize(72);
   const view = (filter.view as View) || "list";
   const sort = filter.sort || "-updated";
 

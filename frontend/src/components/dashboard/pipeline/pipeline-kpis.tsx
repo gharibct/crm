@@ -42,7 +42,7 @@ export function PipelineKpis({
         onClick={onSortByValue}
       />
       <KpiCard
-        label="Over 90 days in stage"
+        label="Open over 90 days"
         value={String(over90)}
         sub={`${k.past_due ?? 0} past expected close · show in list`}
         onClick={onShowOver90}

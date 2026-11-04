@@ -267,8 +267,8 @@ export const fetchInitiatives = (search: string, limit = 25, extra: UrlFilter = 
 };
 export const fetchInitiative = (id: string) => api.get<Initiative>(`/initiatives/${id}`);
 
-export function useInitiative(id: string) {
-  return useQuery({ queryKey: [...KEY, "one", id], queryFn: () => fetchInitiative(id) });
+export function useInitiative(id: string, enabled = true) {
+  return useQuery({ queryKey: [...KEY, "one", id], queryFn: () => fetchInitiative(id), enabled: enabled && !!id });
 }
 export function useInitiativeHistory(id: string) {
   return useQuery({ queryKey: [...KEY, "history", id], queryFn: () => api.get<HistoryRow[]>(`/initiatives/${id}/history`) });

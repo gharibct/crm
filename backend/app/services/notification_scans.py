@@ -20,7 +20,7 @@ from app.models.engagement import Task
 from app.models.initiative import SalesInitiative
 from app.schemas.enums import TaskStatus
 from app.services import notifications as notify_svc
-from app.services.accounts import pipeline_conditions, recalc_all_engagement
+from app.services.accounts import pipeline_conditions, recalc_all_engagement, refresh_all_last_interaction
 
 # Tasks due within this many days (or already past due) are surfaced.
 _TASK_DUE_WINDOW_DAYS = 1
@@ -96,6 +96,8 @@ async def run_all_scans() -> dict[str, int]:
         result = {
             "tasks_due": await scan_tasks_due(db),
             "initiatives_past_close": await scan_initiatives_past_close(db),
+            # Planned activities count once their date has passed (before engagement uses them).
+            "last_interaction_changed": await refresh_all_last_interaction(db),
             # Engagement (Active / Dormant) also changes with the passage of time alone.
             "engagement_changed": await recalc_all_engagement(db),
         }

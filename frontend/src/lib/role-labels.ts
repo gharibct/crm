@@ -20,3 +20,11 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
 export function roleDisplayName(role: { code: string; name: string }): string {
   return ROLE_LABELS[role.code as RoleCode] ?? role.name;
 }
+
+/** "Sales Manager, Sales Head or Administrator": a set of roles in prose, from the labels above.
+ *  Junior roles first (the reverse of ROLE_LABELS' order), so "approved by a …" reads naturally. */
+export function roleList(codes: readonly RoleCode[]): string {
+  const order = Object.keys(ROLE_LABELS) as RoleCode[];
+  const labels = [...codes].sort((a, b) => order.indexOf(b) - order.indexOf(a)).map((c) => ROLE_LABELS[c]);
+  return labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}` : (labels[0] ?? "");
+}

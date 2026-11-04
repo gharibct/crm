@@ -66,6 +66,8 @@ LOCKED_EDITABLE_FIELDS = {"description", "closure_remarks", "qualification_remar
 # More days than this in one stage flags an open initiative as needing attention (the
 # Pipeline dashboard and the initiative list share this rule; REQUIREMENTS "Needs attention").
 STALE_STAGE_DAYS = 30
+# Open for more than this many days since it was created also flags it (decision 2026-11-04).
+LONG_OPEN_DAYS = 90
 
 
 @dataclass
@@ -88,8 +90,9 @@ class InitiativeFilters:
     closed_period: str | None = None
     ageing: AgeingBucket | None = None
     no_close_date: bool = False
-    # Open, not on hold, and expected close passed or more than STALE_STAGE_DAYS in the stage.
+    # attention_conditions: open, not on hold, and no next step / past close / stale in stage / long open.
     attention: bool = False
+    long_open: bool = False  # created more than LONG_OPEN_DAYS ago
     classifications: dict[UUID, UUID] = field(default_factory=dict)
 
 
@@ -112,7 +115,8 @@ def filter_params(
     closed_period: str | None = Query(default=None, description="'<fy id>' or '<fy id>|Q1'..: actual close date."),
     ageing: AgeingBucket | None = Query(default=None, description="Days in the current stage."),
     no_close_date: bool = Query(default=False, description="Only records without an expected close date."),
-    attention: bool = Query(default=False, description="Only open records past their expected close or stale in stage."),
+    attention: bool = Query(default=False, description="Only open records needing attention (no next step, past close, stale, long open)."),
+    long_open: bool = Query(default=False, description=f"Only records created more than {LONG_OPEN_DAYS} days ago."),
     cls: list[str] | None = Query(default=None, description="Repeatable '<classification id>:<value id>'."),
 ) -> InitiativeFilters:
     chosen: dict[UUID, UUID] = {}
@@ -128,7 +132,7 @@ def filter_params(
         region_id=region_id, lead_type_id=lead_type_id, lead_source_id=lead_source_id,
         business_category_id=business_category_id, loss_reason_id=loss_reason_id, expected_period=expected_period,
         closed_period=closed_period, ageing=ageing, no_close_date=no_close_date, attention=attention,
-        classifications=chosen,
+        long_open=long_open, classifications=chosen,
     )
 
 
@@ -202,6 +206,8 @@ def filter_conditions(cfg: ConfigSnapshot, f: InitiativeFilters, today: date | N
         conditions.append(SalesInitiative.expected_close_date.is_(None))
     if f.attention:
         conditions.extend(attention_conditions(today))
+    if f.long_open:
+        conditions.append(SalesInitiative.created_at < _long_open_cutoff(today))
     if f.ageing:
         low, high = _AGEING_DAYS[f.ageing]
         conditions.append(SalesInitiative.stage_effective_date <= today - timedelta(days=low))
@@ -217,24 +223,50 @@ def filter_conditions(cfg: ConfigSnapshot, f: InitiativeFilters, today: date | N
 
 
 def attention_conditions(today: date) -> list[ColumnElement]:
-    """Needs attention: open and not on hold, and the expected close date has passed or it
-    has been more than STALE_STAGE_DAYS in the current stage (same rule as analytics)."""
+    """Needs attention (decision 2026-11-04): open and not on hold, and no next step, the expected
+    close date has passed, more than STALE_STAGE_DAYS in the current stage or more than LONG_OPEN_DAYS
+    open (same rule as analytics). Unqualified is a terminal disposition, so it is never open here."""
     return [
         *open_initiative_conditions(),
         SalesInitiative.on_hold.is_(False),
         or_(
+            SalesInitiative.next_step.is_(None),
+            func.trim(SalesInitiative.next_step) == "",
             SalesInitiative.expected_close_date < today,
             SalesInitiative.stage_effective_date < today - timedelta(days=STALE_STAGE_DAYS),
+            SalesInitiative.created_at < _long_open_cutoff(today),
         ),
     ]
+
+
+def _long_open_cutoff(today: date) -> datetime:
+    """Created before this instant = open more than LONG_OPEN_DAYS (matches days_open on loaded records)."""
+    return datetime.combine(today - timedelta(days=LONG_OPEN_DAYS), datetime.min.time(), UTC)
+
+
+def attention_flags(si: SalesInitiative, today: date) -> list[str]:
+    """Why an open record needs attention, in display order (empty = fine)."""
+    flags = []
+    if not (si.next_step or "").strip():
+        flags.append("no_next_step")
+    if si.expected_close_date is not None and si.expected_close_date < today:
+        flags.append("past_close")
+    if (today - si.stage_effective_date).days > STALE_STAGE_DAYS:
+        flags.append("stale_stage")
+    if days_open(si, today) > LONG_OPEN_DAYS:
+        flags.append("long_open")
+    return flags
+
+
+def days_open(si: SalesInitiative, today: date) -> int:
+    return max((today - si.created_at.date()).days, 0)
 
 
 def needs_attention(cfg: ConfigSnapshot, si: SalesInitiative, today: date) -> bool:
     """Python twin of attention_conditions, for a loaded record."""
     if not is_open(cfg, si) or si.on_hold:
         return False
-    overdue = si.expected_close_date is not None and si.expected_close_date < today
-    return overdue or (today - si.stage_effective_date).days > STALE_STAGE_DAYS
+    return bool(attention_flags(si, today))
 
 
 def scoped_conditions(cfg: ConfigSnapshot, scope: Scope, f: InitiativeFilters) -> list[ColumnElement]:

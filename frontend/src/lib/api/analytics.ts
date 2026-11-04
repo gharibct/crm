@@ -46,7 +46,16 @@ export type DealRow = {
   stage_color: string | null;
   forecast_category: ForecastCategory | null;
   overdue_days: number | null;
+  days_open: number;
+  /** Why it needs attention, in display order (backend initiatives.attention_flags). */
+  attention_flags: AttentionFlag[];
 };
+
+export type AttentionFlag =
+  | "no_next_step"
+  | "past_close"
+  | "stale_stage"
+  | "long_open";
 
 /** Derived from the funnel code: Commit = L1, Best case = L2, Pipeline = L3 (backend analytics.forecast_category). */
 export type ForecastCategory = "Commit" | "Best case" | "Pipeline";
@@ -80,6 +89,9 @@ export type PipelineDashboard = {
   period_start: string;
   period_end: string;
   forecast_quarter_label: string;
+  /** Which targets make up the quarter targets (backend services/analytics.resolve_target). */
+  target_note: string;
+  target_basis: TargetBasis;
   kpis: Kpi[];
   hero: ForecastSummary;
   quarters: QuarterForecast[];
@@ -124,12 +136,26 @@ export type ClosedRow = {
   actual_close_date: string | null;
 };
 
+/** How the Sales Target was found: defined for exactly the filters, or rolled up from the level below
+ *  (team = members' salesperson targets, geography = its regions, company / people = no filter). */
+export type TargetBasis =
+  | "exact"
+  | "company"
+  | "salesperson"
+  | "team"
+  | "region"
+  | "geography"
+  | "classification"
+  | "people"
+  | "none";
+
 export type PerformanceDashboard = {
   reporting_currency: string;
   period_label: string;
   period_start: string;
   period_end: string;
   target_note: string;
+  target_basis: TargetBasis;
   elapsed_pct: number;
   days_remaining: number;
   expected_to_date: number | null;
@@ -208,6 +234,7 @@ export type PipelineListParams = {
   sub_stage_id?: string;
   ageing?: string;
   attention?: boolean;
+  long_open?: boolean;
   sort: PipelineSort;
   skip: number;
   limit: number;
@@ -222,6 +249,7 @@ export function usePipelineOpportunities(
   if (params.sub_stage_id) p.set("sub_stage_id", params.sub_stage_id);
   if (params.ageing) p.set("ageing", params.ageing);
   if (params.attention) p.set("attention", "true");
+  if (params.long_open) p.set("long_open", "true");
   p.set("sort", params.sort);
   p.set("skip", String(params.skip));
   p.set("limit", String(params.limit));
@@ -276,8 +304,9 @@ export function useReport(id: string, f: UrlFilter) {
   });
 }
 
-export const exportReport = (id: string, f: UrlFilter) =>
-  downloadFile(`/reports/${id}/export?${dashQuery(f)}`, `${id}.xlsx`);
+export type ExportFormat = "xlsx" | "csv";
+export const exportReport = (id: string, f: UrlFilter, format: ExportFormat = "xlsx") =>
+  downloadFile(`/reports/${id}/export?${dashQuery(f)}&format=${format}`, `${id}.${format}`);
 
 /** One band of the Sales Initiative funnel; "reached" comes from stage history (furthest stage). */
 export type FunnelBand = {

@@ -48,7 +48,7 @@ function SheetFeedback() {
 
   if (!banner || banner === initial) return null
   return (
-    <div className="border-t border-slate-200 bg-white p-4">
+    <div className="border-t border-line bg-white p-4">
       <BannerView banner={banner} onDismiss={dismiss} />
     </div>
   )
@@ -66,7 +66,7 @@ function SheetContent({
       <DialogPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed top-0 right-0 z-50 flex h-full w-full flex-col border-l border-slate-200 bg-white shadow-2xl outline-none sm:w-[560px] lg:w-[40%]",
+          "fixed top-0 right-0 z-50 flex h-full w-full flex-col border-l border-line bg-white shadow-2xl outline-none sm:w-[560px] lg:w-[40%]",
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right",
           className
         )}
@@ -92,7 +92,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-1 border-b border-slate-200 px-6 py-5", className)}
+      className={cn("flex flex-col gap-1 border-b border-line px-6 py-5", className)}
       {...props}
     />
   )
@@ -102,7 +102,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("mt-auto flex items-center justify-end gap-3 border-t border-slate-200 px-6 py-4", className)}
+      className={cn("mt-auto flex items-center justify-end gap-3 border-t border-line px-6 py-4", className)}
       {...props}
     />
   )

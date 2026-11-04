@@ -52,7 +52,7 @@ export function NotificationsBell() {
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 p-0">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <span className="text-sm font-bold text-slate-800">Notifications</span>
           <button
             type="button"
@@ -101,7 +101,7 @@ export function NotificationsBell() {
           )}
         </div>
 
-        <div className="border-t border-slate-200 px-4 py-2.5 text-right">
+        <div className="border-t border-line px-4 py-2.5 text-right">
           <Link
             href="/notifications"
             onClick={() => setOpen(false)}

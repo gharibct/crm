@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New task</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}
+button,select,input,textarea{font-family:inherit}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#0F172A;min-width:0}
+.fld input,.fld select,.fld textarea{height:40px;padding:0 10px;border:1px solid #CBD5E1;border-radius:8px;background:#FFFFFF;font-size:14px;font-weight:400;color:#0F172A;box-sizing:border-box;width:100%}
+.fld textarea{height:auto;min-height:64px;padding:8px 10px}
+.hint{font-size:12px;font-weight:400;color:#5B6472}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #64748B; min-height: 100vh; font-size: 14px; line-height: 1.45; display: flex; justify-content: flex-end">
+  <div aria-hidden="true" style="flex: 1 1 auto; background: rgba(15,23,42,.45); min-height: 100vh"></div>
+  <aside role="dialog" aria-labelledby="dlg-title" style="flex: 0 1 580px; min-width: 0; background: #FFFFFF; display: flex; flex-direction: column; min-height: 100vh; box-shadow: -12px 0 32px rgba(15,23,42,.2)">
+    <div style="padding: 16px 24px 12px; border-bottom: 1px solid #E2E8F0; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; gap: 12px; align-items: flex-start">
+        <div style="flex: 1"><h1 id="dlg-title" style="margin: 0; font-size: 19px">{{ title }}</h1><div style="font-size: 13px; color: #5B6472">{{ subtitle }}</div></div>
+        <a href="Tasks.dc.html" aria-label="Close" style="width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; color: #334155"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg></a>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 10px; background: #F8FAFB; border: 1px solid #E2E8F0; border-radius: 10px; font-size: 13px">
+        <span style="color: #5B6472">For</span><b>{{ ctx }}</b><span style="color: #5B6472">· Gulf National Bank</span>
+        <sc-if value="{{ isEdit }}" hint-placeholder-val="{{ false }}"><a href="Main.dc.html" style="font-size: 12px">from ACT-2026-0029</a></sc-if>
+        <button type="button" style="margin-left: auto; border: 0; background: transparent; color: #0F766E; font-weight: 600; cursor: pointer; font-size: 13px">Change</button>
+      </div>
+    </div>
+
+    <form aria-label="Task" style="flex: 1; overflow-y: auto; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 16px">
+      <div class="fld">What needs doing?
+        <input type="text" value="{{ taskTitle }}" onInput="{{ onTitle }}" placeholder="e.g. Send meeting minutes">
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px">
+          <sc-for list="{{ templates }}" as="tp" hint-placeholder-count="7"><button type="button" onClick="{{ tp.pick }}" style="{{ tp.style }}">{{ tp.label }}</button></sc-for>
+        </div>
+      </div>
+
+      <div class="fld">Who should do it?
+        <input type="text" value="{{ assignee }}" onInput="{{ onAssignee }}" placeholder="Search people">
+        <sc-if value="{{ hasSuggest }}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{ useSuggest }}" style="align-self: flex-start; height: 30px; padding: 0 10px; border: 1px solid #99D6CF; background: #E6F5F3; color: #115E59; border-radius: 999px; font-weight: 600; cursor: pointer; font-size: 12px">{{ suggestLabel }}</button>
+        </sc-if>
+        <span class="hint">Anyone: Sales, Presales, Delivery, Finance or Legal. They get a notification.</span>
+      </div>
+
+      <div class="fld">When is it due?
+        <div role="radiogroup" aria-label="Due" style="display: flex; gap: 6px; flex-wrap: wrap">
+          <sc-for list="{{ dueOpts }}" as="d" hint-placeholder-count="4"><button type="button" role="radio" aria-checked="{{ d.on }}" onClick="{{ d.pick }}" style="{{ d.style }}">{{ d.label }}</button></sc-for>
+        </div>
+        <span class="hint">{{ dueHint }}</span>
+      </div>
+
+      <sc-if value="{{ isEdit }}" hint-placeholder-val="{{ false }}">
+        <div class="fld">Status
+          <div role="radiogroup" aria-label="Status" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">
+            <sc-for list="{{ statusOpts }}" as="so" hint-placeholder-count="4"><button type="button" role="radio" aria-checked="{{ so.on }}" onClick="{{ so.pick }}" style="{{ so.style }}">{{ so.label }}</button></sc-for>
+          </div>
+          <sc-if value="{{ needNote }}" hint-placeholder-val="{{ false }}">
+            <label class="fld" style="margin-top: 6px">{{ noteLabel }}<input type="text" placeholder="{{ notePlaceholder }}"></label>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <label class="fld">Details <span class="hint">Optional</span><textarea placeholder="Anything the person needs to know"></textarea></label>
+    </form>
+
+    <div style="border-top: 1px solid #E2E8F0; padding: 12px 24px; display: flex; align-items: center; gap: 10px; background: #FFFFFF">
+      <span class="hint" style="flex: 1">{{ footHint }}</span>
+      <a href="Tasks.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 12px; font-weight: 600; text-decoration: none; box-sizing: border-box">Cancel</a>
+      <button type="button" disabled="{{ cantSave }}" style="{{ saveStyle }}">{{ saveLabel }}</button>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","default":"add","options":["add","edit"],"section":"Preview"},"$preview":{"width":1440,"height":1100}}'>
+var TEMPL = [['Prepare commercial proposal', 'Ravi Shankar'], ['Credit check', 'Neha Gupta'], ['Contract redlines', 'Lakshmi Pillai'], ['Solution architecture review', 'John Mathew'], ['Send meeting minutes', ''], ['Update BoQ', 'Daniel Tan'], ['Arrange reference call', 'Ahmed Al-Mansoori']];
+var DUE = [['tomorrow', 'Tomorrow', 'Thu 5 Nov'], ['3d', 'In 3 days', 'Sat 7 Nov'], ['week', 'Next week', 'Mon 9 Nov'], ['pick', 'Pick a date…', '']];
+var STATUS = ['Not Started', 'In Progress', 'Completed', 'Cancelled'];
+function chip(on) { return 'height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; border: 1px solid ' + (on ? '#0F766E' : '#CBD5E1') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155'); }
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { t: 'Credit check', a: '', due: 'tomorrow', status: 'In Progress' }; }
+  renderVals() {
+    var self = this, s = this.state, edit = (this.props.mode ?? 'add') === 'edit';
+    var title = edit && s.t === 'Credit check' && !s.touched ? 'Prepare commercial proposal' : s.t;
+    var tpl = TEMPL.filter(function (x) { return x[0] === title; })[0];
+    var sug = tpl && tpl[1] && s.a !== tpl[1] ? tpl[1] : '';
+    var assignee = edit && !s.aTouched ? 'Ravi Shankar' : s.a;
+    var d = DUE.filter(function (x) { return x[0] === s.due; })[0];
+    var ok = title.trim() && assignee.trim();
+    return {
+      isEdit: edit, title: edit ? 'Edit task' : 'New task',
+      subtitle: edit ? 'TSK-2026-0015 · assigned by Ahmed Al-Mansoori' : 'Linked to the record you opened it from',
+      ctx: 'Gulf – Customer Portal',
+      taskTitle: title, onTitle: function (e) { self.setState({ t: e.target.value, touched: true }); },
+      templates: TEMPL.map(function (x) { var on = title === x[0]; return { label: x[0], pick: function () { self.setState({ t: x[0], touched: true }); }, style: chip(on) }; }),
+      assignee: assignee, onAssignee: function (e) { self.setState({ a: e.target.value, aTouched: true }); },
+      hasSuggest: !edit && !!sug, suggestLabel: 'Usually ' + sug + ' · assign', useSuggest: function () { self.setState({ a: sug, aTouched: true }); },
+      dueOpts: DUE.map(function (x) { var on = s.due === x[0]; return { label: x[1], on: on, pick: function () { self.setState({ due: x[0] }); }, style: chip(on) }; }),
+      dueHint: d[2] ? 'Due ' + d[2] + ' 2026' : 'Choose a date',
+      statusOpts: STATUS.map(function (x) { var on = s.status === x; return { label: x, on: on, pick: function () { self.setState({ status: x }); }, style: 'height: 38px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; border: 1px solid ' + (on ? '#0F766E' : '#CBD5E1') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') }; }),
+      needNote: s.status === 'Completed' || s.status === 'Cancelled',
+      noteLabel: s.status === 'Completed' ? 'Outcome (optional)' : 'Why is it cancelled?',
+      notePlaceholder: s.status === 'Completed' ? 'e.g. Proposal v2 sent to Layla' : 'e.g. No longer needed after scope change',
+      footHint: ok ? (edit ? 'The assignee is told about changes' : 'Shows in ' + assignee.split(' ')[0] + '’s Tasks and on this initiative') : 'Add a title and an assignee',
+      cantSave: !ok, saveLabel: edit ? 'Save changes' : 'Assign task',
+      saveStyle: 'height: 40px; padding: 0 18px; border: 0; border-radius: 8px; font-weight: 700; font-size: 14px; color: #FFFFFF; cursor: ' + (ok ? 'pointer' : 'not-allowed') + '; background: ' + (ok ? '#0F766E' : '#A7C4C0')
+    };
+  }
+}
+</script>
+</body>
+</html>

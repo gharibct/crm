@@ -8,14 +8,16 @@ export type AttainmentBy = "teams" | "people";
 
 const TH = "px-3 py-2.5 font-bold";
 
-/** Bookings against each team's (or salesperson's) own target. A row is "on pace" when its attainment
- *  is at least the share of the period already elapsed. Selecting a row filters the page by it. */
+/** Bookings against each team's (or salesperson's) own target; a team's target rolls up its members'
+ *  salesperson targets. A row is "on pace" when its attainment is at least the page's pace (expected by
+ *  today ÷ target, so uneven quarterly targets count), else the share of the period elapsed. Selecting a
+ *  row filters the page by it. */
 export function AttainmentTable({
   by,
   onBy,
   teams,
   people,
-  elapsedPct,
+  pace,
   periodLabel,
   selected,
   onPick,
@@ -24,13 +26,13 @@ export function AttainmentTable({
   onBy: (by: AttainmentBy) => void;
   teams: AttainmentRow[];
   people: AttainmentRow[];
-  elapsedPct: number;
+  /** Share of the target expected by today, 0–1. */
+  pace: number;
   periodLabel: string;
   selected: string | undefined;
   onPick: (key: string) => void;
 }) {
   const rows = by === "teams" ? teams : people;
-  const pace = elapsedPct / 100;
   const scale = Math.max(
     1,
     ...rows.map((r) => (r.target ? r.booked / r.target : 0)),

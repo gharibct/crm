@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     due_date           DATE NOT NULL,
     status             TEXT NOT NULL,  -- Not Started | In Progress | Completed | Cancelled
     completed_at       TIMESTAMPTZ,
-    remarks            TEXT,
+    closing_note       TEXT,           -- outcome (optional) when Completed, reason (required) when Cancelled
     created_by         UUID NOT NULL REFERENCES users(id),
     updated_by         UUID NOT NULL REFERENCES users(id),
     created_at         TIMESTAMPTZ NOT NULL,

@@ -10,7 +10,7 @@ from app.core.db import AsyncSessionLocal
 from app.models.accounts import Account
 from app.models.audit import UserActivityLog
 from app.services.accounts import recalc_all_engagement, short_name
-from tests.helpers import API, create_opportunity, create_si, move
+from tests.helpers import API, create_opportunity, create_si, move, win
 
 
 def _code(resp):
@@ -50,6 +50,9 @@ async def test_duplicate_detection_before_creation(seller, seeded_db):
     assert resp.json()["detail"]["duplicates"][0]["name"] == "ABC Bank"
     found = (await seller.get(f"{API}/accounts/duplicates", params={"name": "abc bank"})).json()
     assert [d["name"] for d in found] == ["ABC Bank"]
+    assert found[0]["detail"].startswith("Prospect · ")  # lifecycle · owner · HQ, for the typing check
+    # Partial names match while typing ("ABC Ba" is contained in "ABC Bank").
+    assert [d["name"] for d in (await seller.get(f"{API}/accounts/duplicates", params={"name": "ABC Ba"})).json()] == ["ABC Bank"]
     assert (await seller.post(f"{API}/accounts", json={"name": "ABC Bank Ltd", "ignore_duplicates": True})).status_code == 201
 
 
@@ -196,3 +199,110 @@ async def test_contact_interaction_history_from_activities(seller, seeded_db):
     await seller.patch(f"{API}/contacts/{seeded_db['contact']}", json={"status": "Inactive"})
     history = (await seller.get(f"{API}/activities", params={"contact_id": str(seeded_db["contact"])})).json()
     assert history["total"] == 1 and history["items"][0]["contacts"][0]["status"] == "Inactive"
+
+
+
+# --- Review decisions 2026-11-04 ------------------------------------------------------------
+
+
+async def _age_account(account_id, days: int) -> None:
+    """Pretend the account was created `days` ago with no interaction since."""
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Account).where(Account.id == account_id).values(
+            created_at=datetime.now(UTC) - timedelta(days=days), last_interaction_date=None))
+        await db.commit()
+
+
+async def test_need_attention_rule(seller, admin, seeded_db):
+    url = f"{API}/accounts"
+    flagged = lambda body: {a["name"]: a["attention_reasons"] for a in body["items"]}  # noqa: E731
+    # Fresh Co waits for approval; ABC Bank (created now) is fine.
+    body = (await seller.get(url, params={"attention": "true"})).json()
+    assert flagged(body) == {"Fresh Co": ["awaiting_approval"]}
+    # Won with only a Draft order: won business not yet in Customer Value.
+    si = await create_opportunity(seller, seeded_db)
+    await win(seller, si["id"], seeded_db)
+    abc = next(a for a in (await seller.get(url, params={"attention": "true"})).json()["items"] if a["name"] == "ABC Bank")
+    assert abc["attention_reasons"] == ["won_draft_orders"]
+    order = (await seller.get(f"{API}/orders", params={"initiative_id": si["id"]})).json()["items"][0]
+    await seller.patch(f"{API}/orders/{order['id']}", json={"customer_reference": "PO", "order_date": date.today().isoformat()})
+    assert (await seller.post(f"{API}/orders/{order['id']}/status", json={"status": "Open"})).status_code == 200
+    assert "ABC Bank" not in flagged((await seller.get(url, params={"attention": "true"})).json())
+    # No interaction for more than the setting (default 60 days).
+    await _age_account(seeded_db["account"], 61)
+    abc = (await seller.get(f"{url}/{seeded_db['account']}")).json()
+    assert abc["attention_reasons"] == ["no_recent_interaction"] and abc["days_since_interaction"] == 61
+    assert (await admin.put(f"{API}/config/settings", json={"account_stale_days": 90})).json()["account_stale_days"] == 90
+    assert "ABC Bank" not in flagged((await seller.get(url, params={"attention": "true"})).json())
+
+
+async def test_account_summary_cards_and_totals(seller, seeded_db):
+    si = await create_opportunity(seller, seeded_db)  # 100,000 open pipeline on ABC Bank
+    summary = (await seller.get(f"{API}/accounts/summary")).json()
+    assert summary["cards"] == {"all": 2, "customers": 0, "prospects": 1, "strategic": 0, "attention": 1}
+    assert summary["count"] == 2 and summary["open_pipeline"] == 100_000 and summary["customer_value"] == 0
+    # A card's own filter doesn't change the card counts; the totals follow the filtered list.
+    narrowed = (await seller.get(f"{API}/accounts/summary", params={"attention": "true"})).json()
+    assert narrowed["cards"] == summary["cards"] and narrowed["count"] == 1 and narrowed["open_pipeline"] == 0
+    await win(seller, si["id"], seeded_db)
+    assert (await seller.get(f"{API}/accounts/summary")).json()["cards"]["customers"] == 1
+
+
+async def test_key_role_coverage(seller, admin, seeded_db):
+    # Asha Rao has no account-level role, so ABC Bank (Approved) has a coverage gap; Fresh Co isn't Approved.
+    assert (await seller.get(f"{API}/contacts/coverage")).json() == {"gap_accounts": 1}
+    gap = (await seller.get(f"{API}/contacts", params={"coverage_gap": "true"})).json()
+    assert [c["full_name"] for c in gap["items"]] == ["Asha Rao"]
+    assert (await seller.get(f"{API}/accounts/{seeded_db['account']}")).json()["has_key_contact"] is False
+    decision_maker = str(seeded_db["CONTACT_ROLE:Decision Maker"])
+    await seller.patch(f"{API}/contacts/{seeded_db['contact']}", json={"account_role_id": decision_maker})
+    assert (await seller.get(f"{API}/contacts/coverage")).json() == {"gap_accounts": 0}
+    assert (await seller.get(f"{API}/accounts/{seeded_db['account']}")).json()["has_key_contact"] is True
+    # Inactive contacts don't cover; Administrators choose which roles are key.
+    await seller.patch(f"{API}/contacts/{seeded_db['contact']}", json={"status": "Inactive"})
+    assert (await seller.get(f"{API}/accounts", params={"coverage_gap": "true"})).json()["total"] == 1
+    assert (await seller.patch(f"{API}/config/lookups/{decision_maker}", json={"is_key_role": False})).status_code == 403
+    lookup = (await admin.patch(f"{API}/config/lookups/{decision_maker}", json={"is_key_role": False})).json()
+    assert lookup["is_key_role"] is False
+    assert (await seller.get(f"{API}/contacts/coverage")).json() == {"gap_accounts": 0}  # no key roles at all
+
+
+async def test_contact_department_is_a_list_value(seller, seeded_db):
+    url = f"{API}/contacts/{seeded_db['contact']}"
+    assert (await seller.get(url)).json()["department"] == "IT"
+    finance = str(seeded_db["DEPARTMENT:Finance"])
+    body = (await seller.patch(url, json={"department_id": finance})).json()
+    assert body["department_id"] == finance and body["department"] == "Finance"
+    resp = await seller.patch(url, json={"department_id": str(seeded_db["CONTACT_ROLE:Influencer"])})
+    assert resp.status_code == 422  # only DEPARTMENT values
+
+
+async def test_contact_initiatives_follow_initiative_scope(seller, seller2, seeded_db):
+    si = await create_opportunity(seller, seeded_db)
+    await seller.put(f"{API}/initiatives/{si['id']}/contacts", json=[{"contact_id": str(seeded_db["contact"]), "role_ids": []}])
+    url = f"{API}/contacts/{seeded_db['contact']}/initiatives"
+    assert [i["id"] for i in (await seller.get(url)).json()] == [si["id"]]
+    assert (await seller2.get(url)).json() == []  # contacts are shared; the initiative isn't
+
+
+async def test_contact_search_matches_account_name_and_groups_by_account(seller, seeded_db):
+    account = (await seller.get(f"{API}/accounts/{seeded_db['account']}")).json()
+    found = (await seller.get(f"{API}/contacts", params={"search": account["name"][:6]})).json()
+    assert seeded_db["contact"] in {__import__("uuid").UUID(c["id"]) for c in found["items"]}
+    assert (await seller.get(f"{API}/contacts", params={"search": "no-such-company-zzz"})).json()["total"] == 0
+    grouped = (await seller.get(f"{API}/contacts", params={"group_by_account": "true"})).json()
+    names = [c["account_name"].lower() for c in grouped["items"]]
+    assert names == sorted(names)
+
+
+async def test_contact_read_carries_account_role_coverage(seller, seeded_db):
+    url = f"{API}/contacts/{seeded_db['contact']}"
+    body = (await seller.get(url)).json()
+    assert body["account_covered_roles"] == [] and body["account_has_key_contact"] is False
+    decision_maker = str(seeded_db["CONTACT_ROLE:Decision Maker"])
+    await seller.patch(url, json={"account_role_id": decision_maker})
+    body = (await seller.get(url)).json()
+    assert body["account_covered_roles"] == ["Decision Maker"] and body["account_has_key_contact"] is True
+    await seller.patch(url, json={"status": "Inactive"})  # inactive people don't cover a role
+    body = (await seller.get(url)).json()
+    assert body["account_covered_roles"] == [] and body["account_has_key_contact"] is False

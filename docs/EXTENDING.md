@@ -51,6 +51,18 @@ utility (`bg-<name>`, `text-<name>`, `border-<name>`, `ring-<name>/20`) and a CS
 (`var(--color-<name>)`) for inline styles and chart fills. To re-brand, change the values there; no component
 changes are needed.
 
+- **Table headers are styled once, in `frontend/src/app/globals.css`** (`thead tr` / `thead th`), from the
+  `table-header-bg / -fg / -border` tokens: a darker blue-grey band, 11px / 600 uppercase text, a 2px rule under
+  it and a white separator between columns (both inset shadows, so they stay attached to the sticky cell). A
+  hovered row that opts in with a `hover:bg-*` class gets a brand bar on its first cell, because the hover tint
+  is too close to the header band.
+  **A grid paginates or scrolls, never both.** A paginated grid has no vertical scrollbar: its page size is the
+  number of rows that fit the window, from `useFitPageSize(rowHeight)` (`hooks/use-fit-page-size.ts`: window
+  height minus 260px, which keeps the card title, the header row **and the pagination bar** in one view once the
+  page is scrolled to the grid, with a row or two to spare; pass the grid's typical row height in px, measured
+  in the app). A grid without pagination and with many rows (the report viewer) adds `grid-scroll` to its
+  `overflow-x-auto` wrapper: it scrolls inside `calc(100vh - 10rem)` and its sticky header stays in view.
+  A new table: `<div className="overflow-x-auto"><table><thead>…`; the header style needs nothing more.
 - Never write a hex colour in a component. ESLint (`eslint.config.mjs`) rejects `#rrggbb` in source. Add a token
   to `theme.css` and use its name.
 - Token groups:
@@ -92,6 +104,9 @@ changes are needed.
   - Worked example: the Sales Initiative list. `initiative-list-controls.tsx` holds the toolbar and lifecycle
     cards; `initiative-list-model.ts` holds the chip labels, the default card and the URL → API filter mapping.
     Summary counts come from the server (`/initiatives/summary`), never from the loaded page.
+- **Drawer or full page** (*UX rule, 2026-11-04*): add/edit forms use the right-hand drawer, except Sales
+  Initiative New/Edit, which is a full page. Use a full page only when a form has more than about 20 fields,
+  needs a summary or checklist beside it, and is reviewed before saving.
 - **Full-page form exception** (*decision 2026-11-03, redesign*): **New and Edit Sales Initiative** are full pages
   (`/initiatives/new`, `/initiatives/[id]/edit`), not a drawer. Both render `InitiativePageForm`
   (`components/initiatives/initiative-page-form.tsx`): `new-initiative-view.tsx` / `edit-initiative-view.tsx` load
@@ -123,5 +138,19 @@ changes are needed.
   - Icons and tile colours per type come from `activity-type-style.ts`. Types are Administrator-maintained, so it
     matches on the label wording; extend its rules when a new type needs its own icon.
   - The older list-style `ActivityTimeline` remains on screens not yet redesigned.
+- **Log activity and Task drawers** (decision 2026-11-04): never build another activity or task form. Render
+  `ActivityFormDrawer` (`components/activities/activity-form-drawer.tsx`) or `TaskFormDrawer`
+  (`components/tasks/task-form-drawer.tsx`) and pass a `preset` for the page's context:
+  - initiative: `{ context_type: "initiative", initiative_id, initiative_label }`;
+  - account: `{ context_type: "account", account_id, account_name }`;
+  - contact: the account preset plus `contact_ids: [contactId]` (see `contact-detail-view.tsx`);
+  - optionally `type_id` to pre-select the type (the Log activity split button).
+  The task preset takes `account_*`, `initiative_*` or `source_activity_id` / `source_label`.
+  - Templates, the usual-assignee hint and due presets are in `components/tasks/task-form-parts.tsx`; both
+    drawers use them.
+  - The automatic subject's wording per type is `subjectPhrase` in `activity-type-style.ts`, matched on the
+    type label like the icons.
+  - Chip / tile pickers use `ChoiceChips` (`components/forms/choice-chips.tsx`): single or `multiple`, pill or
+    `size="tile"`. Use it for short fixed lists instead of a dropdown.
 - **Detail-page tabs:** `Tabs` from `components/shared/page-shell.tsx` with `variant="pill"`, the redesign tab bar.
   The default underline variant stays for screens not yet redesigned.

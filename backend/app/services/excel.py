@@ -1,6 +1,7 @@
 """One way to turn tabular results into an .xlsx download (initiative export and
 every predefined report), so headers, number formats and filenames are consistent."""
 
+import csv
 import io
 import re
 from collections.abc import Iterable, Sequence
@@ -43,8 +44,34 @@ def workbook_response(
     ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
     buf = io.BytesIO()
     wb.save(buf)
-    filename = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-").lower() or "export"
     return StreamingResponse(
         iter([buf.getvalue()]), media_type=XLSX,
-        headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'},
+        headers={"Content-Disposition": f'attachment; filename="{_filename(title)}.xlsx"'},
+    )
+
+
+def _filename(title: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-").lower() or "export"
+
+
+def _csv_cell(value):
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    # A text cell starting with = + - @ would run as a formula when the file is opened in a spreadsheet.
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return "" if value is None else value
+
+
+def csv_response(title: str, headers: Sequence[str], rows: Iterable[Sequence]) -> StreamingResponse:
+    """The same table as workbook_response, as CSV (UTF-8 with a BOM so Excel reads non-ASCII names).
+    No title / subtitle rows: a CSV is meant to be loaded, so the first line is the header."""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(headers)
+    for row in rows:
+        writer.writerow([_csv_cell(v) for v in row])
+    return StreamingResponse(
+        iter([buf.getvalue().encode("utf-8-sig")]), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{_filename(title)}.csv"'},
     )

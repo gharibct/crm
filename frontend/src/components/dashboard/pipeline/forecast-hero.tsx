@@ -27,7 +27,7 @@ function Stat({
   );
 }
 
-/** The headline quarter: forecast (Closed Won + Commit) against the applicable target, with the
+/** The headline quarter: forecast (Closed Won + Commit) against the quarter target (rolled up like Sales Performance), with the
  *  won / commit / best-case bar, gap and coverage, plus the spec's weighted Quarterly Forecast. */
 export function ForecastHero({
   hero,
@@ -80,7 +80,7 @@ export function ForecastHero({
                   target
                 </>
               ) : (
-                "no applicable target"
+                "no target set"
               )}
             </span>
           </div>
@@ -92,7 +92,7 @@ export function ForecastHero({
           )}
         >
           {ratio === null
-            ? "No target for these filters"
+            ? "No target set"
             : `${Math.round(ratio * 100)}% of target`}
         </div>
       </div>

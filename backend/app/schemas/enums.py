@@ -71,6 +71,10 @@ class LookupCategory(StrEnum):
     HOLD_REASON = "HOLD_REASON"
     SALES_ITEM_CATEGORY = "SALES_ITEM_CATEGORY"
     REVENUE_STREAM = "REVENUE_STREAM"
+    # Task titles offered as quick picks in the task drawer.
+    TASK_TEMPLATE = "TASK_TEMPLATE"
+    # Contact departments (review C1).
+    DEPARTMENT = "DEPARTMENT"
 
 
 class AccountStatus(StrEnum):
@@ -139,11 +143,53 @@ class ContextType(StrEnum):
     INITIATIVE = "initiative"
 
 
+class ActivityWho(StrEnum):
+    """Whose activities the Activities page shows, within the caller's visibility."""
+
+    MINE = "mine"  # owned by the caller
+    TEAM = "team"  # the caller and everyone in a team they manage or belong to
+    ALL = "all"  # everything the caller may see
+
+
+class ActivityPeriod(StrEnum):
+    """Relative activity date ranges, resolved on the server so a shared link stays relative.
+    CUSTOM uses date_from / date_to; ALL is no restriction (kept in the URL as a value)."""
+
+    THIS_WEEK = "this_week"  # Monday-based
+    THIS_MONTH = "this_month"
+    THIS_QUARTER = "this_quarter"  # fiscal quarter
+    LAST_60 = "last_60"
+    CUSTOM = "custom"
+    ALL = "all"
+
+
 class TaskStatus(StrEnum):
     NOT_STARTED = "Not Started"
     IN_PROGRESS = "In Progress"
     COMPLETED = "Completed"
     CANCELLED = "Cancelled"
+
+
+class TaskView(StrEnum):
+    """Task list populations (all within the caller's task visibility). The Tasks page tiles
+    use MINE, GIVEN, TEAM_OVERDUE, WEEK and ALL with `state` splitting open from closed; the
+    others are kept for links and older callers."""
+
+    MINE = "mine"  # assigned to the caller
+    MINE_OPEN = "mine_open"
+    ASSIGNED = "assigned"  # assigned by the caller (including to themselves)
+    GIVEN = "given"  # assigned by the caller to someone else
+    OPEN = "open"
+    OVERDUE = "overdue"  # open and past due
+    TEAM_OVERDUE = "team_overdue"  # due before today, any status (open ones are the overdue)
+    WEEK = "week"  # due today to Sunday
+    DONE = "done"
+    ALL = "all"
+
+
+class TaskListState(StrEnum):
+    OPEN = "open"  # Not Started / In Progress
+    CLOSED = "closed"  # Completed / Cancelled
 
 
 class ForecastCategory(StrEnum):

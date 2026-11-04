@@ -32,8 +32,9 @@ from app.schemas.config import (
     SubStageRead,
     SubStageUpdate,
 )
-from app.schemas.enums import MainStatus, RoleCode, StageType
-from app.services.reference import REPORTING_CURRENCY, get_settings
+from app.schemas.enums import LookupCategory, MainStatus, RoleCode, StageType
+from app.services import accounts as account_svc
+from app.services.reference import REPORTING_CURRENCY, get_settings, load_config, require_lookup
 
 router = APIRouter(prefix="/config", tags=["Configuration"])
 
@@ -96,7 +97,7 @@ async def update_settings(
     if changes.get("current_fy_id") and await db.get(FinancialYear, changes["current_fy_id"]) is None:
         raise _unprocessable("Unknown financial year.")
     await _apply_audited(
-        db, current_user, row, changes, ("company_name", "engagement_inactivity_months"), "settings.update", "settings"
+        db, current_user, row, changes, ("company_name", "engagement_inactivity_months", "account_stale_days"), "settings.update", "settings"
     )
     row.updated_at = datetime.now(UTC)
     await db.flush()
@@ -245,6 +246,9 @@ async def update_sub_stage(
         "Closed Won", "Closed Lost",
     ):
         raise _unprocessable("Closed Won and Closed Lost cannot be deactivated.")
+    if changes.get("activity_purpose_id"):  # null clears the suggestion
+        require_lookup(await load_config(db), changes["activity_purpose_id"], LookupCategory.ACTIVITY_PURPOSE,
+                       "activity purpose", allow=obj.activity_purpose_id)
     await _apply_audited(
         db, current_user, obj, changes,
         ("name", "probability", "color", "is_active", "close_date_required", "business_category_required", "line_items_required"),
@@ -291,7 +295,7 @@ async def create_lookup(
     obj = LookupValue(
         id=uuid4(), category=payload.category.value, label=payload.label.strip(), description=payload.description,
         sort_order=max((r.sort_order for r in rows), default=0) + 1, is_interaction=payload.is_interaction,
-        is_active=True,
+        is_key_role=payload.is_key_role and payload.category == LookupCategory.CONTACT_ROLE, is_active=True,
     )
     db.add(obj)
     await db.flush()
@@ -321,7 +325,14 @@ async def update_lookup(
         )
         if clash:
             raise _conflict("That value already exists.")
+    flag_changed = "is_interaction" in changes and changes["is_interaction"] != obj.is_interaction
     await _apply_audited(
-        db, current_user, obj, changes, ("label", "sort_order", "is_interaction", "is_active"), "lookup.update", "lookup"
+        db, current_user, obj, changes, ("label", "sort_order", "is_interaction", "is_key_role", "is_active"), "lookup.update", "lookup"
     )
+    if flag_changed and obj.category == LookupCategory.ACTIVITY_TYPE.value:
+        # Last Interaction is derived from activities of flagged types: re-derive it now, not at
+        # the next daily scan, so the account pages never show a date the rule no longer gives.
+        await db.flush()
+        await account_svc.refresh_all_last_interaction(db)
+        await account_svc.recalc_all_engagement(db)
     return obj

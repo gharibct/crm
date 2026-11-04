@@ -2,9 +2,14 @@
 report catalogue: eligibility rules, KPIs, N/A handling, applicable targets, scope,
 drill-down queries and Excel export."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from uuid import UUID
 
 import pytest
+from sqlalchemy import update
+
+from app.core.db import AsyncSessionLocal
+from app.models.initiative import SalesInitiative
 
 from tests.helpers import API, create_opportunity, create_si, current_quarter, lose, move, win
 
@@ -58,7 +63,8 @@ async def test_pipeline_forecast_categories_target_and_attention(head, seller, s
                                                    "target_value": 500_000})
     assert resp.status_code in (200, 201), resp.text
 
-    assert (await head.get(f"{API}/dashboards/pipeline")).json()["hero"]["target"] is None  # not applicable unfiltered
+    # No geography / region targets: the company target rolls up the salesperson targets.
+    assert (await head.get(f"{API}/dashboards/pipeline")).json()["hero"]["target"] == 500_000
     body = (await head.get(f"{API}/dashboards/pipeline", params={"owner_id": str(seeded_db["seller"])})).json()
     hero = body["hero"]
     assert hero["commit"] == 200_000 and hero["best_case"] == 100_000 and hero["won"] == 150_000
@@ -122,7 +128,7 @@ async def test_performance_kpis_and_na(head, seller, seeded_db):
     k = _kpis(body)
     assert k["booked"] == 400_000 and k["won"] == 2 and k["lost"] == 1
     assert k["win_rate"] == 66.7 and k["avg_deal"] == 200_000
-    assert k["target"] is None  # the salesperson target applies only when filtered by that salesperson
+    assert k["target"] == 800_000 and body["target_basis"] == "company"  # rolled up from the salesperson target
     person = (await head.get(f"{API}/dashboards/performance", params={"owner_id": str(seeded_db["seller"])})).json()
     pk = _kpis(person)
     assert pk["target"] == 800_000 and pk["achievement"] == 50.0 and pk["variance"] == -400_000
@@ -132,7 +138,7 @@ async def test_performance_kpis_and_na(head, seller, seeded_db):
     assert body["loss_reasons"][0]["label"] == "No budget" and body["loss_reasons"][0]["drill"]["state"] == "lost"
     assert k["lost_value"] == 50_000 and k["largest_win"] == 300_000 and k["win_rate_value"] == round(400 / 450 * 100, 1)
     assert q["is_current"] and body["quarterly"][current_quarter() - 1]["is_current"]
-    assert 0 < body["elapsed_pct"] <= 100 and body["expected_to_date"] is None  # no applicable target unfiltered
+    assert 0 < body["elapsed_pct"] <= 100
     assert pk["target"] and 0 < person["expected_to_date"] <= 800_000
     assert len(body["previous_quarterly"]) in (0, 4)
     team = next(t for t in body["by_team"] if t["booked"])
@@ -154,7 +160,9 @@ async def test_performance_lists_target_only_rows(head, seeded_db):
                                             "target_value": 400_000})
     geo = (await head.get(f"{API}/dashboards/performance", params={"geography_id": str(seeded_db["geo:ME"])})).json()
     assert {k["key"]: k["value"] for k in geo["kpis"]}["target"] == 400_000
-    assert all(t["target"] is None for t in body["by_team"])  # there are no sales team targets
+    # No team targets: a team rolls up its members' salesperson targets (team_b = seller2).
+    by_team = {t["label"]: t["target"] for t in body["by_team"]}
+    assert by_team["team_b"] == 90_000 and by_team["team_a"] is None
 
 
 async def test_unfiltered_target_is_sum_of_geography_targets_for_oversight(head, seller, manager, seeded_db):
@@ -181,9 +189,89 @@ async def test_unfiltered_target_is_sum_of_geography_targets_for_oversight(head,
     # A single geography still shows only its own target.
     me = _kpis((await head.get(f"{API}/dashboards/performance", params={"geography_id": str(seeded_db["geo:ME"])})).json())
     assert me["target"] == 400_000
-    # Non-oversight roles see only their scope, so a company total would mislead: N/A unfiltered.
+    # Non-oversight roles never get the company total: their view rolls up their own people's targets.
     for client in (seller, manager):
-        assert _kpis((await client.get(f"{API}/dashboards/performance")).json())["target"] is None
+        body = (await client.get(f"{API}/dashboards/performance")).json()
+        assert _kpis(body)["target"] == 90_000 and body["target_basis"] == "people"
+
+
+async def _target(head, ids, dimension: str, value: str, amount: int, quarter: int | None = None) -> None:
+    resp = await head.post(f"{API}/targets", json={"fy_id": str(ids["fy"]), "quarter": quarter or current_quarter(),
+                                                   "dimension": dimension, "value_id": str(ids[value]),
+                                                   "target_value": amount})
+    assert resp.status_code in (200, 201), resp.text
+
+
+async def test_team_target_rolls_up_member_targets(head, manager, seller, seller2, seeded_db):
+    await _target(head, seeded_db, "salesperson", "seller", 300_000)
+    await _target(head, seeded_db, "salesperson", "seller2", 200_000)
+    won = await create_opportunity(seller, seeded_db, provisional_value=150_000)
+    await win(seller, won["id"], seeded_db)
+
+    body = (await head.get(f"{API}/dashboards/performance", params={"sales_team_id": str(seeded_db["team_a"])})).json()
+    k = _kpis(body)
+    assert body["target_basis"] == "team" and "members" in body["target_note"]
+    assert k["target"] == 300_000 and k["achievement"] == 50.0 and k["variance"] == -150_000
+    assert body["quarterly"][current_quarter() - 1]["target"] == 300_000
+    # The Teams tab lists every team with its rolled-up target, even without closures.
+    rows = {t["label"]: t for t in (await head.get(f"{API}/dashboards/performance")).json()["by_team"]}
+    assert rows["team_a"]["target"] == 300_000 and rows["team_a"]["booked"] == 150_000
+    assert rows["team_b"]["target"] == 200_000 and rows["team_b"]["booked"] == 0
+    # The Pipeline dashboard uses the same target.
+    pipe = (await head.get(f"{API}/dashboards/pipeline", params={"sales_team_id": str(seeded_db["team_a"])})).json()
+    assert pipe["hero"]["target"] == 300_000 and pipe["target_basis"] == "team"
+    # A manager's unfiltered view = their team members (plus themselves), never seller2.
+    assert _kpis((await manager.get(f"{API}/dashboards/performance")).json())["target"] == 300_000
+    # A salesperson's unfiltered view = their own target only.
+    assert _kpis((await seller2.get(f"{API}/dashboards/performance")).json())["target"] == 200_000
+
+
+async def test_geography_and_company_roll_up_through_regions(head, seller, seeded_db):
+    await _target(head, seeded_db, "region", "reg:UAE", 250_000)
+    await _target(head, seeded_db, "region", "reg:OMAN", 150_000)
+    await _target(head, seeded_db, "region", "reg:SOUTH", 100_000)
+    await _target(head, seeded_db, "salesperson", "seller", 70_000)  # overlaps the regions: never added in
+    me = (await head.get(f"{API}/dashboards/performance", params={"geography_id": str(seeded_db["geo:ME"])})).json()
+    assert _kpis(me)["target"] == 400_000 and me["target_basis"] == "geography" and "regions" in me["target_note"]
+    company = (await head.get(f"{API}/dashboards/performance")).json()
+    assert _kpis(company)["target"] == 500_000 and "region targets" in company["target_note"]
+    # A geography target, once defined, wins over its regions.
+    await _target(head, seeded_db, "geography", "geo:ME", 450_000)
+    me = (await head.get(f"{API}/dashboards/performance", params={"geography_id": str(seeded_db["geo:ME"])})).json()
+    assert _kpis(me)["target"] == 450_000 and me["target_basis"] == "exact"
+
+
+async def test_combined_filters_follow_the_most_specific_person_filter(head, seller, seeded_db):
+    await _target(head, seeded_db, "salesperson", "seller", 300_000)
+    params = {"sales_team_id": str(seeded_db["team_a"]), "geography_id": str(seeded_db["geo:ME"])}
+    body = (await head.get(f"{API}/dashboards/performance", params=params)).json()
+    assert _kpis(body)["target"] == 300_000 and body["target_basis"] == "team"
+    assert "narrow the bookings only" in body["target_note"]
+
+
+async def test_no_target_anywhere_stays_empty_not_zero(head, seeded_db):
+    body = (await head.get(f"{API}/dashboards/performance")).json()
+    k = _kpis(body)
+    assert body["target_basis"] == "none" and k["target"] is None and k["achievement"] is None
+    assert body["expected_to_date"] is None
+
+
+async def test_pace_sums_each_quarter_target_times_its_elapsed_share(head, seeded_db):
+    q = current_quarter()
+    await _target(head, seeded_db, "salesperson", "seller", 400_000, quarter=q)
+    if q > 1:
+        await _target(head, seeded_db, "salesperson", "seller", 100_000, quarter=q - 1)  # fully elapsed
+    if q < 4:
+        await _target(head, seeded_db, "salesperson", "seller", 900_000, quarter=q + 1)  # not started
+    body = (await head.get(f"{API}/dashboards/performance")).json()
+    quarter = body["quarterly"][q - 1]
+    start, end = date.fromisoformat(quarter["start"]), date.fromisoformat(quarter["end"])
+    share = ((date.today() - start).days + 1) / ((end - start).days + 1)
+    expected = 400_000 * share + (100_000 if q > 1 else 0)
+    assert body["expected_to_date"] == pytest.approx(expected)
+    # A single quarter: that quarter's target x its elapsed share.
+    one = (await head.get(f"{API}/dashboards/performance", params={"quarter": q})).json()
+    assert one["expected_to_date"] == pytest.approx(400_000 * share)
 
 
 async def test_performance_closed_list(head, seller, seller2, seeded_db):
@@ -276,3 +364,54 @@ async def test_initiative_funnel_reached_from_stage_history(seller, seller2, see
     # Scope: another salesperson's funnel is empty.
     other = (await seller2.get(f"{API}/dashboards/initiative-funnel")).json()
     assert other["bands"][0]["reached"] == 0 and other["win_rate"] is None
+
+
+async def test_needs_attention_rule_and_long_open(head, seller, seeded_db):
+    """Decision 2026-11-04: no next step, past close, > 30 days in stage, or open > 90 days."""
+    fine = await create_opportunity(seller, seeded_db, provisional_value=10_000)
+    no_step = await create_opportunity(seller, seeded_db, provisional_value=20_000, next_step=None)
+    old = await create_opportunity(seller, seeded_db, provisional_value=30_000)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(SalesInitiative).where(SalesInitiative.id == UUID(old["id"])).values(
+            created_at=datetime.now(UTC) - timedelta(days=120)))
+        await db.commit()
+
+    body = (await head.get(f"{API}/dashboards/pipeline")).json()
+    assert body["attention_count"] == 2
+    flags = {r["id"]: r["attention_flags"] for r in body["attention"]}
+    assert flags == {no_step["id"]: ["no_next_step"], old["id"]: ["long_open"]}
+    assert _kpis(body)["over90"] == 1
+    assert next(k for k in body["kpis"] if k["key"] == "over90")["drill"]["long_open"] == "true"
+
+    def ids(page):
+        return {r["id"] for r in page["items"]}
+
+    url = f"{API}/dashboards/pipeline/opportunities"
+    assert ids((await head.get(url, params={"long_open": "true"})).json()) == {old["id"]}
+    assert ids((await head.get(url, params={"attention": "true"})).json()) == {no_step["id"], old["id"]}
+    row = next(r for r in (await head.get(url)).json()["items"] if r["id"] == old["id"])
+    assert row["days_open"] >= 120
+    # The Sales Initiative list uses the same rule, and its long_open drill matches the KPI.
+    listed = (await seller.get(f"{API}/initiatives", params={"attention": "true", "limit": 50})).json()
+    assert ids(listed) == {no_step["id"], old["id"]}
+    assert ids((await seller.get(f"{API}/initiatives", params={"long_open": "true"})).json()) == {old["id"]}
+    assert fine["id"] not in ids(listed)
+
+
+async def test_report_exports_as_csv_with_a_plain_header_row(head, seller, seeded_db):
+    await create_opportunity(seller, seeded_db, provisional_value=100_000)
+    resp = await head.get(f"{API}/reports/open-pipeline/export", params={"format": "csv"})
+    assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/csv")
+    assert resp.headers["content-disposition"].endswith('.csv"')
+    text = resp.content.decode("utf-8-sig")
+    lines = text.strip().splitlines()
+    assert lines[0].startswith("Initiative ID,Name,Account") and "Value (USD)" in lines[0]
+    assert len(lines) == 1 + (await head.get(f"{API}/reports/open-pipeline")).json()["kpis"][0]["value"]
+    assert (await head.get(f"{API}/reports/open-pipeline/export", params={"format": "pdf"})).status_code == 422
+
+
+def test_csv_cells_cannot_start_a_formula():
+    from app.services.excel import _csv_cell
+
+    assert _csv_cell("=HYPERLINK(1)") == "'=HYPERLINK(1)" and _csv_cell("+1") == "'+1" and _csv_cell(None) == ""
+    assert _csv_cell("Gulf") == "Gulf" and _csv_cell(12.5) == 12.5

@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/forms/empty-state";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { LoadingState, StageBadge } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
+import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import {
   usePipelineOpportunities,
@@ -18,7 +19,6 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { STALE_STAGE_DAYS } from "./attention-card";
 
-export const PAGE_SIZE = 25;
 
 const SORTS: [PipelineSort, string][] = [
   ["value", "Value"],
@@ -41,6 +41,7 @@ export function OpportunityTable({
   subStageId,
   ageing,
   attention,
+  longOpen,
   sort,
   skip,
   description,
@@ -52,6 +53,7 @@ export function OpportunityTable({
   subStageId?: string;
   ageing?: string;
   attention: boolean;
+  longOpen: boolean;
   sort: PipelineSort;
   skip: number;
   description: string;
@@ -59,10 +61,12 @@ export function OpportunityTable({
   onSort: (sort: PipelineSort) => void;
   onPage: (skip: number) => void;
 }) {
+  const PAGE_SIZE = useFitPageSize(58);
   const q = usePipelineOpportunities(filter, {
     sub_stage_id: subStageId,
     ageing,
     attention,
+    long_open: longOpen,
     sort,
     skip,
     limit: PAGE_SIZE,
@@ -88,19 +92,19 @@ export function OpportunityTable({
           <p className="text-[13px] text-ink-muted">{description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {/* The Sales Initiative list has no "needs attention" filter, so the link is offered only without it. */}
-          {!attention ? (
-            <Link
-              href={initiativesHref({
-                ...listDrill,
-                sub_stage_id: subStageId ?? "",
-                ageing: ageing ?? "",
-              })}
-              className="text-[13px] font-semibold text-link hover:underline"
-            >
-              Open in Sales Initiatives
-            </Link>
-          ) : null}
+          {/* The Sales Initiative list applies the same attention and open-over-90-days rules. */}
+          <Link
+            href={initiativesHref({
+              ...listDrill,
+              sub_stage_id: subStageId ?? "",
+              ageing: ageing ?? "",
+              attention: attention ? "true" : "",
+              long_open: longOpen ? "true" : "",
+            })}
+            className="text-[13px] font-semibold text-link hover:underline"
+          >
+            Open in Sales Initiatives
+          </Link>
           <div
             role="group"
             aria-label="Sort by"

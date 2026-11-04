@@ -7,6 +7,7 @@ import { SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { LoadingState, PageShell, Tabs } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
+import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import { useUrlFilter } from "@/hooks/use-url-filter";
 import { currentFy, fyQuarters, useConfig } from "@/lib/api/config";
 import {
@@ -22,7 +23,6 @@ import {
 import { TargetPlanGrid } from "./target-plan-grid";
 import { TargetRowDrawer } from "./target-row-drawer";
 
-const PAGE_SIZE = 50;
 
 /** Sales Targets & Allocation: one tab per independent dimension (Geography, Region, Salesperson and each
  *  classification), each a read-only Q1–Q4 grid of that dimension's values; Edit opens the row drawer.
@@ -51,6 +51,7 @@ export function TargetsView() {
   const fyId = fy?.id ?? "";
   const quarters = fy ? fyQuarters(fy) : [];
   const skip = Number(filter.skip) || 0;
+  const PAGE_SIZE = useFitPageSize(48, { min: 8 });
 
   const [search, setSearch] = React.useState(filter.q ?? "");
   const [open, setOpen] = React.useState<{

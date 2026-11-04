@@ -67,17 +67,77 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   signal in V1.
 - **Last Interaction Date**: latest actual activity date among activity types flagged *counts as interaction*
   (all seeded types except Internal Meeting; Administration can change the flag). *Decision A9.*
+  - *Decision 2026-11-04 (review D6):* only activities dated **today or earlier** count, so a planned (future)
+    activity never sets a future date. The daily job picks it up once its date has passed. Internal meetings
+    still don't count (A9), and the screen says so next to the date.
+  - *Calculated from activities (review item 5, Activities):* the date is always re-derived from the activities
+    themselves: on every activity create / edit / delete, by the daily job (planned activities whose date has
+    passed), and, *decision 2026-11-04*, at once for every account when Administration changes an activity type's
+    *counts as interaction* flag, so it never waits for the next daily scan.
 - **Derived figures (USD)**: Customer Value (Open + Completed orders of any type), open order value, first / last
   order date, customer since (verified date, else first confirmed order date), last won date, open and weighted
-  pipeline (dashboard pipeline rules), order value by financial year.
+  pipeline (dashboard pipeline rules), order value by financial year, open order count, and won this financial
+  year (Closed Won initiatives whose close date falls in the current financial year: Settings, else by date).
+  - *Decision 2026-11-04 (review A3):* order value by year is **always by financial year**. For an order date
+    outside every configured financial year, the label is worked out from the April–March year ("FY23-24" for
+    1 Jun 2023), never a calendar year ("CY2023"). Rows run oldest year first (by the year's start date, not
+    its label).
+- **Need attention** (*decision 2026-11-04, review A1*): a server-side filter (`attention=true`) and a count. An
+  account needs attention when **any** of these holds:
+  - it is **Fresh** (waiting for approval);
+  - it has a **Closed Won** initiative whose current orders are all still **Draft** (no Open or Completed order);
+  - it is **Approved** and has had **no qualifying interaction** (else its creation date) for more than **N days**.
+    N is a new Setting, "Account stale after (days)", default **60**.
+
+  The same N drives the "67 days ago" highlight on the list and the detail page's Log activity nudge. It is
+  separate from the 6-month Dormant threshold, which drives Engagement Status. Inactive accounts never need
+  attention. Each account in the API carries its `attention_reasons` and `days_since_interaction`.
+- **List summary** (*decision 2026-11-04, review A2*): group cards All, Customers, Prospects, Strategic and Need
+  attention (counts from the server, with the other filters applied), plus a totals row of open pipeline and
+  Customer Value (USD) for exactly the filtered list.
+  - *List rows (review items 1-6):* one Lifecycle pill; under it the Account Status only when it isn't Approved
+    ("Fresh · not approved", "Inactive"), else the Engagement Status. One flag per attention reason ("Waiting for
+    approval", "Won deal with a draft order · confirm the PO", "No interaction for N days"). Last interaction shows
+    "N days ago" with the date below ("Never" when nothing is logged), highlighted when stale. A blank vertical
+    reads "Vertical not set". Quick actions per row: Log activity (the shared activity drawer, account context)
+    and New initiative; both are disabled with the reason for accounts that aren't Approved.
+  - *Filters:* search, Owner and Geography on the row; Account Status, Lifecycle, Engagement and Region under
+    "More filters"; every active filter (including the cards' Strategic / Need attention) shows as a removable chip.
+- **Who sets Strategic / Customer since and approves accounts** (*review A5, confirmed unchanged*): the
+  assigning roles (Sales Manager, Sales Head, Administrator). Screens word it from the role labels.
+- **Region defaults** (*review A4*): **not approved**. Regions get no default currency or dialling code; the
+  account form doesn't fill them in, and phone numbers aren't checked against the region.
 - **Duplicate detection** before creation: similar normalized name (legal suffixes ignored), same website domain
   or same phone; the API returns `409 POSSIBLE_DUPLICATE` with the candidates and the user saves again with
   `ignore_duplicates` after reviewing.
+  - *While typing (decision 2026-11-04, review item 13):* the add / edit drawer searches `GET /accounts/duplicates`
+    on the debounced name (3+ characters; on edit only once the name changes) and lists similar accounts with
+    lifecycle · owner · HQ, linking to them. The 409 check on save still applies (it also matches website / phone).
+- **Add / edit drawer** (*decision 2026-11-04, review items 14-17, `design-ideas/customers/AccountForm.dc.html`*):
+  sections Organisation (name, account type as segmented buttons, vertical, parent), Location (geography, region
+  filtered by geography and disabled until one is chosen, HQ, currency), Contact details, Ownership, and "Set by
+  <assigning roles>" (Strategic, Customer since), read-only for other roles (A5; wording from the role labels).
+  The subtitle explains the approval path: new accounts start Fresh and an assigning role approves them. Currency
+  and phone are entered by hand (A4 stays not approved).
 - **Ownership transfer** needs an assigning role; previous owners stay in the audit history.
 - **Deletion** (Administrator) is refused while initiatives, activities, orders, contacts, tasks or subsidiaries
   exist (`409 ACCOUNT_IN_USE`).
 - **Account 360°**: details, derived figures and key dates, initiatives, contacts, consolidated activity timeline
   (account and its initiatives), tasks, orders, audit, attachments.
+  - *Detail page (decision 2026-11-04, review items 7-11, `design-ideas/customers/AccountDetail.dc.html`):*
+    - Header: one Lifecycle pill, a "Status · Engagement" pill, Strategic. Actions: Edit; a Log activity split
+      button (configured activity types, plus Task); **New initiative** as the primary action; a ⋯ menu with
+      Change status, Change history (the audit trail, in a drawer; no Audit tab), Copy link and Delete
+      (Administrator, behind a confirmation). Unavailable actions stay visible, disabled, with the reason.
+    - Nudge banner (Approved accounts) when the interaction is stale (the list's Need attention rule) or a deal
+      was won after the last interaction, naming the won initiative, with a Log activity button.
+    - KPI tiles: Customer value, Open pipeline (open count, weighted), Open orders, Won in the current FY.
+    - Tabs: Overview, Initiatives, Contacts, Activities, Tasks, Orders, Attachments. Overview = people (active
+      contacts with their account-level role) and key-role coverage (each key Contact Role covered by an Active
+      contact, else a "+ role" shortcut to Add contact), the latest initiatives and orders with "View all".
+    - Right column: a highlighted "Record something now" card (one button per activity type and Add task; logging
+      needs an Approved account, tasks don't), account details with the last interaction, and order value by
+      financial year (bars; the current FY highlighted; first / last order date).
 
 ## Contact Management
 
@@ -87,6 +147,46 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - **Contact Status** Active / Inactive, audited; reactivation allowed. Selectable in new transactions only when
   Active **and** the account is Approved.
 - *Decision A5:* an optional **account-level role** (Contact Role list); initiative roles are separate.
+  Several contacts may hold the same role.
+- **Key roles and coverage** (*decision 2026-11-04, review A6*): Contact Roles get a **key role** flag
+  (Administration; seeded on Decision Maker). An Approved account has a **coverage gap** when no **Active**
+  contact holds a key role. It's a server-side filter (`coverage_gap=true` on accounts and contacts; the count
+  from `GET /contacts/coverage`), used by the Contacts banner ("Show only these") and the account's
+  `has_key_contact`. With no key role configured, no account has a gap.
+- **Department** (*decision 2026-11-04, review C1*): a fixed Administrator list (`DEPARTMENT`; seeded IT,
+  Business, Finance, Procurement, Operations, Other) instead of free text. Existing text is mapped to the
+  matching value; anything else becomes Other, with the original kept in the contact's remarks.
+  *(Decision 2026-11-04, review item 22, supersedes "no warning":)* the drawer and the preview panel show a
+  non-blocking warning when the title points at another department (e.g. CFO or Chief Risk Officer under IT →
+  Finance; Procurement titles → Procurement; CIO / CTO / CISO / Security → IT). The rules live in
+  `components/accounts/contact-hints.ts` and match the department's label.
+- **Email domain** (*decision 2026-11-04, review C2*): a non-blocking warning when the business email's domain
+  differs from the account website's domain. Uniqueness (`409 EMAIL_TAKEN`) is unchanged.
+- **Contacts register** (*decision 2026-11-04, review items 18-20, `design-ideas/customers/Contacts.dc.html`*):
+  - Filters: search (name, code, email, designation **and account name**), Role (account-level), Status; the
+    "no active decision maker" banner (key-role gap, count from `GET /contacts/coverage`) with "Show only these".
+  - **By account / List** switch (`?view=list`; By account is the default). By account sends
+    `group_by_account=true` so the page is ordered by account name, and each account header shows its **role
+    coverage**: every key role is a ✓ chip when an Active contact holds it, else a dashed "Needs a …" chip.
+    `ContactRead` carries `account_covered_roles` (labels held by Active contacts) and `account_has_key_contact`.
+    A page boundary can split one account's people across two pages.
+  - **Preview panel** for the selected row (first row by default): Email (mailto), Log call, Log meeting (the
+    shared activity drawer, account context with the contact ticked; disabled with the reason for Inactive
+    contacts or accounts that aren't Approved), details, advisory warnings (title / department, email domain,
+    inactive key-role holder), the account's latest initiatives, the person's last three interactions, Edit and
+    "Open full profile".
+- **Add / edit drawer** (*review items 23-28, `design-ideas/customers/ContactForm.dc.html`*): Account first
+  (pre-filled and locked when opened from an account, initiative or activity) with the people already there;
+  Person (department chips + title warning); How to reach them (email checked for uniqueness as you type and
+  against the account website's domain; blocks saving only when another contact owns the address); **role cards**
+  with the role's description, a "Key" tag and "Already: …" for Active holders at that account; **Save & add
+  another** (create only; keeps the account, clears the rest) beside "Add contact"; an **Active** checkbox in edit
+  mode ("untick when they leave; history stays"). Dialling code: because region defaults stay not approved (A4),
+  the code shown before Mobile / Office phone is read from the **account's own phone number** (`+966 …`); an
+  account without an international number shows no prefix and asks for the country code.
+- **Initiatives on the contact page** (*decision 2026-11-04, review C3*): the initiatives the contact is linked to,
+  limited to those the viewer may see (initiative scope).
+- **Contact sentiment** (*review C4*): not approved (see Detail page > Contacts tab).
 - Interaction history = activities that reference the contact; references survive later contact changes.
 - Deletion (Administrator) refused once referenced by an initiative or activity.
 
@@ -162,10 +262,11 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
     journey order, days in stage) and a Next step column ("No next step" flagged on open records, plus the
     follow-up date). Overdue expected close dates are shown in red.
   - Paging and sorting stay on the server.
-  - **Need attention** (*decision 2026-11-03: the existing rule, one definition*) is a server-side filter
-    (`attention=true`). It means open, not on hold, and the expected close date has passed or more than 30 days in
-    the current stage (`STALE_STAGE_DAYS`). It's the same rule as the Pipeline dashboard, and the toggle shows the
-    count.
+  - **Need attention** (*decision 2026-11-04, one definition*) is a server-side filter (`attention=true`): open,
+    not on hold, and no next step, expected close date passed, more than 30 days in the current stage
+    (`STALE_STAGE_DAYS`) or open more than 90 days (`LONG_OPEN_DAYS`). It's the same rule as the Pipeline
+    dashboard (see Needs attention there), and the toggle shows the count. `long_open=true` filters the list to
+    records open more than 90 days (the dashboard's tile drill).
 - **Kanban view** (*decision 2026-11-03, redesign*):
   - **Columns:** by stage group (Prospect, Lead, Opportunity L3 / L2 / L1 by funnel code, Closed won incl. L0-X,
     Closed lost) or by every sub-stage. Only columns the filters can contain are shown; "All open", for
@@ -319,6 +420,64 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - The creator may edit or delete an activity for **7 days** after logging it; Administrators always
   (`422 ACTIVITY_LOCKED`). An activity with follow-up tasks cannot be deleted.
 - Follow-up tasks keep the source activity; completing them never changes the activity.
+- **Date against the initiative** (*decision 2026-11-04, review D1*): an initiative activity can't be dated before
+  the initiative began (`422 ACTIVITY_BEFORE_INITIATIVE`). "Began" is the **earlier** of its creation date and
+  its first Stage history effective date, because stages may be back-dated. A split keeps its origin's history,
+  so the origin's start applies. Activities after closure, and future (planned) activities, stay allowed.
+  Account-level activities have no such check.
+- **Internal meeting with a customer contact** (*decision 2026-11-04, review D3*): a non-blocking warning in the
+  drawer when the chosen type doesn't count as an interaction (A9 flag off, e.g. Internal Meeting) and customer
+  contacts are ticked. It is never refused.
+- **Activities page** (*decision 2026-11-04, review A6-A9, design `sales-activities-tasks/Main`*; supersedes the
+  earlier "not approved" on review D5):
+  - **Mine / My teams / Everyone** (`who=mine|team|all`) narrows *within* the caller's visibility, never widens
+    it. Mine = activities the caller owns. My teams = the caller plus the members and managers of every active
+    team they manage **or belong to** (so a salesperson sees team-mates' work; a Sales Head in no team sees
+    only their own). Default by role: Administrator / Sales Head → Everyone, Sales Manager → My teams, others →
+    Mine. The owner filter stays (under More filters).
+  - **Quick composer** at the top: type, Account or Sales Initiative, "what happened" → **Log** opens the one Log
+    activity drawer with those filled in; nothing is saved from the composer itself.
+  - **Summary tiles**, calculated on the server (`GET /activities/summary?who=`) for the `who` choice only (each
+    tile has its own window; the other filters don't apply). Only past activities count, never planned ones:
+    *This week* (since Monday; activities and distinct accounts), *Last 30 days* (same), *Accounts with no
+    interaction in 30 days* (Approved accounts owned within `who` whose derived Last Interaction Date is
+    older than 30 days or empty; the caption names the 3 quietest, never-contacted first), *Follow-ups created*
+    (tasks created in the last 30 days from activities within `who`).
+  - **Filters**: type chips with server counts, Purpose, and **Period** (`period=last_60|this_week|this_month|
+    this_quarter|all|custom`, default Last 60 days), resolved on the server so a shared link stays relative.
+    This week is Monday-based; This quarter is the fiscal quarter. Custom range shows labelled From / To dates.
+    Named periods include planned activities that fall inside them.
+  - **Timeline**: newest first, grouped Upcoming / This week / Last week / by month (viewer's local time), type
+    icons, title from type and people present ("Call with Tan Wei Ming", else the account; review A2) with
+    purpose as a chip, account, initiative and follow-up tasks as links, notes as the main content.
+    Server-side pages of 50 with **Show older**.
+  - **Delete** is in the activity drawer (edit mode), behind a confirmation, disabled with the reason outside
+    the 7-day window or while follow-up tasks refer to it. Rows have no delete.
+- **Log activity drawer** (*decision 2026-11-04*, design `sales-activities-tasks/QuickLog`): one drawer
+  (`components/activities/activity-form-drawer.tsx`) that every page opens with its context already set:
+  an initiative, an account, or a contact (the contact's account, with the contact ticked).
+  - **Context** shows as a chip with **Change** (Sales Initiative or Account picker). Edit never changes it.
+  - **Type** buttons (the active Activity Types); **When** = Today / Yesterday / Pick date, plus a time that
+    defaults to now.
+  - **Who was there**: chips for the context account's contacts only (Active, plus any already on the
+    activity), shown once there is an account; "+ New contact" adds one to that account. *(Fixes the old
+    drawer, which listed every contact before an account was chosen.)*
+  - **Purpose** chips. The suggestion is the initiative sub-stage's **suggested activity purpose**
+    (Administration > Sub-Stages, `sub_stages.activity_purpose_id`; seeded, e.g. Proposal Submission →
+    Proposal Discussion). It is only a suggestion: any purpose, or none, may be chosen, and nothing checks
+    the purpose against the stage.
+  - **Subject** is filled in automatically from the type, the people present (else the account) and the
+    purpose ("Call with Layla Nasser – Proposal Discussion") until the user edits it.
+  - **Update the initiative's next step** (initiative context, new activities only): next step and
+    follow-up date, sent as `initiative_update` with the activity and saved **in the same transaction**.
+    Same rights and locks as Edit: the owner, their manager or sales leadership (`403` otherwise); not on
+    closed (`422 INITIATIVE_CLOSED`) or discontinued records; account-level activities can't use it
+    (`422`). Audited as `initiative.update` with the source activity's code. It is ticked by default only
+    when the initiative has no next step; when it isn't allowed, the option is disabled with the reason.
+  - **Follow-up task** (new activities only): template quick picks, title, assignee (with the usual-assignee
+    suggestion) and due presets, sent as `follow_up_task` and created in the same transaction with the
+    usual task rules and notification. The activity is then marked Follow-up Required. If any part fails,
+    nothing is saved.
 
 ## Tasks
 
@@ -330,6 +489,54 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - **Overdue** = due date passed and not Completed / Cancelled; derived, highlighted, filterable.
 - *Decision A6:* Priority and Department (pre-V1 fields not in the DOCX) were removed.
 - Administrators may delete a task created by mistake; otherwise cancel it.
+- **Closing note** (*decision 2026-11-04*, `tasks.closing_note`): sent with the move to **Completed** (the
+  outcome, optional) or **Cancelled** (the reason, **required**: `422 REASON_REQUIRED`). It is recorded only
+  with that move (sending one otherwise is a `422`), can't be changed afterwards, and is audited. Ticking a
+  task complete in a list needs no outcome.
+- **Task drawer** (*decision 2026-11-04*, design `sales-activities-tasks/TaskForm`): one drawer
+  (`components/tasks/task-form-drawer.tsx`) that every page opens with its context set (initiative, account
+  or source activity), shown as a chip with **Change** (not for follow-ups of an activity).
+  - **Title templates**: quick picks from the Administrator's **Task templates** list (`TASK_TEMPLATE`;
+    seeded: Prepare commercial proposal, Credit check, Contract redlines, Solution architecture review, Send
+    meeting minutes, Update BoQ, Arrange reference call). Any title may still be typed.
+  - **Usual assignee** (`GET /tasks/usual-assignee?title=`): the active person who most often got a task with
+    the same title (case and outer spaces ignored) in the last **180 days**, at least **twice**; a tie goes to
+    the most recent. Cancelled tasks don't count. It is counted over every task, not the caller's scope,
+    because it is a team habit and only a name and count are returned. It is shown as "Usually <name> ·
+    Assign" and never applied by itself.
+  - **Due presets**: Tomorrow / In 3 days / Next week (the coming Monday) / Pick a date. The default is
+    tomorrow.
+  - **Edit mode**: status as segmented buttons (Cancelled only for those who may cancel), plus the closing note
+    when moving to Completed / Cancelled.
+- **Details** (*decision 2026-11-04, review T5*): Description and Remarks merge into one optional **Details**
+  field (`tasks.description`). The migration appends existing remarks to the description, then drops
+  `tasks.remarks`. The assignee may edit Details while progressing the task. Details stays editable on a
+  Completed or Cancelled task, as Remarks was; nothing else does (`422 TASK_CLOSED`).
+- **Default view on Tasks** (*decision 2026-11-04, review T1*):
+  - Sales Manager, Sales Head and Administrator open on **Team overdue**, or on **My open tasks** when that is
+    empty.
+  - Everyone else opens on **My open tasks**, or on **All my tasks** when that is empty.
+  - The view the user last chose is remembered on their browser and wins over the default.
+  - "All my tasks" is My open tasks with Completed and cancelled shown. A short note says why a fallback view
+    was chosen.
+- **Tasks page** (*decision 2026-11-04, review T2-T4, design `sales-activities-tasks/Tasks`*):
+  - **View tiles are the view switch** (no separate chips). Counts come from `GET /tasks/summary`, open tasks
+    only, within the caller's task visibility: *My open tasks* (`view=mine`), *Assigned by me* (`given`: open
+    tasks the caller gave **someone else**), *Team overdue* (`team_overdue`; the tile names the oldest in days),
+    *Due this week* (`week`: today to Sunday), *All open* (`all`). Older view values in links (`mine_open`,
+    `assigned`, `overdue`, `open`, `done`) are mapped onto these.
+  - **Groups**: Overdue / Today / Later (Later this week on Due this week), then **Completed and cancelled**,
+    hidden by default and shown with "Show completed and cancelled" (`closed=1`). Header counts come from
+    `GET /tasks/groups` for the same filters. Rows are paged on the server (`state=open` by due date, most
+    overdue first; `state=closed` most recently closed first) with "Show more".
+  - **Days overdue** comes from the server (`days_overdue`, whole days past the due date).
+  - **Tick-box** completes a task in one click (no outcome, no confirmation). It is disabled, with the reason,
+    for closed tasks and for anyone who can't progress the task.
+  - **Quick-add row**: title, due (Tomorrow / In 3 days / Next week / Pick a date), assignee (the caller unless
+    changed). Related records and details are added in the drawer.
+  - **Related records are links**: the initiative (else the account), the source activity (found on Activities
+    by its code) and the parent task.
+  - Filters: search, assignee.
 
 ## Customer Order Register
 
@@ -340,6 +547,44 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   **Historical** orders (account required, initiative optional, any non-cancelled status) are registered by
   Administrators, Sales Heads and Finance (*Decision A7*).
 - Order value is independent of the initiative's (booking) value; editing an order never changes the initiative.
+- **Variance reason** (*decision 2026-11-04, review O1*, `customer_orders.variance_reason`). For a current order:
+  - The comparison is the **total of the initiative's non-cancelled current orders** (this one included)
+    against the won value, with **no tolerance**. Both are in the initiative's currency, or in USD at the
+    configured rates when the currencies differ.
+  - A reason is required (`422 VARIANCE_REASON_REQUIRED`) on **Confirm**, and when an Open order's value is
+    edited, whenever that leaves the total different from the won value. Phased orders that end up matching the
+    won value don't need one.
+  - Historical orders are exempt. The register shows a "vs won value" column. The reason is audited with the
+    change.
+- **Order date** (*decision 2026-11-04, review O2*): can't be in the future (`422 ORDER_DATE_IN_FUTURE`).
+- **Drafts waiting for a PO** (*decision 2026-11-04, review O4*): shown with **days waiting** = today − the
+  initiative's Actual Close Date. No reminder notification.
+- **Manual order creation** (*review O3 / item 32, approved 2026-11-04 on the Orders screen*): on `/orders`,
+  **"Register historical order"** in the header is the only manual create path (Administrator, Sales Head,
+  Finance; disabled with the reason for others). Current orders come from Closed Won. The API and the other
+  entry points (the initiative's "Create customer order", the account's Orders tab) are unchanged, because
+  phased orders (several per Closed Won initiative, Decision A17) still need them.
+- **Orders register** (`/orders`, *review items 29-35, `design-ideas/customers/Orders.dc.html`*):
+  - **Drafts strip**: "N won deals are waiting for a customer PO" and the USD not yet counted in customer value,
+    one card per draft (oldest first, up to 6; "Show all" opens the Draft tab) with the days waiting since won
+    (red above 30) and "Confirm PO ›" opening the order. It ignores search and period.
+  - **Status tabs** All current / Draft / Open / Completed / Cancelled with counts; search (order, PO, account)
+    and Order date. Columns: Order, Account · Initiative, **Owner** (responsible salesperson), PO ("Waiting for
+    PO" for a Draft), Order date, Order value (+ USD), **vs won value** (%, "Same", "—"), Status. A date after
+    today is flagged "In the future" (the API refuses new ones; this shows older rows).
+  - **Totals row** under the table: the number of orders and their USD total for the selected tab; Cancelled
+    orders count only in their own tab. All figures come from `GET /orders/summary` (server-side, every order the
+    caller may see: `counts`, `count`, `total_usd`, `historical_*`, `drafts_*`).
+  - **Historical orders** sit in a collapsible section (count and USD total in the header), loaded when opened.
+  - **Order drawer** (`OrderConfirm.dc.html`): Draft → Open → Completed progress (a Cancelled order shows a
+    note); Won value / Order value / Difference tiles (the difference is the total of the initiative's orders
+    against the won value, the same rule as the API); PO reference, Order date, Order value + currency, Expected
+    completion; the variance reason as a list (Discount agreed at PO, Scope changed, Tax or currency difference,
+    Phased order, Other + text) shown only while the total differs. One main action: **Confirm order** (Draft) or
+    **Mark completed** (Open), disabled until the PO, the order date and any variance reason are set, with the
+    missing items named beside it. **Save draft** keeps partial entries; **Cancel order…** is a red text button
+    behind a confirmation (an Open order also asks for the reason). No schema change: the reason is stored as
+    text in the existing `customer_orders.variance_reason`.
 - Who maintains orders (*Decision A7*): the responsible salesperson, their manager, Sales Head, Administrator,
   Finance. Every change is audited.
 
@@ -362,7 +607,8 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   quarters of the same value (no annual entry).
 - **Achievement** = Closed Won value (USD) whose Actual Close Date is in the quarter and whose owner / geography /
   region / classification value equals the target's value. Achievement % = N/A when the target is 0; variance =
-  achievement − target. A booking counts towards every dimension's target it matches; targets are never summed.
+  achievement − target. A booking counts towards every dimension's target it matches; targets of different
+  dimensions are never added together (dashboards roll up *within* a hierarchy, see Target roll-up below).
 - **Screen**: one tab per dimension, a read-only grid of that dimension's values (active master values plus any with
   a target) showing Q1–Q4 targets with achievement under each and annual totals. **Edit** opens the right drawer for
   that value: the four quarters' target values and remarks plus the currency for new targets, saved together (all or
@@ -382,45 +628,86 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - **Pipeline & Forecast dashboard** (*decision 2026-11-03, design v3*):
   - *Forecast category* derives from the funnel code: **Commit** = L1, **Best case** = L2, **Pipeline** = L3.
   - The headline quarter (selected, else current) shows **forecast = Closed Won in the quarter + Commit expected to
-    close in it** against the applicable target, the gap, and **coverage** = open value expected in the quarter ÷
-    (target − won). The spec's weighted Quarterly Forecast is shown beside it. N/A without an applicable target.
+    close in it** against the quarter's target (Target roll-up below), the gap, and **coverage** = open value
+    expected in the quarter ÷ (target − won). The spec's weighted Quarterly Forecast is shown beside it.
+  - The stage chart lists each open Opportunity sub-stage with its **real funnel code** (L3 → L1; L0 = Closed Won,
+    which is in the forecast card). The design mock-up's "L0 Prospect … L4 Negotiation" labels are not used.
+  - KPI tiles: open pipeline, weighted, average deal, **open over 90 days** (days since the record was created,
+    *decision 2026-11-04*; list filter `long_open`). Selecting a tile narrows the opportunity list; the open-over-90
+    tile, the list and the Sales Initiative list drill (`long_open=true`) show the same records.
   - The *close quarter* filter keeps only records expected to close in that quarter (KPIs, stages, teams, ageing,
     attention, list); the per-quarter chart always shows the whole FY. The team breakdown ignores the team filter so
     users can switch teams.
-  - **Needs attention** = expected close date passed, or more than 30 days in the current stage. The Sales
-    Initiative list's "Need attention" filter uses the same rule (open records, not on hold).
+  - **Needs attention** (*decision 2026-11-04*, `services/initiatives.attention_flags`): an open record, not on
+    hold, with **no next step**, an **expected close date in the past**, **more than 30 days in its current stage**
+    or **open more than 90 days**. Each flagged record carries its reasons (shown as pills). The Sales Initiative
+    list's "Need attention" filter and flag use the same rule. The handoff's "lead flagged Unqualified" signal
+    does not apply: Unqualified is a terminal disposition (Decision A4), so such a record is never open.
   - Selecting a stage, ageing bucket or "needs attention" narrows the opportunity list on the dashboard (paged and
     sorted server-side by value, close date or days in stage); the list links to the Sales Initiative list.
-- **Sales Performance dashboard** (*decision 2026-11-03, redesign*): the target stays the **applicable target
-  only** (exact filter combination; N/A otherwise, never rolled up).
-  - *Pace*: expected by today = applicable target × share of the period elapsed (linear); "needed" = target − booked.
+- **Target roll-up** (*decision 2026-11-04, replaces "applicable target only, N/A otherwise"*; both dashboards,
+  `services/analytics.resolve_target`): the Sales Target is the target defined for exactly the filter
+  combination; otherwise the targets **underneath** it are summed:
+  - salesperson → their own target; **team** → the salesperson targets of its members (still no team targets;
+    a person in two teams counts in each team's row);
+  - region → its target; **geography** → its target, else the sum of its regions' targets;
+  - one classification value → its target;
+  - **no filter**: Administrator / Sales Head → company = sum of geography targets, else of region targets, else
+    of salesperson targets; other roles → the salesperson targets of the people in their view (themselves, plus a
+    manager's team members).
+  - With several filters the most specific person filter wins (salesperson, then team), then region, geography,
+    classification; the other filters then narrow the bookings only, and the page says so.
+  - The basis is chosen once per FY (first candidate with any target in the FY), so the quarters, the period
+    total and the pace always use the same targets. A quarter without a value in that basis has target 0.
+  - Only when nothing exists for the selection or anything under it does the page show "No target set" (with a
+    link to Sales Targets) instead of a target, achievement % and variance.
+- **Sales Performance dashboard** (*decision 2026-11-03, redesign*; target per Target roll-up above).
+  - *Pace* (*decision 2026-11-04*): expected by today = Σ each quarter's target × the share of that quarter
+    elapsed (FY April–March), so an uneven quarterly plan sets the pace; "needed" = target − booked. The pace
+    marker is hidden before the period starts and after it ends ("Period closed", "Target met" / "Missed by").
   - *Quarter status*: past quarters met / below target; the current quarter "so far"; future quarters not started.
   - *Same period last year* = Closed Won in the previous FY over the same number of days from the same quarter (or FY)
     start. *Win rate by value* = won value ÷ (won + lost value).
   - Attainment by team / salesperson lists every team or salesperson with a closure in the period or an own target;
-    a row is on pace when attainment ≥ share of the period elapsed. Selecting a row filters the page.
+    a team row's target rolls up its members' targets; a row is on pace when its attainment ≥ the page's pace
+    (expected by today ÷ target). Selecting a row filters the page.
   - The closed-opportunity list (won and lost, newest first, paged server-side) narrows by outcome and loss reason.
-  - With single-dimension targets, a target applies only when exactly one of salesperson / geography / region /
-    one classification is filtered; team filters and the Teams tab show target N/A (no team targets).
 - **Bookings** = Closed Won by Actual Close Date; Customer Order values are never added.
-- **Performance KPIs**: booking achievement, applicable target, achievement %, variance, won, lost, win rate
-  (N/A without closures), average deal size (N/A without wins). The **applicable target** is the target(s) defined
-  for exactly the selected filter combination (e.g. filter by salesperson → that salesperson's own targets);
-  without a matching definition the target is N/A. Per-salesperson / per-team rows use that dimension's own targets.
-  *Decision 2026-11-03:* with **no filter at all**, Administrator and Sales Head see the **company target = the sum
-  of the geography targets** (geographies don't overlap; region, salesperson and classification targets are never
-  added in). Other roles' unfiltered view covers only their own scope, so it stays N/A for them.
+- **Performance KPIs**: booking achievement, Sales Target (Target roll-up above), achievement %, variance, won,
+  lost, win rate (N/A without closures), average deal size (N/A without wins). Per-salesperson rows use the
+  salesperson's own target; per-team rows the team roll-up. Reports keep the exact single-dimension targets.
 - Both dashboards share the filters (FY, quarter, salesperson, team, geography, region, any classification) and
   every figure drills into the filtered Sales Initiative list. 15 predefined reports (catalogue + viewer) reuse
   the same calculations and export to Excel; report rows link to the record.
+- **Reports screens, laid out like the Sales Initiatives list** (*decision 2026-11-04, no design file*; Plan & report
+  › Reports):
+  - *Catalogue* (`/reports`): a card per report group (count; click to narrow, "All reports" first), a search line,
+    and the reports in one bordered list under group headings, each with its description, the report-specific
+    filters it takes (Main Status, State, Classification) and a chevron. Search and grouping run in the browser
+    (the catalogue is a short fixed list); both live in the URL (`search`, `group`).
+  - *Viewer* (`/reports/[id]`): summary cards (clickable when they drill into the Sales Initiative list), the
+    common dashboard filters, a toolbar with "Search in this report" and the report's own filters, a "N rows"
+    line (with "of M" while searching, and the 5,000-row warning), and the rows in a bordered table with
+    **sortable column headers** (ascending, descending, off; empty values always last). The API returns every row
+    (up to 5,000), so result search and sorting run in the browser; no totals row, because some reports must
+    never sum (targets).
+  - *Viewer filters, details and formats* (*decision 2026-11-04*): one toolbar like the initiatives list: search,
+    financial year, quarter, salesperson and sales team on the line; geography, region and every classification
+    under **More filters (n)**; the report's own filters (Main Status, State, Classification) beside them; every
+    active filter except the year as a removable chip with Reset. **Details** (header button) opens a panel with
+    the report's group, description, period, currency, row count, filters applied, scope and a list of its
+    columns with their types. **Export** is a menu: Excel (`.xlsx`, formatted, with title and period) or CSV
+    (`.csv`, `?format=csv`: header row then data, UTF-8 with BOM, text cells starting `= + - @` are neutralised).
+    PDF is not offered.
 
 ## Administration
 
-Administrator-only: Sub-Stages (name, order, default probability, funnel code, mandatory-from flags, active);
-lists (loss reasons, activity types with the interaction flag, activity purposes, lead sources, lead types,
-business categories, contribution roles, contact roles, account types, hold reasons, sales item categories,
-revenue streams); financial years and the current one; currencies and rates to USD; settings (company name,
-inactivity threshold, probability-override roles, planning roles). Users and roles on **Users**; teams,
+Administrator-only: Sub-Stages (name, order, default probability, funnel code, mandatory-from flags, suggested
+activity purpose, active); lists (loss reasons, activity types with the interaction flag, activity purposes, lead
+sources, lead types, business categories, contribution roles, contact roles, account types, hold reasons, sales
+item categories, revenue streams, task templates, contact departments; contact roles carry the key-role flag);
+financial years and the current one; currencies and rates to USD; settings (company name, inactivity threshold,
+account stale after (days), probability-override roles, planning roles). Users and roles on **Users**; teams,
 geographies, regions and classifications on **Sales Structure**.
 
 ## Audit & History

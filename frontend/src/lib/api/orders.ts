@@ -29,7 +29,14 @@ export type Order = {
   salesperson_id: string | null;
   salesperson_name: string;
   cancellation_reason: string | null;
+  /** Why the initiative's orders don't add up to its won value (required to confirm then). */
+  variance_reason: string | null;
   remarks: string | null;
+  /** Current orders of a won initiative: its won value, in the initiative's currency. */
+  won_value: number | null;
+  won_currency: string;
+  /** Draft current orders: days since the initiative was won. */
+  days_waiting: number | null;
   can_edit: boolean;
   created_at: string;
 };
@@ -45,10 +52,40 @@ export type OrderPayload = {
   expected_completion_date?: string | null;
   salesperson_id?: string | null;
   remarks?: string | null;
+  variance_reason?: string | null;
   status?: OrderStatus;
 };
 
+/** Why a PO value differs from the won value (OrderConfirm design). "Other" asks for free text; the stored
+ *  `variance_reason` is the chosen label, or the typed text for Other. */
+export const VARIANCE_REASONS = [
+  "Discount agreed at PO",
+  "Scope changed",
+  "Tax or currency difference",
+  "Phased order (more POs to follow)",
+] as const;
+
+/** Register header figures (USD), server-side over everything the caller may see. */
+export type OrderSummary = {
+  counts: Record<"all" | OrderStatus, number>;
+  count: number;
+  total_usd: number;
+  historical_count: number;
+  historical_total_usd: number;
+  drafts_count: number;
+  drafts_total_usd: number;
+};
+
 const KEY = ["orders"] as const;
+
+export function useOrderSummary(f: UrlFilter) {
+  const p = toQuery(f);
+  return useQuery({
+    queryKey: [...KEY, "summary", p.toString()],
+    queryFn: () => api.get<OrderSummary>(`/orders/summary?${p.toString()}`),
+    placeholderData: keepPreviousData,
+  });
+}
 
 export function useOrders(f: UrlFilter, skip: number, limit: number, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
@@ -77,6 +114,6 @@ export const useCreateOrder = () => useInvalidating((p: OrderPayload) => api.pos
 export const useUpdateOrder = () =>
   useInvalidating(({ id, ...p }: { id: string } & OrderPayload) => api.patch<Order>(`/orders/${id}`, p));
 export const useOrderStatus = () =>
-  useInvalidating(({ id, ...p }: { id: string; status: OrderStatus; cancellation_reason?: string | null; completion_date?: string | null }) =>
+  useInvalidating(({ id, ...p }: { id: string; status: OrderStatus; cancellation_reason?: string | null; completion_date?: string | null; variance_reason?: string | null }) =>
     api.post<Order>(`/orders/${id}/status`, p)
   );

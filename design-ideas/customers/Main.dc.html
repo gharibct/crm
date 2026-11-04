@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Accounts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button,select,input{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+.row:hover{background:#F8FAFB}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+  <header style="display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E"></div>
+      <div><div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div><div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div></div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 10px"><div style="text-align: right"><div style="font-weight: 600">Meera Krishnan</div><div style="font-size: 12px; color: #5B6472">Administrator</div></div><div style="width: 38px; height: 38px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">MK</div></div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap">
+    <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; background: #0B3B3C; padding: 18px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">CUSTOMERS</div>
+      <a href="#" aria-current="page" style="padding: 9px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">Accounts</a>
+      <a href="Contacts.dc.html" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Contacts</a>
+      <a href="Orders.dc.html" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Customer Orders</a>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 20px 28px 40px; box-sizing: border-box">
+      <div style="max-width: 1260px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+          <div style="flex: 1 1 320px">
+            <div style="font-size: 13px; color: #5B6472">Customers <span aria-hidden="true">›</span> Accounts</div>
+            <h1 style="margin: 2px 0 0; font-size: 24px">Accounts</h1>
+            <div style="font-size: 13px; color: #5B6472">Prospective and existing customer organisations</div>
+          </div>
+          <a href="AccountForm.dc.html" style="height: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border-radius: 8px; background: #0F766E; color: #FFFFFF; font-weight: 600; text-decoration: none; box-sizing: border-box">+ New account</a>
+        </div>
+
+        <div role="tablist" aria-label="Account groups" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px">
+          <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="5">
+            <button role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="{{ t.style }}">
+              <span style="font-size: 13px; font-weight: 600">{{ t.label }}</span>
+              <span class="num" style="font-size: 22px; font-weight: 700; line-height: 1.2">{{ t.count }}</span>
+              <span class="num" style="font-size: 12px; color: #5B6472">{{ t.sub }}</span>
+            </button>
+          </sc-for>
+        </div>
+
+        <section aria-label="Filters" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+          <label style="flex: 1 1 260px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 8px; color: #5B6472">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+            <span style="position: absolute; left: -9999px">Search accounts</span>
+            <input type="search" value="{{ q }}" onInput="{{ onSearch }}" placeholder="Name, code or HQ" style="flex: 1; border: 0; outline: none; font-size: 14px; min-width: 0; background: transparent">
+          </label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Owner</span><select style="height: 38px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 14px"><option>Owner [All]</option><option>My accounts</option></select></label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Geography</span><select style="height: 38px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 14px"><option>Geography [All]</option><option>APAC</option><option>India</option><option>Middle East</option></select></label>
+          <button style="height: 38px; padding: 0 12px; border: 1px solid #CBD5E1; background: #F8FAFB; border-radius: 8px; cursor: pointer; font-weight: 500">More filters <span style="color: #5B6472; font-size: 12px">(4)</span></button>
+          <button onClick="{{ reset }}" style="height: 38px; padding: 0 10px; border: 0; background: transparent; color: #0F766E; font-weight: 600; cursor: pointer">Reset</button>
+        </section>
+
+        <section aria-label="Accounts" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; overflow: hidden">
+          <div style="overflow-x: auto">
+            <table style="width: 100%; min-width: 1040px; border-collapse: collapse; font-size: 13px">
+              <thead>
+                <tr style="background: #F8FAFB; color: #5B6472; font-size: 11px; letter-spacing: .05em; text-align: left">
+                  <th style="padding: 10px 12px 10px 18px; font-weight: 600">ACCOUNT</th>
+                  <th style="padding: 10px 12px; font-weight: 600">LIFECYCLE</th>
+                  <th style="padding: 10px 12px; font-weight: 600">OWNER</th>
+                  <th style="padding: 10px 12px; font-weight: 600; text-align: right">OPEN PIPELINE</th>
+                  <th style="padding: 10px 12px; font-weight: 600; text-align: right">CUSTOMER VALUE</th>
+                  <th style="padding: 10px 12px; font-weight: 600">LAST INTERACTION</th>
+                  <th style="padding: 10px 18px 10px 12px; font-weight: 600; text-align: right">QUICK ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
+                  <tr class="row" style="border-top: 1px solid #EEF2F5">
+                    <td style="padding: 10px 12px 10px 18px; min-width: 260px">
+                      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+                        <a href="{{ r.href }}" style="font-weight: 600; color: #0F172A; text-decoration: none">{{ r.name }}</a>
+                        <sc-if value="{{ r.strategic }}" hint-placeholder-val="{{ false }}"><span style="padding: 0 6px; border-radius: 999px; background: #EDE9FE; color: #5B21B6; font-size: 11px; font-weight: 700">Strategic</span></sc-if>
+                      </div>
+                      <div style="font-size: 12px; color: #5B6472"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px">{{ r.code }}</span> · {{ r.meta }}</div>
+                      <sc-if value="{{ r.hasFlag }}" hint-placeholder-val="{{ false }}"><div style="margin-top: 4px"><span style="{{ r.flagStyle }}">{{ r.flag }}</span></div></sc-if>
+                    </td>
+                    <td style="padding: 10px 12px"><span style="{{ r.lcStyle }}">{{ r.lifecycle }}</span><div style="font-size: 12px; color: #5B6472; margin-top: 2px">{{ r.statusNote }}</div></td>
+                    <td style="padding: 10px 12px; white-space: nowrap">{{ r.owner }}</td>
+                    <td class="num" style="padding: 10px 12px; text-align: right; font-weight: 600">{{ r.pipe }}</td>
+                    <td class="num" style="padding: 10px 12px; text-align: right">{{ r.value }}</td>
+                    <td class="num" style="padding: 10px 12px; white-space: nowrap"><span style="{{ r.lastStyle }}">{{ r.lastRel }}</span><div style="font-size: 12px; color: #5B6472">{{ r.last }}</div></td>
+                    <td style="padding: 10px 18px 10px 12px; text-align: right; white-space: nowrap">
+                      <a href="#" aria-label="Log activity for {{ r.name }}" title="Log activity" style="display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border: 1px solid #E2E8F0; border-radius: 8px; color: #334155"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"></path></svg></a>
+                      <a href="#" aria-label="New initiative for {{ r.name }}" title="New initiative" style="display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border: 1px solid #E2E8F0; border-radius: 8px; color: #334155; margin-left: 4px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></a>
+                    </td>
+                  </tr>
+                </sc-for>
+              </tbody>
+              <tfoot>
+                <tr style="border-top: 2px solid #E2E8F0; background: #F8FAFB">
+                  <td colspan="3" class="num" style="padding: 10px 12px 10px 18px; font-weight: 600">{{ count }} accounts</td>
+                  <td class="num" style="padding: 10px 12px; text-align: right; font-weight: 700">{{ pipeTotal }}</td>
+                  <td class="num" style="padding: 10px 12px; text-align: right; font-weight: 700">{{ valueTotal }}</td>
+                  <td colspan="2"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+        <div style="font-size: 12px; color: #5B6472">Customer value counts confirmed orders only. Draft orders waiting for a PO are flagged so a won deal never looks like a $0 customer.</div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+var TODAY = new Date('2026-11-04T00:00:00');
+var A = [
+  ['ABC Bank','ACC-2026-0001','Private','Banking','Middle East','Approved','Customer','Active','Ahmed Al-Mansoori',250,180,'2026-09-18',true,''],
+  ['Al Noor Retail Group','ACC-2026-0005','Government','Retail','Middle East','Approved','Customer','Active','Ahmed Al-Mansoori',0,0,'2026-10-18',false,'draft'],
+  ['Bharat Steel Works','ACC-2026-0007','Private','Manufacturing','India','Approved','Customer','Active','Priya Sharma',250,0,'2026-10-23',false,'draft'],
+  ['Deccan Manufacturing Ltd','ACC-2026-0008','Government','Manufacturing','India','Approved','Customer','Active','Ananya Reddy',900,171,'2026-10-28',false,''],
+  ['Desert Industrial Holdings','ACC-2026-0006','PSU','Manufacturing','Middle East','Approved','Customer','Active','Omar Haddad',769.6,1330,'2026-10-28',true,''],
+  ['Gulf National Bank','ACC-2026-0002','Government','Banking','Middle East','Approved','Customer','Active','Ahmed Al-Mansoori',180,447.4,'2026-08-29',false,''],
+  ['Horizon Logistics','ACC-2026-0016','Private','','Middle East','Fresh','Prospect','Dormant','Fatima Al-Zahra',0,0,'',true,'approve'],
+  ['Indus Finance Corporation','ACC-2026-0009','PSU','Banking','India','Approved','Customer','Active','Priya Sharma',80,2170,'2026-08-24',false,''],
+  ['Kaveri Pharma','ACC-2026-0011','Government','Healthcare','India','Approved','Customer','Active','Sneha Nair',120,250,'2026-10-03',true,''],
+  ['Legacy Traders Co','ACC-2026-0017','Government','Retail','India','Inactive','Prospect','Dormant','Sneha Nair',0,0,'',false,''],
+  ['Lotus Retail India','ACC-2026-0012','PSU','Retail','India','Approved','Customer','Active','Vikram Iyer',1400,650,'2026-10-13',false,''],
+  ['Oman Energy Corporation','ACC-2026-0003','PSU','Energy','Middle East','Approved','Customer','Active','Omar Haddad',119.6,0,'2026-09-28',false,'draft'],
+  ['Pacific Health Systems','ACC-2026-0014','Government','Healthcare','APAC','Approved','Customer','Active','Mei Lin Wong',1400,120,'2026-10-13',false,''],
+  ['Riyadh Petrochemicals','ACC-2026-0004','Private','Energy','Middle East','Approved','Customer','Active','Ahmed Al-Mansoori',180,617.5,'2026-10-18',false,''],
+  ['Singapore Metro Bank','ACC-2026-0013','Private','Banking','APAC','Approved','Customer','Active','Daniel Tan',900,650,'2026-09-23',false,''],
+  ['Straits Energy Pte Ltd','ACC-2026-0015','PSU','Energy','APAC','Approved','Customer','Active','Daniel Tan',400,180,'2026-10-23',false,''],
+  ['Sundaram Healthcare','ACC-2026-0010','Private','Healthcare','India','Approved','Customer','Active','Ananya Reddy',120,120,'2026-10-28',false,'']
+].map(function (a) {
+  var d = a[11] ? new Date(a[11] + 'T00:00:00') : null;
+  return { name: a[0], code: a[1], type: a[2], vertical: a[3], geo: a[4], status: a[5], lifecycle: a[6], engagement: a[7], owner: a[8], pipe: a[9], value: a[10], date: d, strategic: a[12], issue: a[13],
+    days: d ? Math.round((TODAY - d) / 86400000) : null };
+});
+var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function money(k) { if (k >= 995) return '$' + (k / 1000).toFixed(2) + 'M'; if (k === 0) return '$0'; return '$' + k.toFixed(1).replace('.0', '') + 'K'; }
+function pill(bg, fg) { return 'display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: ' + bg + '; color: ' + fg; }
+function stale(o) { return o.lifecycle === 'Customer' && o.days !== null && o.days > 60; }
+function attention(o) { return o.issue === 'draft' || o.issue === 'approve' || stale(o); }
+var TABS = [
+  ['all', 'All accounts', function () { return true; }],
+  ['Customer', 'Customers', function (o) { return o.lifecycle === 'Customer'; }],
+  ['Prospect', 'Prospects', function (o) { return o.lifecycle === 'Prospect'; }],
+  ['strategic', 'Strategic', function (o) { return o.strategic; }],
+  ['attention', 'Need attention', attention]
+];
+
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'all', q: '' }; }
+  renderVals() {
+    var self = this, s = this.state;
+    var set = function (o) { return function () { self.setState(o); }; };
+    var q = s.q.toLowerCase();
+    var scoped = A.filter(function (o) { return !q || (o.name + ' ' + o.code).toLowerCase().indexOf(q) >= 0; });
+    var tabs = TABS.map(function (t) {
+      var l = scoped.filter(t[2]), on = s.tab === t[0], att = t[0] === 'attention';
+      return { label: t[1], count: String(l.length), on: on, pick: set({ tab: t[0] }),
+        sub: att ? 'Approvals, draft orders, quiet customers' : money(l.reduce(function (x, o) { return x + o.pipe; }, 0)) + ' open pipeline',
+        style: 'text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; cursor: pointer; font: inherit; color: inherit; background: ' + (att && !on ? '#FFF7E6' : '#FFFFFF') + '; border: ' + (on ? '2px solid #0F766E' : (att ? '1px solid #F5C77A' : '1px solid #E2E8F0')) };
+    });
+    var td = TABS.filter(function (t) { return t[0] === s.tab; })[0];
+    var list = scoped.filter(td[2]);
+    var rows = list.map(function (o) {
+      var flag = '', flagStyle = '';
+      if (o.issue === 'approve') { flag = 'Waiting for approval · can’t be used in initiatives yet'; flagStyle = pill('#FEF3C7', '#92400E'); }
+      else if (o.issue === 'draft') { flag = 'Won deal with a draft order · confirm the PO'; flagStyle = pill('#FEF3C7', '#92400E'); }
+      else if (stale(o)) { flag = 'No interaction for ' + o.days + ' days'; flagStyle = pill('#FDE7D9', '#9A3412'); }
+      var lc = o.lifecycle === 'Customer' ? pill('#DCFCE7', '#166534') : pill('#F1F5F9', '#334155');
+      var note = o.status === 'Approved' ? (o.engagement === 'Active' ? 'Active' : 'Dormant') : (o.status === 'Fresh' ? 'Fresh · not approved' : 'Inactive');
+      return { name: o.name, code: o.code, href: o.name === 'Gulf National Bank' ? 'AccountDetail.dc.html' : '#',
+        meta: [o.type, o.vertical || 'Vertical not set', o.geo].join(' · '), strategic: o.strategic,
+        hasFlag: !!flag, flag: flag, flagStyle: flagStyle,
+        lifecycle: o.lifecycle, lcStyle: lc, statusNote: note, owner: o.owner,
+        pipe: money(o.pipe), value: money(o.value),
+        lastRel: o.date ? (o.days === 0 ? 'Today' : o.days + ' days ago') : 'Never',
+        last: o.date ? o.date.getDate() + ' ' + MONTHS[o.date.getMonth()] + ' ' + o.date.getFullYear() : 'No activities logged',
+        lastStyle: 'font-weight: 600; color: ' + (o.date === null ? '#5B6472' : (stale(o) ? '#9A3412' : '#0F172A')) };
+    });
+    return {
+      tabs: tabs, rows: rows, q: s.q, count: String(rows.length),
+      onSearch: function (e) { self.setState({ q: e.target.value }); }, reset: set({ q: '', tab: 'all' }),
+      pipeTotal: money(list.reduce(function (x, o) { return x + o.pipe; }, 0)),
+      valueTotal: money(list.reduce(function (x, o) { return x + o.value; }, 0))
+    };
+  }
+}
+</script>
+</body>
+</html>

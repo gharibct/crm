@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contacts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F6F8}
+a{color:#0F766E}a:hover{color:#115E59}
+button,select,input{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+.crow:hover{background:#F8FAFB}
+dt{font-size:12px;color:#5B6472;margin:0}
+dd{margin:2px 0 0;font-weight:500;word-break:break-word}
+</style>
+</helmet>
+<div style="font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #0F172A; background: #F4F6F8; min-height: 100vh; font-size: 14px; line-height: 1.45">
+  <header style="display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <div style="width: 36px; height: 36px; border-radius: 8px; background: #0F766E"></div>
+      <div><div style="font-weight: 700; font-size: 18px; color: #0F766E; line-height: 1.1">CRMpulse</div><div style="font-size: 12px; color: #5B6472">Sales pipeline, activities and targets</div></div>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 10px"><div style="text-align: right"><div style="font-weight: 600">Meera Krishnan</div><div style="font-size: 12px; color: #5B6472">Administrator</div></div><div style="width: 38px; height: 38px; border-radius: 50%; background: #0F766E; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600">MK</div></div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap">
+    <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; background: #0B3B3C; padding: 18px 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+      <div style="font-size: 11px; letter-spacing: .08em; color: #8FB3B0; padding: 4px 12px 6px">CUSTOMERS</div>
+      <a href="Main.dc.html" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Accounts</a>
+      <a href="#" aria-current="page" style="padding: 9px 12px; border-radius: 8px; background: #14B8A6; color: #04201F; font-weight: 600; text-decoration: none">Contacts</a>
+      <a href="Orders.dc.html" style="padding: 9px 12px; border-radius: 8px; color: #E6F2F1; text-decoration: none">Customer Orders</a>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 20px 28px 40px; box-sizing: border-box">
+      <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+          <div style="flex: 1 1 320px">
+            <div style="font-size: 13px; color: #5B6472">Customers <span aria-hidden="true">›</span> Contacts</div>
+            <h1 style="margin: 2px 0 0; font-size: 24px">Contacts</h1>
+            <div style="font-size: 13px; color: #5B6472">People at customer and prospect accounts. Each contact belongs to one account.</div>
+          </div>
+          <a href="ContactForm.dc.html" style="height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 8px; background: #0F766E; color: #FFFFFF; font-weight: 600; text-decoration: none; box-sizing: border-box">+ New contact</a>
+        </div>
+
+        <section aria-label="Filters" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+          <label style="flex: 1 1 240px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 8px; color: #5B6472">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+            <span style="position: absolute; left: -9999px">Search contacts</span>
+            <input type="search" value="{{ q }}" onInput="{{ onSearch }}" placeholder="Name, email, designation or account" style="flex: 1; border: 0; outline: none; font-size: 14px; min-width: 0; background: transparent">
+          </label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Role</span>
+            <select value="{{ role }}" onChange="{{ onRole }}" style="height: 38px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 14px">
+              <option value="">Role [All]</option><option>Decision Maker</option><option>Influencer</option><option>Technical Evaluator</option><option>Commercial Contact</option><option>Primary Contact</option>
+            </select>
+          </label>
+          <label style="position: relative"><span style="position: absolute; left: -9999px">Status</span><select style="height: 38px; padding: 0 10px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; font-size: 14px"><option>Status [All]</option><option>Active</option><option>Inactive</option></select></label>
+          <div role="group" aria-label="Layout" style="margin-left: auto; display: flex; border: 1px solid #CBD5E1; border-radius: 8px; overflow: hidden; height: 38px">
+            <sc-for list="{{ viewOpts }}" as="vo" hint-placeholder-count="2"><button aria-pressed="{{ vo.on }}" onClick="{{ vo.pick }}" style="{{ vo.style }}">{{ vo.label }}</button></sc-for>
+          </div>
+        </section>
+
+        <sc-if value="{{ hasGaps }}" hint-placeholder-val="{{ true }}">
+          <div role="status" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-radius: 10px; background: #FFF7E6; border: 1px solid #F5C77A; font-size: 13px; color: #78350F">
+            <b>{{ gapCount }} accounts have no active decision maker.</b>
+            <button onClick="{{ toggleGaps }}" style="margin-left: auto; height: 30px; padding: 0 12px; border: 1px solid #92400E; background: #FFFFFF; color: #92400E; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 12px">{{ gapLabel }}</button>
+          </div>
+        </sc-if>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+          <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+            <sc-for list="{{ groups }}" as="g" hint-placeholder-count="5">
+              <section aria-label="{{ g.account }}" style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; overflow: hidden">
+                <sc-if value="{{ g.showHead }}" hint-placeholder-val="{{ true }}">
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 10px 16px; background: #F8FAFB; border-bottom: 1px solid #EEF2F5">
+                    <a href="#" style="font-weight: 700; color: #0F172A; text-decoration: none">{{ g.account }}</a>
+                    <span class="num" style="font-size: 12px; color: #5B6472">{{ g.count }}</span>
+                    <span style="display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto">
+                      <sc-for list="{{ g.chips }}" as="ch" hint-placeholder-count="2"><span style="{{ ch.style }}">{{ ch.label }}</span></sc-for>
+                    </span>
+                  </div>
+                </sc-if>
+                <ul style="list-style: none; margin: 0; padding: 0">
+                  <sc-for list="{{ g.people }}" as="p" hint-placeholder-count="2">
+                    <li style="border-top: 1px solid #EEF2F5">
+                      <button onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="{{ p.rowStyle }}">
+                        <span style="{{ p.avatarStyle }}">{{ p.initials }}</span>
+                        <span style="min-width: 0; text-align: left">
+                          <span style="display: block; font-weight: 600">{{ p.name }}</span>
+                          <span style="display: block; font-size: 12px; color: #5B6472">{{ p.title }}</span>
+                        </span>
+                        <span style="text-align: left; min-width: 0"><span style="{{ p.roleStyle }}">{{ p.role }}</span></span>
+                        <span style="font-size: 12px; color: #334155; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left">{{ p.email }}</span>
+                        <span style="{{ p.statusStyle }}">{{ p.status }}</span>
+                      </button>
+                    </li>
+                  </sc-for>
+                </ul>
+              </section>
+            </sc-for>
+          </div>
+
+          <!-- Preview panel -->
+          <aside aria-label="Contact preview" style="flex: 1 1 320px; min-width: 0; max-width: 100%; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px">
+            <div style="display: flex; gap: 12px; align-items: center">
+              <span style="flex: none; width: 48px; height: 48px; border-radius: 50%; background: #0F766E; color: #FFFFFF; font-weight: 700; font-size: 16px; display: flex; align-items: center; justify-content: center">{{ sel.initials }}</span>
+              <div style="flex: 1; min-width: 0">
+                <div style="font-weight: 700; font-size: 17px">{{ sel.name }}</div>
+                <div style="font-size: 13px; color: #5B6472">{{ sel.designation }} · <a href="#">{{ sel.account }}</a></div>
+              </div>
+              <a href="ContactForm.dc.html" style="height: 34px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 8px; font-weight: 500; color: #0F172A; text-decoration: none; box-sizing: border-box">Edit</a>
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap">
+              <span style="{{ sel.roleStyle }}">{{ sel.role }}</span><span style="{{ sel.statusStyle }}">{{ sel.status }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #5B6472; align-self: center">{{ sel.code }}</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+              <a href="#" style="height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #99D6CF; background: #ECF8F6; border-radius: 8px; color: #115E59; font-weight: 600; text-decoration: none; font-size: 13px">Email</a>
+              <a href="#" style="height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #99D6CF; background: #ECF8F6; border-radius: 8px; color: #115E59; font-weight: 600; text-decoration: none; font-size: 13px">Log call</a>
+              <a href="#" style="height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #99D6CF; background: #ECF8F6; border-radius: 8px; color: #115E59; font-weight: 600; text-decoration: none; font-size: 13px">Log meeting</a>
+            </div>
+            <dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; font-size: 14px">
+              <div style="grid-column: span 2"><dt>Business email</dt><dd>{{ sel.email }}</dd></div>
+              <div><dt>Mobile</dt><dd>{{ sel.mobile }}</dd></div>
+              <div><dt>Office phone</dt><dd>{{ sel.mobile }}</dd></div>
+              <div><dt>Department</dt><dd>{{ sel.dept }}</dd></div>
+              <div><dt>Account role</dt><dd>{{ sel.role }}</dd></div>
+            </dl>
+            <sc-if value="{{ sel.hasIssue }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 8px 10px; border-radius: 8px; background: #FFF7E6; border: 1px solid #F5C77A; font-size: 12px; color: #78350F">{{ sel.issue }}</div>
+            </sc-if>
+            <div>
+              <div style="font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #5B6472; margin-bottom: 6px">INITIATIVES AT THIS ACCOUNT</div>
+              <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+                <sc-for list="{{ sel.inits }}" as="i" hint-placeholder-count="2"><li style="display: flex; justify-content: space-between; gap: 8px"><a href="#" style="font-weight: 600; text-decoration: none">{{ i.name }}</a><span style="color: #5B6472; white-space: nowrap">{{ i.stage }}</span></li></sc-for>
+              </ul>
+              <sc-if value="{{ sel.noInits }}" hint-placeholder-val="{{ false }}"><div style="font-size: 13px; color: #5B6472">None yet</div></sc-if>
+            </div>
+            <div>
+              <div style="font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #5B6472; margin-bottom: 6px">LAST INTERACTIONS</div>
+              <div style="font-size: 13px; color: #5B6472; padding: 10px 12px; border: 1px dashed #CBD5E1; border-radius: 8px">No activities recorded with this person yet. Use Log call or Log meeting above.</div>
+            </div>
+            <a href="#" style="font-size: 13px; font-weight: 600">Open full profile</a>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+var C = [
+  ['Amit Verma','CON-2026-0008','Deccan Manufacturing Ltd','CIO','IT','amit.verma@deccan.example','Commercial Contact','Active'],
+  ['Arjun Patel','CON-2026-0012','Lotus Retail India','Head of Data','Business','arjun.patel@lotus.example','Commercial Contact','Active'],
+  ['Deepa Krishnan','CON-2026-0013','Singapore Metro Bank','VP IT','IT','deepa.krishnan@singapore.example','Decision Maker','Active'],
+  ['Faisal Al-Qahtani','CON-2026-0003','Oman Energy Corporation','CTO','IT','faisal.al-qahtani@oman.example','Influencer','Active'],
+  ['Hamad Al-Busaidi','CON-2026-0004','Riyadh Petrochemicals','IT Director','IT','hamad.al-busaidi@riyadh.example','Commercial Contact','Active'],
+  ['Hassan Al-Farsi','CON-2026-0017','Gulf National Bank','CFO','IT','hassan.al-farsi@gulf.example','Decision Maker','Active'],
+  ['Ibrahim Saleh','CON-2026-0022','Bharat Steel Works','Head of Security','Business','ibrahim.saleh@bharat.example','Technical Evaluator','Active'],
+  ['Jason Ong','CON-2026-0016','ABC Bank','Head of Infrastructure','Business','jason.ong@abc.example','Commercial Contact','Active'],
+  ['Karthik Subramanian','CON-2026-0021','Desert Industrial Holdings','Enterprise Architect','Business','karthik.subramanian@desert.example','Decision Maker','Active'],
+  ['Kavitha Rao','CON-2026-0009','Indus Finance Corporation','Head of IT','IT','kavitha.rao@indus.example','Decision Maker','Active'],
+  ['Lakshmi Narayanan','CON-2026-0011','Kaveri Pharma','CISO','IT','lakshmi.narayanan@kaveri.example','Influencer','Active'],
+  ['Layla Nasser','CON-2026-0002','Gulf National Bank','Head of Digital','Business','layla.nasser@gulf.example','Technical Evaluator','Active'],
+  ['Mariam Khalifa','CON-2026-0006','Desert Industrial Holdings','Head of Procurement','Business','mariam.khalifa@desert.example','Technical Evaluator','Active'],
+  ['Michelle Lee','CON-2026-0023','Deccan Manufacturing Ltd','Head of Analytics','Business','michelle.lee@deccan.example','Influencer','Active'],
+  ['Noura Al-Suwaidi','CON-2026-0020','Al Noor Retail Group','Head of Retail Tech','Business','noura.al-suwaidi@al.example','Commercial Contact','Active'],
+  ['Nur Aisyah','CON-2026-0015','Straits Energy Pte Ltd','IT Director','IT','nur.aisyah@straits.example','Influencer','Active'],
+  ['Pooja Agarwal','CON-2026-0018','Oman Energy Corporation','Procurement Manager','Business','pooja.agarwal@oman.example','Technical Evaluator','Active'],
+  ['Rashid Al-Mazrouei','CON-2026-0025','Sundaram Healthcare','Chief Risk Officer','IT','rashid.al-mazrouei@sundaram.example','Decision Maker','Inactive'],
+  ['Rohit Malhotra','CON-2026-0010','Sundaram Healthcare','Chief Digital Officer','IT','rohit.malhotra@sundaram.example','Technical Evaluator','Active'],
+  ['Saif Al-Rawahi','CON-2026-0007','Bharat Steel Works','Plant IT Head','IT','saif.al-rawahi@bharat.example','Influencer','Active'],
+  ['Sameer Al-Hashimi','CON-2026-0001','ABC Bank','CIO','IT','sameer.al-hashimi@abc.example','Decision Maker','Active'],
+  ['Sanjay Gupta','CON-2026-0024','Indus Finance Corporation','IT Manager','IT','sanjay.gupta@indus.example','Commercial Contact','Active'],
+  ['Tan Wei Ming','CON-2026-0014','Pacific Health Systems','CTO','IT','tan.weiming@pacific.example','Technical Evaluator','Active'],
+  ['Vivek Bansal','CON-2026-0019','Riyadh Petrochemicals','Head of Applications','Business','vivek.bansal@riyadh.example','Influencer','Active'],
+  ['Yousef Al-Otaibi','CON-2026-0005','Al Noor Retail Group','VP Operations','Business','yousef.al-otaibi@al.example','Decision Maker','Active']
+].map(function (a) { return { name: a[0], code: a[1], account: a[2], designation: a[3], dept: a[4], email: a[5], role: a[6], status: a[7] }; });
+var INITS = {
+  'Gulf National Bank': [['Gulf – Customer Portal', 'Proposal Submission'], ['Gulf – ERP Upgrade', 'Won']],
+  'Oman Energy Corporation': [['Oman – Identity & Access Management', 'Prospect · Initial Contact'], ['Oman – Identity & Access Management', 'Won']],
+  'Riyadh Petrochemicals': [['Riyadh – Infrastructure Managed Services', 'Commercial Negotiation'], ['Riyadh – Application Support', 'Won']],
+  'Lotus Retail India': [['Lotus – ERP Upgrade', 'Commercial Negotiation'], ['Lotus – Customer Portal', 'Lead · Active Dialogue']]
+};
+var ROLECOL = { 'Decision Maker': ['#CCFBF1', '#115E59'], 'Influencer': ['#E0F2FE', '#075985'], 'Technical Evaluator': ['#EDE9FE', '#5B21B6'], 'Commercial Contact': ['#FEF3C7', '#92400E'], 'Primary Contact': ['#DCFCE7', '#166534'] };
+function pill(c) { return 'display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; background: ' + c[0] + '; color: ' + c[1]; }
+function initials(n) { var w = n.split(' '), l = w[w.length - 1]; l = l.indexOf('-') >= 0 ? l.split('-')[1] : l; return (w[0][0] + l[0]).toUpperCase(); }
+function issueOf(c) {
+  var out = [];
+  if (/^(CFO|Chief Risk Officer)$/.test(c.designation) && c.dept === 'IT') out.push('Department says IT, but the title is ' + c.designation + '. Check the department.');
+  if (c.email.indexOf('@al.example') > 0) out.push('Email domain looks cut short (@al.example). Check the address.');
+  if (c.status === 'Inactive' && c.role === 'Decision Maker') out.push('Inactive decision maker. The account needs a new one.');
+  return out.join(' ');
+}
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { q: '', role: '', view: 'account', sel: 'CON-2026-0017', gapsOnly: false }; }
+  renderVals() {
+    var self = this, s = this.state, q = s.q.toLowerCase();
+    var list = C.filter(function (c) { return (!q || (c.name + ' ' + c.email + ' ' + c.designation + ' ' + c.account).toLowerCase().indexOf(q) >= 0) && (!s.role || c.role === s.role); });
+    var accounts = {}; C.forEach(function (c) { (accounts[c.account] = accounts[c.account] || []).push(c); });
+    var hasDM = function (acc) { return (accounts[acc] || []).some(function (c) { return c.role === 'Decision Maker' && c.status === 'Active'; }); };
+    var gapAccounts = Object.keys(accounts).filter(function (a) { return !hasDM(a); });
+    if (s.gapsOnly) list = list.filter(function (c) { return gapAccounts.indexOf(c.account) >= 0; });
+    var person = function (c) {
+      var on = s.sel === c.code;
+      return { name: c.name, title: c.designation + ' · ' + c.dept + (s.view === 'flat' ? ' · ' + c.account : ''), role: c.role, email: c.email, status: c.status, initials: initials(c.name), on: on,
+        pick: function () { self.setState({ sel: c.code }); },
+        roleStyle: pill(ROLECOL[c.role] || ['#F1F5F9', '#334155']),
+        statusStyle: pill(c.status === 'Active' ? ['#DCFCE7', '#166534'] : ['#F1F5F9', '#5B6472']) + '; justify-self: end',
+        avatarStyle: 'flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; background: ' + (on ? '#0F766E' : '#E6F5F3') + '; color: ' + (on ? '#FFFFFF' : '#115E59'),
+        rowStyle: 'display: grid; grid-template-columns: 34px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.5fr) 70px; gap: 12px; align-items: center; width: 100%; padding: 10px 16px; border: 0; cursor: pointer; font: inherit; color: inherit; background: ' + (on ? '#F0FAF8' : '#FFFFFF') + '; box-shadow: ' + (on ? 'inset 3px 0 0 #0F766E' : 'none') };
+    };
+    var groups;
+    if (s.view === 'account') {
+      var names = []; list.forEach(function (c) { if (names.indexOf(c.account) < 0) names.push(c.account); }); names.sort();
+      groups = names.map(function (a) {
+        var ppl = list.filter(function (c) { return c.account === a; });
+        var dm = hasDM(a);
+        var chips = [{ label: dm ? '✓ Decision maker' : '+ Needs a decision maker', style: 'padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; ' + (dm ? 'background: #E6F5F3; color: #115E59' : 'background: #FFF7E6; color: #92400E; border: 1px dashed #F5C77A') }];
+        if (!(accounts[a] || []).some(function (c) { return c.role === 'Primary Contact'; })) chips.push({ label: '+ Primary contact', style: 'padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #F8FAFB; color: #5B6472; border: 1px dashed #CBD5E1' });
+        return { account: a, count: (accounts[a] || []).length + ' contact' + ((accounts[a] || []).length === 1 ? '' : 's'), showHead: true, chips: chips, people: ppl.map(person) };
+      });
+    } else {
+      groups = [{ account: 'All contacts', count: '', showHead: false, chips: [], people: list.map(person) }];
+    }
+    var sc = C.filter(function (c) { return c.code === s.sel; })[0] || C[0];
+    var issue = issueOf(sc);
+    var inits = (INITS[sc.account] || []).map(function (i) { return { name: i[0], stage: i[1] }; });
+    return {
+      q: s.q, onSearch: function (e) { self.setState({ q: e.target.value }); },
+      role: s.role, onRole: function (e) { self.setState({ role: e.target.value }); },
+      viewOpts: [['account', 'By account'], ['flat', 'List']].map(function (v) { var on = s.view === v[0]; return { label: v[1], on: on, pick: function () { self.setState({ view: v[0] }); }, style: 'height: 100%; padding: 0 12px; border: 0; cursor: pointer; font-size: 13px; font-weight: ' + (on ? '600' : '500') + '; background: ' + (on ? '#0F766E' : '#FFFFFF') + '; color: ' + (on ? '#FFFFFF' : '#334155') }; }),
+      hasGaps: gapAccounts.length > 0, gapCount: String(gapAccounts.length),
+      gapLabel: s.gapsOnly ? 'Show all accounts' : 'Show only these',
+      toggleGaps: function () { self.setState({ gapsOnly: !self.state.gapsOnly }); },
+      groups: groups,
+      sel: { name: sc.name, initials: initials(sc.name), designation: sc.designation, account: sc.account, code: sc.code, email: sc.email, mobile: 'Not recorded', dept: sc.dept, role: sc.role, status: sc.status,
+        roleStyle: pill(ROLECOL[sc.role] || ['#F1F5F9', '#334155']), statusStyle: pill(sc.status === 'Active' ? ['#DCFCE7', '#166534'] : ['#F1F5F9', '#5B6472']),
+        hasIssue: !!issue, issue: issue, inits: inits, noInits: inits.length === 0 }
+    };
+  }
+}
+</script>
+</body>
+</html>

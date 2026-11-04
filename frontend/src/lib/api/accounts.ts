@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
+import type { Initiative } from "./initiatives";
 
 // Mirrors backend/app/schemas/accounts.py. Accounts and contacts are shared master
 // data; derived fields (lifecycle, engagement, customer value, ...) are read-only.
@@ -52,11 +53,41 @@ export type Account = {
   open_pipeline: number;
   weighted_pipeline: number;
   open_opportunity_count: number;
+  open_order_count: number;
+  /** Closed Won initiatives (USD) closed in the current financial year (`current_fy`). */
+  won_this_fy: number;
+  won_this_fy_count: number;
+  current_fy: string;
   contact_count: number;
   order_value_by_fy: { fy: string; value: number }[];
+  /** Review A1: awaiting_approval | won_draft_orders | no_recent_interaction. */
+  attention_reasons: AttentionReason[];
+  days_since_interaction: number;
+  /** Review A6: an Active contact holds a key Contact Role. */
+  has_key_contact: boolean;
   can_edit: boolean;
   created_at: string;
   updated_at: string;
+};
+
+export type AttentionReason = "awaiting_approval" | "won_draft_orders" | "no_recent_interaction";
+/** The list's row flag: says what to do, not only what is wrong (review item 3). */
+export function attentionFlag(reason: AttentionReason, a: Pick<Account, "days_since_interaction">): string {
+  switch (reason) {
+    case "awaiting_approval":
+      return "Waiting for approval · can't be used in initiatives yet";
+    case "won_draft_orders":
+      return "Won deal with a draft order · confirm the PO";
+    case "no_recent_interaction":
+      return `No interaction for ${a.days_since_interaction} days`;
+  }
+}
+
+export type AccountSummary = {
+  cards: { all: number; customers: number; prospects: number; strategic: number; attention: number };
+  count: number;
+  open_pipeline: number;
+  customer_value: number;
 };
 
 export type AccountPayload = {
@@ -90,7 +121,8 @@ export type Contact = {
   last_name: string;
   full_name: string;
   designation: string | null;
-  department: string | null;
+  department_id: string | null;
+  department: string;
   email: string | null;
   mobile: string | null;
   office_phone: string | null;
@@ -99,6 +131,9 @@ export type Contact = {
   status: ContactStatus;
   remarks: string | null;
   selectable: boolean;
+  /** Labels of the Contact Roles held by Active contacts at the account, and whether one is a key role. */
+  account_covered_roles: string[];
+  account_has_key_contact: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -108,7 +143,7 @@ export type ContactPayload = {
   first_name: string;
   last_name: string;
   designation?: string | null;
-  department?: string | null;
+  department_id?: string | null;
   email?: string | null;
   mobile?: string | null;
   office_phone?: string | null;
@@ -153,8 +188,22 @@ export const fetchAccountDuplicates = (name: string, website?: string, excludeId
   return api.get<Duplicate[]>(`/accounts/duplicates?${p.toString()}`);
 };
 
-export function useContacts(f: UrlFilter, skip: number, limit: number) {
+/** Review item 13: similar existing accounts while the name is typed (pass a debounced name;
+ *  the server matches normalized names, so "Gulf Nat" finds Gulf National Bank). */
+export function useAccountDuplicates(name: string, excludeId?: string) {
+  const term = name.trim();
   return useQuery({
+    queryKey: [...KEY, "duplicates", term.toLowerCase(), excludeId ?? ""],
+    queryFn: () => fetchAccountDuplicates(term, undefined, excludeId),
+    enabled: term.length >= 3,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useContacts(f: UrlFilter, skip: number, limit: number, enabled = true) {
+  return useQuery({
+    enabled,
     queryKey: [...CONTACTS, "list", toQuery(f).toString(), skip, limit],
     queryFn: () => {
       const p = toQuery(f);
@@ -173,6 +222,22 @@ export const fetchContacts = (search: string, accountId?: string, limit = 25, se
   if (selectable) p.set("selectable", "true");
   return api.get<Page<Contact>>(`/contacts?${p.toString()}`);
 };
+
+/** Card counts and totals of the filtered Accounts list (server-side, review A2). */
+export function useAccountSummary(f: UrlFilter) {
+  const p = toQuery(f);
+  return useQuery({ queryKey: [...KEY, "summary", p.toString()], queryFn: () => api.get<AccountSummary>(`/accounts/summary?${p.toString()}`) });
+}
+
+/** Approved accounts with no Active contact in a key role (review A6). */
+export function useContactCoverage() {
+  return useQuery({ queryKey: [...CONTACTS, "coverage"], queryFn: () => api.get<{ gap_accounts: number }>("/contacts/coverage") });
+}
+
+/** The initiatives a contact is linked to that the caller may see (review C3). */
+export function useContactInitiatives(id: string) {
+  return useQuery({ queryKey: [...CONTACTS, "initiatives", id], queryFn: () => api.get<Initiative[]>(`/contacts/${id}/initiatives`) });
+}
 
 export function useContact(id: string) {
   return useQuery({ queryKey: [...CONTACTS, "one", id], queryFn: () => api.get<Contact>(`/contacts/${id}`) });

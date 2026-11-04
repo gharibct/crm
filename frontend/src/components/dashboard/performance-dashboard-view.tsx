@@ -177,7 +177,11 @@ function Body({
         onBy={(next) => patch({ by: next === "people" ? "people" : "" })}
         teams={d.by_team}
         people={d.by_salesperson}
-        elapsedPct={d.elapsed_pct}
+        pace={
+          k.target && d.expected_to_date !== null
+            ? d.expected_to_date / k.target
+            : d.elapsed_pct / 100
+        }
         periodLabel={d.period_label}
         selected={by === "teams" ? filter.sales_team_id : filter.owner_id}
         onPick={(key) =>
@@ -221,9 +225,11 @@ function Body({
       />
 
       <p className="text-xs text-ink-muted">
-        {d.target_note} Expected by today assumes the target is earned evenly
-        across the period. Win rate = won ÷ (won + lost); by value uses Closed
-        Won and Closed Lost value.
+        {d.target_note} Without a target for the exact filters, the target rolls
+        up from the teams, salespeople or regions underneath. Expected by today
+        = each quarter&apos;s target × the share of that quarter elapsed. Win
+        rate = won ÷ (won + lost); by value uses Closed Won and Closed Lost
+        value.
       </p>
     </div>
   );

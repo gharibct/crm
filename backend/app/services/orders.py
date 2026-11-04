@@ -4,13 +4,14 @@ order status lifecycle. Order values never change the initiative's booking value
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.initiative import SalesInitiative
 from app.models.order import CustomerOrder
 from app.schemas.enums import OrderStatus, OrderType
 from app.services.code_generator import generate_code
-from app.services.reference import unprocessable
+from app.services.reference import ConfigSnapshot, unprocessable
 
 # Allowed manual moves (Draft -> Open is "confirm"); Completed and Cancelled are final.
 TRANSITIONS: dict[str, set[str]] = {
@@ -19,6 +20,39 @@ TRANSITIONS: dict[str, set[str]] = {
     OrderStatus.COMPLETED.value: set(),
     OrderStatus.CANCELLED.value: set(),
 }
+
+
+def in_currency(cfg: ConfigSnapshot, value: float, from_currency: str, to_currency: str) -> float:
+    """Converts through USD at the configured static rates."""
+    if from_currency == to_currency:
+        return float(value or 0)
+    return cfg.to_usd(value, from_currency) / (cfg.rates.get(to_currency) or 1.0)
+
+
+async def check_variance(db: AsyncSession, cfg: ConfigSnapshot, order: CustomerOrder, reason: str | None) -> None:
+    """Decision 2026-11-04 (review O1): when the initiative's non-cancelled current orders (this one
+    included, as it now stands) don't add up to its won value, a reason is required. No tolerance
+    beyond rounding to the cent; historical orders are exempt. Comparing the total rather than
+    each order lets phased orders that add up to the won value pass without a reason."""
+    if order.order_type != OrderType.CURRENT.value or order.initiative_id is None:
+        return
+    si = await db.get(SalesInitiative, order.initiative_id)
+    if si is None:
+        return
+    siblings = (await db.execute(select(CustomerOrder).where(
+        CustomerOrder.initiative_id == si.id, CustomerOrder.order_type == OrderType.CURRENT.value,
+        CustomerOrder.status != OrderStatus.CANCELLED.value, CustomerOrder.id != order.id,
+    ))).scalars()
+    rows = [*siblings, *([order] if order.status != OrderStatus.CANCELLED.value else [])]
+    total = round(sum(in_currency(cfg, o.order_value, o.currency, si.currency) for o in rows), 2)
+    won = round(float(si.estimated_value or 0), 2)
+    if abs(total - won) < 0.005 or (reason or "").strip():
+        return
+    raise unprocessable(
+        f"{si.code}'s orders total {total:,.2f} {si.currency} but it was won at {won:,.2f} {si.currency}. "
+        "Give the reason for the difference.",
+        "VARIANCE_REASON_REQUIRED", order_total=total, won_value=won, currency=si.currency,
+    )
 
 
 async def create_draft_for_won(db: AsyncSession, si: SalesInitiative, user_id) -> CustomerOrder:

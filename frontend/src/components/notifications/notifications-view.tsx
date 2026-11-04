@@ -58,7 +58,7 @@ export function NotificationsView() {
         </button>
       </div>
 
-      <div className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm font-semibold">
+      <div className="mb-4 inline-flex rounded-lg border border-line bg-white p-0.5 text-sm font-semibold">
         {[
           { label: "All", value: false },
           { label: "Unread", value: true },
@@ -77,7 +77,7 @@ export function NotificationsView() {
         ))}
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
         {list.isLoading ? (
           <p className="px-5 py-12 text-center text-sm text-slate-500">Loading…</p>
         ) : items.length === 0 ? (

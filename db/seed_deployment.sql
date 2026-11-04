@@ -46,8 +46,9 @@ FROM (VALUES
 ) AS s(main_status, name, description, sort_order, probability, stage_type, funnel_code, color, close_date_required)
 WHERE NOT EXISTS (SELECT 1 FROM sub_stages);
 
-INSERT INTO lookup_values (id, category, label, description, sort_order, is_interaction, is_active)
-SELECT gen_random_uuid(), v.category, v.label, NULL, v.sort_order, v.is_interaction, TRUE
+INSERT INTO lookup_values (id, category, label, description, sort_order, is_interaction, is_key_role, is_active)
+SELECT gen_random_uuid(), v.category, v.label, NULL, v.sort_order, v.is_interaction,
+       v.category = 'CONTACT_ROLE' AND v.label = 'Decision Maker', TRUE
 FROM (VALUES
     ('LOSS_REASON', 'Price / commercial', 1, FALSE),
     ('LOSS_REASON', 'Lost to competitor', 2, FALSE),
@@ -107,9 +108,51 @@ FROM (VALUES
     ('SALES_ITEM_CATEGORY', 'Subscriptions', 5, FALSE),
     ('SALES_ITEM_CATEGORY', 'Other', 6, FALSE),
     ('REVENUE_STREAM', 'One-time', 1, FALSE),
-    ('REVENUE_STREAM', 'Recurring', 2, FALSE)
+    ('REVENUE_STREAM', 'Recurring', 2, FALSE),
+    ('DEPARTMENT', 'IT', 1, FALSE),
+    ('DEPARTMENT', 'Business', 2, FALSE),
+    ('DEPARTMENT', 'Finance', 3, FALSE),
+    ('DEPARTMENT', 'Procurement', 4, FALSE),
+    ('DEPARTMENT', 'Operations', 5, FALSE),
+    ('DEPARTMENT', 'Other', 6, FALSE)
 ) AS v(category, label, sort_order, is_interaction)
 WHERE NOT EXISTS (SELECT 1 FROM lookup_values);
+
+-- Suggested purposes for the seeded sub-stages; only where none is set yet and both names still exist.
+UPDATE sub_stages s
+SET activity_purpose_id = l.id
+FROM (VALUES
+    ('Identified', 'Introduction'),
+    ('Initial Contact', 'Introduction'),
+    ('Engaged', 'Discovery / Requirements'),
+    ('Active Dialogue', 'Discovery / Requirements'),
+    ('Qualification', 'Discovery / Requirements'),
+    ('Qualified', 'Solution Presentation'),
+    ('Opportunity Identification', 'Discovery / Requirements'),
+    ('Client Meeting / Scope Discussion', 'Discovery / Requirements'),
+    ('Solution Development', 'Solution Presentation'),
+    ('Proposal Preparation', 'Proposal Discussion'),
+    ('Proposal Submission', 'Proposal Discussion'),
+    ('Commercial Negotiation', 'Negotiation'),
+    ('Contract Finalization', 'Negotiation'),
+    ('Closed Won', 'Relationship Building'),
+    ('Closed Won – Extension', 'Relationship Building')
+) AS m(stage, purpose)
+JOIN lookup_values l ON l.category = 'ACTIVITY_PURPOSE' AND l.label = m.purpose
+WHERE s.name = m.stage AND s.activity_purpose_id IS NULL;
+
+INSERT INTO lookup_values (id, category, label, description, sort_order, is_interaction, is_key_role, is_active)
+SELECT gen_random_uuid(), 'TASK_TEMPLATE', v.label, NULL, v.sort_order, FALSE, FALSE, TRUE
+FROM (VALUES
+    ('Prepare commercial proposal', 1),
+    ('Credit check', 2),
+    ('Contract redlines', 3),
+    ('Solution architecture review', 4),
+    ('Send meeting minutes', 5),
+    ('Update BoQ', 6),
+    ('Arrange reference call', 7)
+) AS v(label, sort_order)
+WHERE NOT EXISTS (SELECT 1 FROM lookup_values WHERE category = 'TASK_TEMPLATE');
 
 INSERT INTO classifications (id, code, name, description, sort_order, is_mandatory, depends_on_id, is_active)
 SELECT gen_random_uuid(), 'SBU', 'SBU', 'Classifies Sales Initiatives by Strategic Business Unit', 1, TRUE, NULL, TRUE
@@ -132,6 +175,6 @@ SELECT gen_random_uuid(), 'VERTICAL', 'Vertical', 'Identifies the customer indus
 WHERE NOT EXISTS (SELECT 1 FROM classifications WHERE code = 'VERTICAL');
 
 INSERT INTO app_settings (id, company_name, current_fy_id, probability_override_roles, planning_roles,
-                          engagement_inactivity_months, updated_at)
-SELECT gen_random_uuid(), 'My Company', NULL, 'ADMIN,SALES_HEAD,SALES_MANAGER,SALESPERSON', 'ADMIN,SALES_HEAD,SALES_MANAGER', 6, now()
+                          engagement_inactivity_months, account_stale_days, updated_at)
+SELECT gen_random_uuid(), 'My Company', NULL, 'ADMIN,SALES_HEAD,SALES_MANAGER,SALESPERSON', 'ADMIN,SALES_HEAD,SALES_MANAGER', 6, 60, now()
 WHERE NOT EXISTS (SELECT 1 FROM app_settings);

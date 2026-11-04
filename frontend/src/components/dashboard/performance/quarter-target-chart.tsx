@@ -33,7 +33,8 @@ function status(q: PeriodBucket): { bar: string; label: string; tone: string } {
     return {
       bar: "bg-perf-progress",
       label: `${pct} so far`,
-      tone: "text-danger",
+      // Within 15% of the target mid-quarter reads as a warning, further behind as danger.
+      tone: ratio >= 0.85 ? "text-warning" : "text-danger",
     };
   return {
     bar: "bg-perf-below",
@@ -42,8 +43,8 @@ function status(q: PeriodBucket): { bar: string; label: string; tone: string } {
   };
 }
 
-/** Closed Won per quarter against that quarter's applicable target (black line). Selecting a column sets
- *  the period filter. */
+/** Closed Won per quarter against that quarter's target (black line; rolled up like the headline target).
+ *  Selecting a column sets the period filter. */
 export function QuarterTargetChart({
   quarters,
   selected,
@@ -78,7 +79,7 @@ export function QuarterTargetChart({
               onClick={() => onPick(i + 1)}
               className={cn(
                 "relative flex min-w-0 flex-1 flex-col items-center justify-end gap-1.5 rounded-t-md transition-colors hover:bg-table-row-alt",
-                selected === i + 1 && "bg-table-row-hover",
+                selected === i + 1 && "bg-brand-wash",
               )}
             >
               <span className="text-xs font-semibold text-ink tabular-nums">

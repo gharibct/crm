@@ -37,7 +37,7 @@ export function HistoryPanel({ entityType, entityId, admin = false }: { entityTy
   return (
     <ol className="space-y-3">
       {rows.map((h) => (
-        <li key={h.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
+        <li key={h.id} className="rounded-lg border border-line bg-white p-3 text-sm">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <History className="size-3.5" />
             <span className="font-semibold text-slate-700">{h.action.split(".").pop()?.replaceAll("_", " ")}</span>

@@ -54,7 +54,7 @@ export function QueryErrorState({
   return (
     <div
       className={cn(
-        "mx-auto flex max-w-7xl flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white py-20 text-center shadow-sm",
+        "mx-auto flex max-w-7xl flex-col items-center gap-3 rounded-xl border border-line bg-white py-20 text-center shadow-sm",
         className
       )}
     >

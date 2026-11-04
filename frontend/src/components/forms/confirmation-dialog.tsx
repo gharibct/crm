@@ -21,6 +21,7 @@ export function ConfirmationDialog({
   confirmLabel = "Delete",
   cancelLabel = "Cancel",
   confirmVariant = "destructive",
+  confirmDisabled = false,
   onConfirm,
 }: {
   open: boolean;
@@ -30,6 +31,7 @@ export function ConfirmationDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   confirmVariant?: "default" | "destructive";
+  confirmDisabled?: boolean;
   onConfirm: () => void;
 }) {
   return (
@@ -43,7 +45,7 @@ export function ConfirmationDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {cancelLabel}
           </Button>
-          <Button type="button" variant={confirmVariant} onClick={onConfirm}>
+          <Button type="button" variant={confirmVariant} disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </DialogFooter>

@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/forms/status-badge";
 import { PageBanner } from "@/components/shell/page-banner";
 import { PageBreadcrumb } from "@/components/shell/page-breadcrumb";
 import { QueryErrorState } from "@/components/shared/query-error-state";
+import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { type User, useRoles, useUsers } from "@/lib/api/users";
 import { formatDayMonYear } from "@/lib/format-date";
@@ -20,7 +21,6 @@ import { roleDisplayName } from "@/lib/role-labels";
 import { useRole } from "@/stores/session";
 import { UserFormDrawer } from "./user-form-drawer";
 
-const PAGE_SIZE = 20;
 
 // Admin screen for the user directory: who can sign in and with which role.
 // There is no delete: deactivate instead, so history (owners, audit) keeps its
@@ -36,6 +36,7 @@ export function UsersView() {
   const [drawer, setDrawer] = React.useState<{ open: boolean; user: User | null }>({ open: false, user: null });
 
   const debouncedSearch = useDebouncedValue(search, 300);
+  const PAGE_SIZE = useFitPageSize(60);
   const query = useUsers({ search: debouncedSearch, roleCode, active, skip, limit: PAGE_SIZE });
   const roles = useRoles();
 
@@ -64,7 +65,7 @@ export function UsersView() {
 
   if (role !== "ADMIN") {
     return (
-      <main className="flex-1 bg-slate-50 p-8">
+      <main className="flex-1 bg-page-bg p-8">
         <p className="mx-auto max-w-6xl py-12 text-center text-slate-500">
           Only an Admin can manage users.
         </p>
@@ -81,7 +82,7 @@ export function UsersView() {
   };
 
   return (
-    <main className="flex-1 bg-slate-50 p-8">
+    <main className="flex-1 bg-page-bg p-8">
       <div className="mx-auto max-w-6xl">
         <PageBreadcrumb items={[{ label: "Setup" }, { label: "Users & Roles" }]} />
         <div className="mt-3">

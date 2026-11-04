@@ -25,7 +25,7 @@ export function Panel({
   return (
     <section
       className={cn(
-        "min-w-0 rounded-xl border border-line bg-surface px-5 py-5 sm:px-6",
+        "min-w-0 rounded-xl border border-line bg-surface px-5 py-5 shadow-card sm:px-6",
         className,
       )}
       {...rest}

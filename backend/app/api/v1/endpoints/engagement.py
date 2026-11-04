@@ -23,25 +23,48 @@ from app.core.db import get_db
 from app.crud.audit import diff, record_audit
 from app.models.accounts import Account, Contact
 from app.models.engagement import Activity, ActivityContact, Task
-from app.models.initiative import SalesInitiative
+from app.models.initiative import InitiativeHistory, SalesInitiative
 from app.models.users import User
 from app.schemas.common import Page
 from app.schemas.engagement import (
     ActivityContactRead,
     ActivityCreate,
     ActivityRead,
+    ActivitySummary,
     ActivityTypeCount,
     ActivityUpdate,
+    InitiativeNextStepIn,
     TaskCreate,
+    TaskGroupCounts,
     TaskRead,
     TaskUpdate,
+    UsualAssigneeRead,
 )
-from app.schemas.enums import AccountStatus, ContactStatus, ContextType, LookupCategory, RoleCode, TaskStatus
+from app.schemas.enums import (
+    AccountStatus,
+    ActivityPeriod,
+    ActivityWho,
+    ContactStatus,
+    ContextType,
+    LookupCategory,
+    RoleCode,
+    TaskListState,
+    TaskStatus,
+    TaskView,
+)
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import initiatives as initiative_svc
 from app.services import notifications as notify_svc
-from app.services.engagement import OPEN_TASK, activity_filter_conditions, task_filter_conditions
+from app.services.engagement import (
+    OPEN_TASK,
+    activity_filter_conditions,
+    activity_summary,
+    period_dates,
+    task_filter_conditions,
+    task_group_counts,
+    week_end,
+)
 from app.services.code_generator import generate_code
 from app.services.reference import ConfigSnapshot, load_config, require_active_user, require_lookup, unprocessable, user_names
 
@@ -50,6 +73,10 @@ router = APIRouter(tags=["Activities & Tasks"])
 # Creators may edit or delete an activity for this many days after logging it;
 # Administrators always (module inventory: seven-day edit / delete window).
 EDIT_WINDOW_DAYS = 7
+# Usual assignee suggestion: tasks with the same title created in this many days, and at
+# least this many of them for one person, so a single task doesn't become "usual".
+USUAL_ASSIGNEE_DAYS = 180
+USUAL_ASSIGNEE_MIN_TASKS = 2
 # Assignee moves: Not Started -> In Progress -> Completed. Completed / Cancelled are final.
 _ASSIGNEE_MOVES = {
     TaskStatus.NOT_STARTED.value: {TaskStatus.IN_PROGRESS.value, TaskStatus.COMPLETED.value},
@@ -175,22 +202,37 @@ async def list_activities(
     type_id: UUID | None = None,
     purpose_id: UUID | None = None,
     owner_id: UUID | None = None,
-    date_from: date | None = None,
+    date_from: date | None = Query(default=None, description="With period=custom or no period."),
     date_to: date | None = None,
+    period: ActivityPeriod | None = Query(default=None, description="Named range; overrides date_from / date_to unless custom."),
+    who: ActivityWho | None = Query(default=None, description="mine | team | all, within the caller's visibility."),
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
+    cfg = await load_config(db)
+    date_from, date_to = period_dates(cfg, period, date_from, date_to)
     conditions = activity_filter_conditions(
         scope, search=search, account_id=account_id, initiative_id=initiative_id, contact_id=contact_id,
         context_type=context_type, type_id=type_id, purpose_id=purpose_id, owner_id=owner_id,
-        date_from=date_from, date_to=date_to,
+        date_from=date_from, date_to=date_to, who=who,
     )
     total = (await db.execute(select(func.count()).select_from(Activity).where(*conditions))).scalar_one()
+    # Code breaks ties so "Show older" pages never repeat or skip rows logged at the same moment.
     rows = list((await db.execute(
-        select(Activity).where(*conditions).order_by(Activity.activity_at.desc()).offset(pagination.skip).limit(pagination.limit)
+        select(Activity).where(*conditions).order_by(Activity.activity_at.desc(), Activity.code.desc())
+        .offset(pagination.skip).limit(pagination.limit)
     )).scalars())
-    return Page(items=await _activity_reads(db, await load_config(db), scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+    return Page(items=await _activity_reads(db, cfg, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+# Declared before /activities/{activity_id} so "summary" is not parsed as an id.
+@router.get("/activities/summary", response_model=ActivitySummary)
+async def get_activity_summary(
+    who: ActivityWho | None = None, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db),
+):
+    """The Activities page tiles: this week, last 30 days, quiet accounts, follow-ups created."""
+    return await activity_summary(db, scope, who)
 
 
 # Declared before /activities/{activity_id} so "type-counts" is not parsed as an id.
@@ -205,14 +247,18 @@ async def activity_type_counts(
     owner_id: UUID | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    period: ActivityPeriod | None = None,
+    who: ActivityWho | None = None,
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """Activities per type for the same filters (and scope) as the list, without the type
     filter: the counts on a timeline's type chips."""
+    date_from, date_to = period_dates(await load_config(db), period, date_from, date_to)
     conditions = activity_filter_conditions(
         scope, search=search, account_id=account_id, initiative_id=initiative_id, contact_id=contact_id,
         context_type=context_type, purpose_id=purpose_id, owner_id=owner_id, date_from=date_from, date_to=date_to,
+        who=who,
     )
     rows = await db.execute(select(Activity.type_id, func.count()).where(*conditions).group_by(Activity.type_id))
     return [ActivityTypeCount(type_id=type_id, count=count) for type_id, count in rows.tuples()]
@@ -223,11 +269,65 @@ async def get_activity(activity_id: UUID, scope: Scope = Depends(get_scope), db:
     return (await _activity_reads(db, await load_config(db), scope, [await get_scoped_activity(db, scope, activity_id)]))[0]
 
 
+async def initiative_start(db: AsyncSession, si: SalesInitiative) -> date:
+    """When the initiative began: the earlier of its creation date and its first Stage history
+    effective date (stages may be back-dated). A split shows its origin's history up to the
+    split, so the origin's start applies (followed back through every origin)."""
+    starts: list[date] = []
+    seen: set[UUID] = set()
+    current: SalesInitiative | None = si
+    while current is not None and current.id not in seen:
+        seen.add(current.id)
+        created = current.created_at if current.created_at.tzinfo else current.created_at.replace(tzinfo=UTC)
+        starts.append(created.date())
+        first = await db.scalar(select(func.min(InitiativeHistory.effective_date)).where(InitiativeHistory.initiative_id == current.id))
+        if first:
+            starts.append(first)
+        current = await db.get(SalesInitiative, current.origin_initiative_id) if current.origin_initiative_id else None
+    return min(starts)
+
+
+async def check_activity_date(db: AsyncSession, si: SalesInitiative, activity_at: datetime) -> None:
+    """Decision 2026-11-04 (review D1). Later and future (planned) dates are fine."""
+    start = await initiative_start(db, si)
+    when = activity_at if activity_at.tzinfo else activity_at.replace(tzinfo=UTC)
+    if when.date() < start:
+        raise unprocessable(
+            f"{si.code} began on {start.isoformat()}: an activity on it can't be dated earlier.",
+            "ACTIVITY_BEFORE_INITIATIVE", initiative_start=start.isoformat(),
+        )
+
+
+def _next_step_changes(cfg: ConfigSnapshot, scope: Scope, si: SalesInitiative, update: InitiativeNextStepIn) -> dict:
+    """Decision 2026-11-04: the Log activity drawer may update the initiative's next step and
+    follow-up date. Same rights and locks as Edit: the owner, their manager or leadership (403
+    otherwise), never on closed or discontinued records."""
+    initiative_svc.require_editable(scope, si)
+    changes = {"next_step": (update.next_step or "").strip() or None, "next_follow_up_date": update.next_follow_up_date}
+    initiative_svc.check_edit_locks(cfg, si, changes, 0)
+    return changes
+
+
+async def _apply_next_step(db: AsyncSession, scope: Scope, si: SalesInitiative, changes: dict, activity: Activity) -> None:
+    delta = diff(si, changes)
+    if not delta:
+        return
+    for name, value in changes.items():
+        setattr(si, name, value)
+    si.updated_by, si.updated_at = scope.user_id, datetime.now(UTC)
+    await db.flush()
+    await record_audit(db, user_id=scope.user_id, action="initiative.update", entity_type="initiative", entity_id=si.id,
+                       details={"changes": delta, "source_activity": activity.code})
+
+
 @router.post("/activities", response_model=ActivityRead, status_code=status.HTTP_201_CREATED)
 async def create_activity(payload: ActivityCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Optionally also updates the initiative's next step and creates one follow-up task, in
+    the same transaction (the Log activity drawer): everything is saved or nothing is."""
     cfg = await load_config(db)
     require_lookup(cfg, payload.type_id, LookupCategory.ACTIVITY_TYPE, "activity type")
     require_lookup(cfg, payload.purpose_id, LookupCategory.ACTIVITY_PURPOSE, "activity purpose")
+    si: SalesInitiative | None = None
     if payload.context_type == ContextType.INITIATIVE:
         if payload.initiative_id is None:
             raise unprocessable("Select the Sales Initiative.")
@@ -235,17 +335,24 @@ async def create_activity(payload: ActivityCreate, scope: Scope = Depends(get_sc
         if payload.account_id and payload.account_id != si.account_id:
             raise unprocessable("The account must be the initiative's account.")
         account = await _approved_account(db, si.account_id)
+        await check_activity_date(db, si, payload.activity_at)
     else:
         if payload.account_id is None or payload.initiative_id is not None:
             raise unprocessable("An account-level activity needs an account and no initiative.")
         account = await _approved_account(db, payload.account_id)
+    next_step: dict | None = None
+    if payload.initiative_update is not None:
+        if si is None:
+            raise unprocessable("Only an activity on a Sales Initiative can update its next step.")
+        next_step = _next_step_changes(cfg, scope, si, payload.initiative_update)
     now = datetime.now(UTC)
     obj = Activity(
         id=uuid4(), code=await generate_code(db, "ACTIVITY"), type_id=payload.type_id, purpose_id=payload.purpose_id,
         subject=payload.subject.strip(), context_type=payload.context_type.value, account_id=account.id,
         initiative_id=payload.initiative_id if payload.context_type == ContextType.INITIATIVE else None,
         activity_at=payload.activity_at, owner_id=scope.user_id, notes=payload.notes,
-        follow_up_required=payload.follow_up_required, created_by=scope.user_id, created_at=now, updated_at=now,
+        follow_up_required=payload.follow_up_required or payload.follow_up_task is not None,
+        created_by=scope.user_id, created_at=now, updated_at=now,
     )
     db.add(obj)
     await db.flush()
@@ -253,6 +360,13 @@ async def create_activity(payload: ActivityCreate, scope: Scope = Depends(get_sc
     await account_svc.refresh_last_interaction(db, account.id)
     await record_audit(db, user_id=scope.user_id, action="activity.create", entity_type="activity", entity_id=obj.id,
                        details={"code": obj.code, "context": obj.context_type})
+    if si is not None and next_step is not None:
+        await _apply_next_step(db, scope, si, next_step, obj)
+    if task := payload.follow_up_task:
+        await _create_task(db, scope, TaskCreate(
+            title=task.title, description=task.description, assignee_id=task.assignee_id, due_date=task.due_date,
+            source_activity_id=obj.id,
+        ))
     return (await _activity_reads(db, cfg, scope, [obj]))[0]
 
 
@@ -272,6 +386,10 @@ async def update_activity(
     if "purpose_id" in changes:
         require_lookup(cfg, changes["purpose_id"], LookupCategory.ACTIVITY_PURPOSE, "activity purpose", allow=obj.purpose_id)
     contact_ids = changes.pop("contact_ids", None)
+    if "activity_at" in changes and obj.initiative_id:
+        si = await db.get(SalesInitiative, obj.initiative_id)
+        if si is not None:
+            await check_activity_date(db, si, changes["activity_at"])
     delta = diff(obj, changes)
     for name, value in changes.items():
         setattr(obj, name, value.strip() if name == "subject" else value)
@@ -355,7 +473,8 @@ async def _task_reads(db: AsyncSession, scope: Scope, rows: list[Task]) -> list[
             "source_activity_label": activities.get(t.source_activity_id, ""),
             "parent_task_label": parents.get(t.parent_task_id, ""),
             "assignee_name": names.get(t.assignee_id, ""), "assigned_by_name": names.get(t.assigned_by, ""),
-            "is_overdue": _is_overdue(t, today), "can_edit": _can_manage_task(scope, t),
+            "is_overdue": _is_overdue(t, today), "days_overdue": (today - t.due_date).days if _is_overdue(t, today) else None,
+            "can_edit": _can_manage_task(scope, t),
             "can_progress": t.assignee_id == scope.user_id or _can_manage_task(scope, t),
         })
         for t in rows
@@ -364,50 +483,99 @@ async def _task_reads(db: AsyncSession, scope: Scope, rows: list[Task]) -> list[
 
 @router.get("/tasks/summary")
 async def task_summary(scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> dict[str, int]:
-    """The caller's own open / overdue counts (header badge), and scoped totals."""
+    """The caller's own open / overdue counts (header badge), and scoped totals: the Tasks page view
+    tiles (My open, Assigned by me, Team overdue, Due this week, All open). Open tasks only."""
     today = date.today()
     mine = [Task.assignee_id == scope.user_id, Task.status.in_(OPEN_TASK)]
     visible = task_scope_conditions(scope)
+    open_visible = [*visible, Task.status.in_(OPEN_TASK)]
 
     async def count(*conditions) -> int:
         return (await db.execute(select(func.count()).select_from(Task).where(*conditions))).scalar_one()
 
+    oldest_due = await db.scalar(select(func.min(Task.due_date)).where(*open_visible, Task.due_date < today))
     return {
         "my_open": await count(*mine),
         "my_overdue": await count(*mine, Task.due_date < today),
-        "open": await count(*visible, Task.status.in_(OPEN_TASK)),
+        "given_open": await count(*open_visible, Task.assigned_by == scope.user_id, Task.assignee_id != scope.user_id),
+        "open": await count(*open_visible),
         "in_progress": await count(*visible, Task.status == TaskStatus.IN_PROGRESS.value),
-        "overdue": await count(*visible, Task.status.in_(OPEN_TASK), Task.due_date < today),
+        "overdue": await count(*open_visible, Task.due_date < today),
+        "oldest_overdue_days": (today - oldest_due).days if oldest_due else 0,
+        "due_this_week": await count(*open_visible, Task.due_date >= today, Task.due_date <= week_end(today)),
         "completed_30d": await count(*visible, Task.status == TaskStatus.COMPLETED.value,
                                      Task.completed_at >= datetime.now(UTC) - timedelta(days=30)),
     }
 
 
+class TaskFilters:
+    """Query filters shared by the task list and its group counts."""
+
+    def __init__(
+        self,
+        view: TaskView | None = Query(default=None, description="See schemas.enums.TaskView."),
+        search: str | None = None,
+        status_: TaskStatus | None = Query(default=None, alias="status"),
+        assignee_id: UUID | None = None,
+        account_id: UUID | None = None,
+        initiative_id: UUID | None = None,
+        source_activity_id: UUID | None = None,
+        overdue: bool | None = None,
+        due_from: date | None = None,
+        due_to: date | None = None,
+    ):
+        self.values = dict(view=view, search=search, status_=status_, assignee_id=assignee_id, account_id=account_id,
+                           initiative_id=initiative_id, source_activity_id=source_activity_id, overdue=overdue,
+                           due_from=due_from, due_to=due_to)
+
+
 @router.get("/tasks", response_model=Page[TaskRead])
 async def list_tasks(
-    view: str | None = Query(default=None, description="mine | assigned | open | overdue | done"),
-    search: str | None = None,
-    status_: TaskStatus | None = Query(default=None, alias="status"),
-    assignee_id: UUID | None = None,
-    account_id: UUID | None = None,
-    initiative_id: UUID | None = None,
-    source_activity_id: UUID | None = None,
-    overdue: bool | None = None,
-    due_from: date | None = None,
-    due_to: date | None = None,
+    filters: TaskFilters = Depends(),
+    state: TaskListState | None = Query(default=None, description="open | closed; omitted = both."),
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    conditions = task_filter_conditions(
-        scope, view=view, status_=status_, assignee_id=assignee_id, account_id=account_id, initiative_id=initiative_id,
-        source_activity_id=source_activity_id, overdue=overdue, due_from=due_from, due_to=due_to, search=search,
-    )
+    conditions = task_filter_conditions(scope, state=state, **filters.values)
     total = (await db.execute(select(func.count()).select_from(Task).where(*conditions))).scalar_one()
+    # Open work by due date (most overdue first); closed work most recently closed first.
+    order = (Task.updated_at.desc(), Task.code.desc()) if state == TaskListState.CLOSED else (Task.due_date, Task.code)
     rows = list((await db.execute(
-        select(Task).where(*conditions).order_by(Task.due_date, Task.code).offset(pagination.skip).limit(pagination.limit)
+        select(Task).where(*conditions).order_by(*order).offset(pagination.skip).limit(pagination.limit)
     )).scalars())
     return Page(items=await _task_reads(db, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
+
+
+# Declared before /tasks/{task_id} so "groups" is not parsed as an id.
+@router.get("/tasks/groups", response_model=TaskGroupCounts)
+async def task_groups(filters: TaskFilters = Depends(), scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Overdue / Today / Later / Completed and cancelled counts for the same filters as the list."""
+    return await task_group_counts(db, task_filter_conditions(scope, **filters.values))
+
+
+# Declared before /tasks/{task_id} so "usual-assignee" is not parsed as an id.
+@router.get("/tasks/usual-assignee", response_model=UsualAssigneeRead | None)
+async def usual_assignee(
+    title: str = Query(min_length=1, max_length=300), scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db),
+):
+    """Decision 2026-11-04: the active person who most often got a task with this exact title
+    (case and outer spaces ignored) in the last 180 days, at least twice; a tie goes to the most
+    recent. Counted over every task, not the caller's scope: it is a team habit, and only a name
+    and a count are returned, never the tasks. Cancelled tasks don't count."""
+    since = datetime.now(UTC) - timedelta(days=USUAL_ASSIGNEE_DAYS)
+    count = func.count(Task.id)
+    row = (await db.execute(
+        select(Task.assignee_id, User.full_name, count)
+        .join(User, User.id == Task.assignee_id)
+        .where(func.lower(func.trim(Task.title)) == title.strip().lower(), Task.created_at >= since,
+               Task.status != TaskStatus.CANCELLED.value, User.is_active.is_(True))
+        .group_by(Task.assignee_id, User.full_name)
+        .having(count >= USUAL_ASSIGNEE_MIN_TASKS)
+        .order_by(count.desc(), func.max(Task.created_at).desc())
+        .limit(1)
+    )).first()
+    return UsualAssigneeRead(user_id=row[0], full_name=row[1], task_count=row[2]) if row else None
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)
@@ -426,6 +594,11 @@ async def _notify_task(db: AsyncSession, scope: Scope, task: Task) -> None:
 @router.post("/tasks", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
 async def create_task(payload: TaskCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     """Anyone may create tasks and assign them to any active user, in any function."""
+    return (await _task_reads(db, scope, [await _create_task(db, scope, payload)]))[0]
+
+
+async def _create_task(db: AsyncSession, scope: Scope, payload: TaskCreate) -> Task:
+    """POST /tasks and the follow-up task of POST /activities."""
     await require_active_user(db, payload.assignee_id, "Assignee")
     account_id, initiative_id = payload.account_id, payload.initiative_id
     if payload.source_activity_id:
@@ -448,7 +621,7 @@ async def create_task(payload: TaskCreate, scope: Scope = Depends(get_scope), db
         id=uuid4(), code=await generate_code(db, "TASK"), title=payload.title.strip(), description=payload.description,
         account_id=account_id, initiative_id=initiative_id, source_activity_id=payload.source_activity_id,
         parent_task_id=payload.parent_task_id, assignee_id=payload.assignee_id, assigned_by=scope.user_id,
-        due_date=payload.due_date, status=TaskStatus.NOT_STARTED.value, completed_at=None, remarks=payload.remarks,
+        due_date=payload.due_date, status=TaskStatus.NOT_STARTED.value, completed_at=None,
         created_by=scope.user_id, updated_by=scope.user_id, created_at=now, updated_at=now,
     )
     db.add(obj)
@@ -456,12 +629,12 @@ async def create_task(payload: TaskCreate, scope: Scope = Depends(get_scope), db
     await record_audit(db, user_id=scope.user_id, action="task.create", entity_type="task", entity_id=obj.id,
                        details={"code": obj.code, "assignee_id": str(obj.assignee_id)})
     await _notify_task(db, scope, obj)
-    return (await _task_reads(db, scope, [obj]))[0]
+    return obj
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskRead)
 async def update_task(task_id: UUID, payload: TaskUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    """The assignee progresses the task (status, remarks); the assigner, their manager or
+    """The assignee progresses the task (status, details); the assigner, their manager or
     leadership may also edit, reassign and cancel. Never touches the source activity
     or the initiative's stage."""
     obj = await get_scoped_task(db, scope, task_id)
@@ -473,10 +646,11 @@ async def update_task(task_id: UUID, payload: TaskUpdate, scope: Scope = Depends
             changes.pop(required)
     if "status" in changes:
         changes["status"] = changes["status"].value
-    if not manage and not (is_assignee and set(changes) <= {"status", "remarks", "description"}):
+    if not manage and not (is_assignee and set(changes) <= {"status", "description", "closing_note"}):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the assignee (progress) or whoever assigned the task can change it.")
-    if obj.status not in OPEN_TASK and set(changes) - {"remarks"}:
-        raise unprocessable(f"This task is {obj.status}: only remarks can be edited.", "TASK_CLOSED")
+    # Details stays editable on a closed task, as Remarks was before the merge (review T5).
+    if obj.status not in OPEN_TASK and set(changes) - {"description"}:
+        raise unprocessable(f"This task is {obj.status}: only the details can be edited.", "TASK_CLOSED")
     new_status = changes.get("status", obj.status)
     if new_status != obj.status:
         if new_status == TaskStatus.CANCELLED.value and not manage:
@@ -484,6 +658,17 @@ async def update_task(task_id: UUID, payload: TaskUpdate, scope: Scope = Depends
         if new_status != TaskStatus.CANCELLED.value and new_status not in _ASSIGNEE_MOVES.get(obj.status, set()):
             raise unprocessable(f"A {obj.status} task cannot move to {new_status}.")
         changes["completed_at"] = datetime.now(UTC) if new_status == TaskStatus.COMPLETED.value else None
+    # Decision 2026-11-04: the outcome (optional) or cancellation reason (required) is recorded
+    # with the move to Completed / Cancelled, never on its own.
+    closing = new_status != obj.status and new_status in (TaskStatus.COMPLETED.value, TaskStatus.CANCELLED.value)
+    if "closing_note" in changes:
+        changes["closing_note"] = (changes["closing_note"] or "").strip() or None
+        if changes["closing_note"] and not closing:
+            raise unprocessable("An outcome or reason is recorded only when completing or cancelling the task.")
+        if not closing:
+            changes.pop("closing_note")
+    if closing and new_status == TaskStatus.CANCELLED.value and not changes.get("closing_note"):
+        raise unprocessable("Give a reason for cancelling the task.", "REASON_REQUIRED")
     if changes.get("assignee_id") and changes["assignee_id"] != obj.assignee_id:
         await require_active_user(db, changes["assignee_id"], "Assignee")
     delta = diff(obj, changes)

@@ -6,6 +6,23 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.enums import ContextType, TaskStatus
 
 
+class InitiativeNextStepIn(BaseModel):
+    """Optional update of the initiative's next step from the Log activity drawer. Both
+    values are written as given (an empty next step clears it)."""
+
+    next_step: str | None = None
+    next_follow_up_date: date | None = None
+
+
+class FollowUpTaskIn(BaseModel):
+    """A follow-up task created with the activity (same rules as POST /tasks)."""
+
+    title: str = Field(min_length=1, max_length=300)
+    assignee_id: UUID
+    due_date: date
+    description: str | None = None
+
+
 class ActivityCreate(BaseModel):
     type_id: UUID
     purpose_id: UUID | None = None
@@ -17,6 +34,9 @@ class ActivityCreate(BaseModel):
     contact_ids: list[UUID] = []
     notes: str | None = None
     follow_up_required: bool = False
+    # Log activity drawer extras, applied in the same transaction as the activity.
+    initiative_update: InitiativeNextStepIn | None = None
+    follow_up_task: FollowUpTaskIn | None = None
 
 
 class ActivityUpdate(BaseModel):
@@ -40,6 +60,21 @@ class ActivityContactRead(BaseModel):
 class ActivityTypeCount(BaseModel):
     type_id: UUID
     count: int
+
+
+class ActivitySummary(BaseModel):
+    """The Activities page signal tiles, for one `who` choice (other filters don't apply:
+    each tile has its own window)."""
+
+    this_week: int
+    this_week_accounts: int
+    last_30_days: int
+    last_30_days_accounts: int
+    # Approved accounts (owned within `who`) whose last interaction is older than 30 days, or none.
+    quiet_accounts: int
+    quiet_account_names: list[str]  # the quietest few, for the tile's caption
+    # Tasks created in the last 30 days from activities within `who`.
+    follow_ups_created: int
 
 
 class ActivityRead(BaseModel):
@@ -79,7 +114,6 @@ class TaskCreate(BaseModel):
     parent_task_id: UUID | None = None
     assignee_id: UUID
     due_date: date
-    remarks: str | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -88,7 +122,16 @@ class TaskUpdate(BaseModel):
     assignee_id: UUID | None = None
     due_date: date | None = None
     status: TaskStatus | None = None
-    remarks: str | None = None
+    # With a move to Completed (outcome, optional) or Cancelled (reason, required).
+    closing_note: str | None = None
+
+
+class UsualAssigneeRead(BaseModel):
+    """Who most often gets tasks with this title (a suggestion, never applied by itself)."""
+
+    user_id: UUID
+    full_name: str
+    task_count: int
 
 
 class TaskRead(BaseModel):
@@ -112,11 +155,21 @@ class TaskRead(BaseModel):
     due_date: date
     status: TaskStatus
     completed_at: datetime | None = None
-    remarks: str | None = None
+    closing_note: str | None = None
     is_overdue: bool = False
+    days_overdue: int | None = None  # when overdue: whole days past the due date
     can_edit: bool = False  # all fields, reassignment, cancellation
     can_progress: bool = False  # status / remarks (the assignee)
     created_by: UUID
     created_at: datetime
     updated_by: UUID
     updated_at: datetime
+
+
+class TaskGroupCounts(BaseModel):
+    """Tasks page group headers for the current view and filters."""
+
+    overdue: int
+    today: int
+    later: int
+    closed: int

@@ -29,5 +29,7 @@ class CustomerOrder(Base, UUIDPrimaryKey, TimestampColumns):
     actual_completion_date: Mapped[date | None]
     salesperson_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     cancellation_reason: Mapped[str | None]
+    # Why the initiative's current orders don't add up to its won value (services/orders.check_variance).
+    variance_reason: Mapped[str | None]
     remarks: Mapped[str | None]
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

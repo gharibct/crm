@@ -138,13 +138,14 @@ function StageGroup({ cfg, status }: { cfg: ConfigBundle; status: MainStatus }) 
     >
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-left text-xs text-slate-500 uppercase">
+          <thead className="text-left uppercase [&_th]:px-3">
             <tr>
               <th className="py-2">Order</th>
               <th>Sub-Stage</th>
               <th>Default probability</th>
               {opp ? <th>Funnel code</th> : null}
               {opp ? <th>Mandatory from here</th> : null}
+              <th title="Pre-selected when someone logs an activity on an initiative in this sub-stage">Suggested activity purpose</th>
               <th>Active</th>
             </tr>
           </thead>
@@ -211,6 +212,21 @@ function StageGroup({ cfg, status }: { cfg: ConfigBundle; status: MainStatus }) 
                   </td>
                 ) : null}
                 <td>
+                  {s.stage_type !== "lost" ? (
+                    <NativeSelect
+                      aria-label="Suggested activity purpose"
+                      wrapperClassName="w-52"
+                      value={s.activity_purpose_id ?? ""}
+                      onChange={(e) => patch(s, { activity_purpose_id: e.target.value || null }, "Suggested purpose saved.")}
+                    >
+                      <option value="">None</option>
+                      {lookupsOf(cfg, "ACTIVITY_PURPOSE", true).filter((l) => l.is_active || l.id === s.activity_purpose_id).map((l) => (
+                        <option key={l.id} value={l.id}>{l.label}</option>
+                      ))}
+                    </NativeSelect>
+                  ) : null}
+                </td>
+                <td>
                   <Checkbox aria-label="Active" checked={s.is_active} disabled={s.name === "Closed Won" || s.name === "Closed Lost"} onCheckedChange={(v) => patch(s, { is_active: v === true })} />
                 </td>
               </tr>
@@ -263,6 +279,17 @@ function Lists({ cfg }: { cfg: ConfigBundle }) {
             onToggle={(r, active) => update.mutateAsync({ id: r.id, is_active: active })}
             onAdd={(label) => create.mutateAsync({ category, label, is_interaction: category === "ACTIVITY_TYPE" })}
           />
+          {category === "CONTACT_ROLE" ? (
+            <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-100 pt-3 text-xs">
+              {lookupsOf(cfg, category, true).map((l) => (
+                <label key={l.id} className="flex items-center gap-1.5">
+                  <Checkbox checked={l.is_key_role} onCheckedChange={(v) => run(update.mutateAsync({ id: l.id, is_key_role: v === true }), "Saved.")} />
+                  {l.label} is a key role
+                </label>
+              ))}
+              <p className="w-full text-slate-500">An Approved account with no Active contact in a key role is flagged on Contacts.</p>
+            </div>
+          ) : null}
           {category === "ACTIVITY_TYPE" ? (
             <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-100 pt-3 text-xs">
               {lookupsOf(cfg, category, true).map((l) => (
@@ -287,6 +314,7 @@ function Settings({ cfg }: { cfg: ConfigBundle }) {
   const s = cfg.settings;
   const [company, setCompany] = React.useState(s.company_name);
   const [months, setMonths] = React.useState(String(s.engagement_inactivity_months));
+  const [staleDays, setStaleDays] = React.useState(String(s.account_stale_days));
   const [overrideRoles, setOverrideRoles] = React.useState<string[]>(s.probability_override_roles);
   const [planningRoles, setPlanningRoles] = React.useState<string[]>(s.planning_roles);
   const [code, setCode] = React.useState("");
@@ -304,6 +332,9 @@ function Settings({ cfg }: { cfg: ConfigBundle }) {
           <Field label="Inactivity threshold (months)" htmlFor="set-months" hint="No qualifying interaction and no open order for this long makes an account Dormant.">
             <Input id="set-months" type="number" min={1} max={60} className="h-11 w-32" value={months} onChange={(e) => setMonths(e.target.value)} />
           </Field>
+          <Field label="Account stale after (days)" htmlFor="set-stale" hint="An Approved account with no customer interaction for longer than this needs attention on Accounts.">
+            <Input id="set-stale" type="number" min={1} max={365} className="h-11 w-32" value={staleDays} onChange={(e) => setStaleDays(e.target.value)} />
+          </Field>
           <Field label="Roles allowed to override the default probability" hint="A justification is always mandatory.">
             <MultiSelectChecklist options={roleOptions} value={overrideRoles} onChange={setOverrideRoles} emptyLabel="" />
           </Field>
@@ -317,6 +348,7 @@ function Settings({ cfg }: { cfg: ConfigBundle }) {
                 save.mutateAsync({
                   company_name: company.trim(),
                   engagement_inactivity_months: Number(months),
+                  account_stale_days: Number(staleDays),
                   probability_override_roles: overrideRoles as RoleCode[],
                   planning_roles: planningRoles as RoleCode[],
                 }),

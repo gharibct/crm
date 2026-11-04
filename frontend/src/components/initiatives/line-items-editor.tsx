@@ -151,7 +151,7 @@ export function LineItemsEditor({ si, lockReason }: { si: Initiative; lockReason
   return (
     <section aria-label="Edit line items" className="space-y-3 rounded-xl border border-line bg-surface p-5">
       {rows!.map((r, i) => (
-        <div key={i} className="grid grid-cols-12 items-start gap-2 rounded-lg border border-slate-200 p-2">
+        <div key={i} className="grid grid-cols-12 items-start gap-2 rounded-lg border border-line p-2">
           <NativeSelect aria-label="Category" wrapperClassName="col-span-3" value={r.category_id} onChange={(e) => update(i, { category_id: e.target.value })}>
             <option value="">Category…</option>
             {lookupsOf(cfg, "SALES_ITEM_CATEGORY", true).filter((l) => l.is_active || l.id === r.category_id).map((l) => (

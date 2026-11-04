@@ -51,7 +51,7 @@ export function InitiativeContactsEditor({ si, editable }: { si: Initiative; edi
     <div className="space-y-3">
       {rows.length === 0 ? <EmptyState>No contacts linked yet.</EmptyState> : null}
       {rows.map((r) => (
-        <div key={r.contact_id} className="rounded-lg border border-slate-200 p-3">
+        <div key={r.contact_id} className="rounded-lg border border-line p-3">
           <div className="flex items-center justify-between">
             <div>
               <Link href={`/contacts/${r.contact_id}`} className="font-semibold text-slate-900 hover:underline">

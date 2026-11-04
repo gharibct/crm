@@ -21,6 +21,8 @@ export type RoleCode = (typeof ROLE_CODES)[number];
 export const SELLING_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD", "SALES_MANAGER", "SALESPERSON"];
 export const ASSIGNING_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD", "SALES_MANAGER"];
 export const OVERSIGHT_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD"];
+/** Register historical customer orders (mirrors ORDER_OVERSIGHT_ROLES in api/deps.py). */
+export const HISTORICAL_ORDER_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD", "FINANCE"];
 
 // Matches backend Settings.auth_type (app/core/config.py).
 export type AuthType = "no_password" | "password" | "entra";

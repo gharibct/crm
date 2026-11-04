@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS contacts (
     first_name      TEXT NOT NULL,
     last_name       TEXT NOT NULL,
     designation     TEXT,
-    department      TEXT,
+    department_id   UUID REFERENCES lookup_values(id),  -- DEPARTMENT list
     email           TEXT,
     mobile          TEXT,
     office_phone    TEXT,
@@ -56,5 +56,6 @@ CREATE TABLE IF NOT EXISTS contacts (
 );
 
 CREATE INDEX IF NOT EXISTS ix_contacts_account ON contacts (account_id);
+CREATE INDEX IF NOT EXISTS ix_contacts_department ON contacts (department_id) WHERE department_id IS NOT NULL;
 -- Business Email is unique across contacts when provided.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contacts_email ON contacts (lower(email)) WHERE email IS NOT NULL;

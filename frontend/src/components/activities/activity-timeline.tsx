@@ -49,7 +49,7 @@ export function ActivityTimeline({ filter, preset, canLog = true }: { filter: Ur
         <>
           <ol className="space-y-2">
             {list.data.items.map((a) => (
-              <li key={a.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
+              <li key={a.id} className="rounded-lg border border-line bg-white p-3 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">

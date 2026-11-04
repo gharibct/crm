@@ -141,7 +141,7 @@ async def seeded_db():
         await db.flush()
         contact = Contact(
             id=uuid4(), code="CON-T-1", account_id=ids["account"], first_name="Asha", last_name="Rao",
-            designation="CIO", department="IT", email="asha@abc.example", mobile=None, office_phone=None,
+            designation="CIO", department_id=ids["DEPARTMENT:IT"], email="asha@abc.example", mobile=None, office_phone=None,
             account_role_id=None, status="Active", remarks=None, created_by=ids["seller"], created_at=now, updated_at=now,
         )
         db.add(contact)

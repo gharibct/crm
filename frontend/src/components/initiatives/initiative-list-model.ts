@@ -82,6 +82,7 @@ export function filterChips(f: UrlFilter, api: UrlFilter, ctx: ChipContext): { k
     closed_period: (v) => `Closed: ${period(v)}`,
     ageing: (v) => `In stage ${AGEING_LABELS[v as keyof typeof AGEING_LABELS] ?? v}`,
     no_close_date: () => "No expected close date",
+    long_open: () => "Open over 90 days",
   };
   const chips: { key: string; label: string }[] = [];
   for (const [key, label] of Object.entries(labels)) {

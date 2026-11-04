@@ -45,6 +45,9 @@ class DealRow(BaseModel):
     stage_color: str | None = None
     forecast_category: str | None = None  # ForecastCategory
     overdue_days: int | None = None  # expected close date passed by this many days
+    days_open: int = 0  # since the record was created
+    # Why it needs attention (initiatives.attention_flags): no_next_step | past_close | stale_stage | long_open
+    attention_flags: list[str] = []
 
 
 class QuarterForecast(BaseModel):
@@ -62,7 +65,7 @@ class QuarterForecast(BaseModel):
     pipeline: float = 0
     weighted: float = 0  # open records expected to close in the quarter (the spec's Quarterly Forecast)
     count: int = 0  # open records expected to close in the quarter
-    target: float | None = None  # applicable target; None = none defined for this filter combination
+    target: float | None = None  # rolled-up target; None = no target for this selection or anything under it
     drill: dict[str, str] = {}
 
 
@@ -80,6 +83,8 @@ class PipelineDashboard(BaseModel):
     period_start: str
     period_end: str
     forecast_quarter_label: str
+    target_note: str = ""  # which targets make up the quarter targets (services/analytics.resolve_target)
+    target_basis: str = "none"
     kpis: list[Kpi]
     hero: ForecastSummary
     quarters: list[QuarterForecast]  # every quarter of the FY; ignores the quarter filter
@@ -135,8 +140,9 @@ class PerformanceDashboard(BaseModel):
     period_label: str
     period_start: str
     period_end: str
-    target_note: str
-    # Pace through the selected period: linear share of the target expected by today.
+    target_note: str  # which targets make up the Sales Target (services/analytics.resolve_target)
+    target_basis: str = "none"  # exact | company | salesperson | team | region | geography | classification | people | none
+    # Pace: each quarter's target x share of that quarter elapsed, summed over the period.
     elapsed_pct: float
     days_remaining: int
     expected_to_date: float | None = None

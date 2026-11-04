@@ -15,8 +15,8 @@
  *   brand-dark     #115E59   brand-light #14B8A6 (= nav-active)   brand-soft #E6F5F3
  *   brand-wash     #F0FAF8, #F2FAFB, #F5FBFA                       brand-border #99D6CF
  *   brand-border-soft #B7E4DE (= next-divider)  brand-disabled #A7C4C0  brand-divider #0B5B55
- *   surface #FFFFFF   page-bg #F4F6F8   surface-subtle #F8FAFB, #F8FAFC   lane-bg #EAEEF2
- *   line #E2E8F0, #DCE3EA, #D7EAF0      line-soft #EEF2F5 (= stage-todo-bg, activity-note-bg)
+ *   surface #FFFFFF   page-bg #EAEFF1   surface-subtle #F8FAFB, #F8FAFC   lane-bg #EAEEF2
+ *   line #D5DDE1, #DCE3EA, #D7EAF0      line-soft #EEF2F5 (= stage-todo-bg, activity-note-bg)
  *   field-border #CBD5E1 (also forecast-pipeline)
  *   ink #0F172A   ink-body #334155   ink-muted #5B6472 (= stage-todo-fg)
  *   nav-bg #0B3B3C  nav-fg #E6F2F1  nav-fg-muted #CFE3E1  nav-active-fg #04201F
@@ -33,7 +33,7 @@
  *   funnel-prospect #B9E3DD  funnel-lead #8FD1C7  funnel-l3 / timeline-open #5DB8AC  funnel-l2 / forecast-commit #2A9D8F
  *   funnel-won #15803D   forecast-won #134E4A   forecast-best #F2B544   forecast-commit-soft #CCFBF1
  *   stage-done-bg #CCEDE8   stage-progress / perf-progress #7FC8BE   perf-prior #B8C2CE
- *   bar-gross #B7E4DE   bar-track #F1F5F7   next-bg #ECF8F6   road #3F4A56   road-bg #F3F7F4
+ *   bar-gross #B7E4DE   bar-track #E3E9EC   next-bg #ECF8F6   road #3F4A56   road-bg #F3F7F4
  *   activity-email #E8E6FB / #5B4BD6   activity-meeting-bg #FDEFD3   activity-note-fg #475569
  *   sentiment-neutral #94A3B8   file-pdf #FDE7E4 / #B42318   file-slides #FFEDD5 / #9A3412
  *   Not mapped on purpose: #E0E7FF / #3730A3 belong to Main.dc.html's wrong "L0 Prospect … L4"
@@ -57,9 +57,9 @@
   --color-brand-divider: #0b5b55; /* separator inside a split primary button */
 
   /* ---- Page surfaces -------------------------------------------------------- */
-  --color-page-bg: #f4f6f8; /* page background */
+  --color-page-bg: #eaeff1; /* page background: a step darker than the white cards so they stand out */
   --color-surface: #ffffff; /* cards / panels */
-  --color-line: #e2e8f0; /* borders / dividers */
+  --color-line: #d5dde1; /* card, panel, tile and drawer borders / dividers */
   --color-line-soft: #eef2f5; /* table row dividers, separators inside cards */
   --color-surface-subtle: #f8fafb; /* table header rows, secondary buttons, inset fields */
   --color-lane-bg: #eaeef2; /* Kanban column background */
@@ -93,12 +93,20 @@
   --color-field-disabled-border: #e2e8f0;
   --color-field-invalid: #dc2626;
 
+  /* ---- Elevation ------------------------------------------------------------- */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05); /* large cards only (not tiles or rows) */
+
   /* ---- Tables --------------------------------------------------------------- */
-  --color-table-border: #e2e8f0;
+  --color-table-border: #d5dde1; /* table card edge, same as line */
   --color-table-head-bg: #e6fffa;
   --color-table-head-border: #99f6e4;
   --color-table-head-fg: #115e59;
   --color-table-head-separator: #ffffff;
+  /* Data-table header row (design-ideas/redesign-2026-11 <thead>): applied once in globals.css. Separate from
+     table-head-* above, which the "outline-teal" button variant also uses. */
+  --color-table-header-bg: #e3ebef;
+  --color-table-header-fg: #1e293b; /* 12.1:1 on the header background */
+  --color-table-header-border: #94a3b8;
   --color-table-divider: #e2e8f0;
   --color-table-row-alt: #f8faf9;
   --color-table-row-hover: #f0fdfa;
@@ -226,7 +234,7 @@
   --color-forecast-best-fg: #92400e;
   --color-bar-gross: #b7e4de;
   --color-bar-weighted: #0f766e;
-  --color-bar-track: #f1f5f7;
+  --color-bar-track: #e3e9ec; /* unfilled part of progress / forecast bars: darker than the white card so it shows */
 
   /* ---- Sales Performance (attainment bars, year-on-year) ------------------- */
   --color-perf-met: #0f766e; /* quarter / row met its target */

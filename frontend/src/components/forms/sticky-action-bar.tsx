@@ -55,7 +55,7 @@ export function StickyActionBar({
       <div
         style={{ height: BAR_HEIGHT, left: box?.left, width: box?.width, visibility: box ? "visible" : "hidden" }}
         className={cn(
-          "fixed bottom-0 z-30 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-10 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]",
+          "fixed bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-white px-10 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]",
           className
         )}
       >

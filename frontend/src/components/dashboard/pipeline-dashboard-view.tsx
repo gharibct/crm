@@ -81,6 +81,12 @@ function listChips(
       label: "Needs attention only",
       clear: () => patch({ attn: "" }),
     });
+  if (filter.long)
+    chips.push({
+      key: "long",
+      label: "Open over 90 days",
+      clear: () => patch({ long: "" }),
+    });
   return chips;
 }
 
@@ -90,7 +96,7 @@ const scrollToList = () =>
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 /** Sales Pipeline & Forecast Dashboard: open pipeline, the quarter forecast against target and the
- *  opportunity list behind every figure. `stage`, `ageing`, `attn`, `sort` and `skip` in the URL only
+ *  opportunity list behind every figure. `stage`, `ageing`, `attn`, `long`, `sort` and `skip` in the URL only
  *  narrow the list; the other keys are the shared dashboard filters. */
 export function PipelineDashboardView() {
   const { filter, setFilter } = useUrlFilter();
@@ -177,12 +183,14 @@ function Body({
   const stageLabel = d.funnel.find((b) => b.key === filter.stage)?.label;
   const description = filter.attn
     ? "Only opportunities that need attention"
-    : [
-        stageLabel && `Stage ${stageLabel}`,
-        filter.ageing && `${filter.ageing} days in stage`,
-      ]
-        .filter(Boolean)
-        .join(" · ") || "All open opportunities matching the filters";
+    : filter.long
+      ? "Only opportunities open more than 90 days"
+      : [
+          stageLabel && `Stage ${stageLabel}`,
+          filter.ageing && `${filter.ageing} days in stage`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || "All open opportunities matching the filters";
 
   return (
     <div className="flex flex-col gap-5">
@@ -193,9 +201,13 @@ function Body({
         />
         <PipelineKpis
           kpis={d.kpis}
-          onShowAll={() => toList({ stage: "", ageing: "", attn: "" })}
+          onShowAll={() =>
+            toList({ stage: "", ageing: "", attn: "", long: "" })
+          }
           onSortByValue={() => toList({ sort: "value" })}
-          onShowOver90={() => toList({ stage: "", attn: "", ageing: "90+" })}
+          onShowOver90={() =>
+            toList({ stage: "", attn: "", ageing: "", long: "1" })
+          }
         />
       </div>
 
@@ -209,11 +221,11 @@ function Body({
           <BarRows
             rows={d.funnel.map((b) => ({
               key: b.key,
-              label: b.label,
+              // Real funnel codes (L3 → L1; L0 = Closed Won, shown in the forecast card).
+              label: b.funnel_code ? `${b.funnel_code} ${b.label}` : b.label,
               meta: [
                 opportunities(b.count),
                 b.probability != null && `${b.probability}%`,
-                b.funnel_code,
               ]
                 .filter(Boolean)
                 .join(" · "),
@@ -283,7 +295,9 @@ function Body({
         <AttentionCard
           rows={d.attention}
           count={d.attention_count}
-          onViewAll={() => toList({ attn: "1", stage: "", ageing: "" })}
+          onViewAll={() =>
+            toList({ attn: "1", stage: "", ageing: "", long: "" })
+          }
         />
       </div>
 
@@ -292,6 +306,7 @@ function Body({
         subStageId={filter.stage || undefined}
         ageing={filter.ageing || undefined}
         attention={Boolean(filter.attn)}
+        longOpen={Boolean(filter.long)}
         sort={(filter.sort as PipelineSort) || "value"}
         skip={Number(filter.skip) || 0}
         description={description}
@@ -303,9 +318,9 @@ function Body({
       <p className="text-xs text-ink-muted">
         Weighted value = value × probability. Forecast categories come from the
         stage&apos;s funnel code: Commit = L1, Best case = L2, Pipeline = L3.
-        Forecast = Closed Won in the quarter + Commit. Targets apply only when
-        one is defined for exactly the selected filters; with no filter, the
-        company target (sum of geography targets) applies for oversight roles.
+        Forecast = Closed Won in the quarter + Commit. {d.target_note} Needs
+        attention = no next step, close date passed, more than 30 days in the
+        stage or open more than 90 days.
       </p>
     </div>
   );

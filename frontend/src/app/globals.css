@@ -71,8 +71,43 @@
   height: 22px;
 }
 
-/* Every table: 2px white separator between column headers (single source —
-   no per-table classes needed, so new tables pick it up automatically). */
+/* Every table header row (single source: no per-table classes, new tables pick it up automatically).
+   Darker blue-grey band, dark slate 11px / 600 uppercase text, a 2px slate rule under it and a 2px white
+   separator between columns. Both lines are inset box-shadows rather than borders: a border stays behind
+   when a sticky cell scrolls, a shadow travels with it. Padding and alignment come from each table.
+   Unlayered, so it wins over the utility classes some headers still carry. */
+thead tr {
+  background-color: var(--color-table-header-bg);
+  color: var(--color-table-header-fg);
+  border-bottom-width: 0;
+}
+thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: var(--color-table-header-bg);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  box-shadow: inset 0 -2px 0 var(--color-table-header-border);
+}
 thead th:not(:last-child) {
-  border-right: 2px solid var(--color-table-head-separator);
+  box-shadow:
+    inset -2px 0 0 var(--color-table-head-separator),
+    inset 0 -2px 0 var(--color-table-header-border);
+}
+
+/* A grid either paginates or scrolls, never both. Paginated grids size their page to the window
+   (hooks/use-fit-page-size.ts) and have no vertical scrollbar. A grid with no pagination and many rows (the
+   report viewer) opts in with `grid-scroll`: it scrolls inside a capped height and its header stays in view
+   (the sticky th above). The cap matches the room use-fit-page-size works with (GRID_CHROME). */
+.grid-scroll {
+  max-height: calc(100vh - 10rem);
+  overflow-y: auto;
+}
+
+/* Hovered table row: the tint is too close to the header band to tell apart, so the first cell also gets a
+   brand-coloured bar (about 4.5:1 against the header). Only rows that opt in to a hover background. */
+tbody tr[class*="hover:bg-"]:hover > :first-child {
+  box-shadow: inset 3px 0 0 var(--color-brand);
 }

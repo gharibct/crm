@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
@@ -45,6 +45,10 @@ export type ActivityPayload = {
   contact_ids: string[];
   notes?: string | null;
   follow_up_required: boolean;
+  /** Log activity drawer: also update the initiative's next step (same transaction). */
+  initiative_update?: { next_step: string | null; next_follow_up_date: string | null } | null;
+  /** Log activity drawer: also create one follow-up task (same transaction). */
+  follow_up_task?: { title: string; assignee_id: string; due_date: string; description?: string | null } | null;
 };
 
 export const TASK_STATUSES = ["Not Started", "In Progress", "Completed", "Cancelled"] as const;
@@ -70,8 +74,11 @@ export type Task = {
   due_date: string;
   status: TaskStatus;
   completed_at: string | null;
-  remarks: string | null;
+  /** Outcome when Completed, reason when Cancelled. */
+  closing_note: string | null;
   is_overdue: boolean;
+  /** Whole days past the due date, when overdue. */
+  days_overdue: number | null;
   can_edit: boolean;
   can_progress: boolean;
   created_at: string;
@@ -87,11 +94,13 @@ export type TaskPayload = {
   parent_task_id?: string | null;
   assignee_id: string;
   due_date: string;
-  remarks?: string | null;
   status?: TaskStatus;
+  closing_note?: string | null;
 };
 
-export type TaskView = "mine" | "assigned" | "open" | "overdue" | "done" | "";
+// Mirrors schemas.enums.TaskView. The Tasks page tiles use mine / given / team_overdue / week / all.
+export type TaskView = "mine" | "mine_open" | "assigned" | "given" | "open" | "overdue" | "team_overdue" | "week" | "done" | "all" | "";
+export type TaskListState = "open" | "closed";
 
 function useInvalidating<V, R>(fn: (v: V) => Promise<R>) {
   const queryClient = useQueryClient();
@@ -114,6 +123,49 @@ function useListQuery<T>(path: string, key: string, f: UrlFilter, skip: number, 
 
 export const useActivities = (f: UrlFilter, skip: number, limit: number) => useListQuery<Activity>("/activities", "activities", f, skip, limit);
 export const useTasks = (f: UrlFilter, skip: number, limit: number) => useListQuery<Task>("/tasks", "tasks", f, skip, limit);
+
+/** Activities page: newest first, one page at a time ("Show older" appends the next). */
+export function useActivityFeed(f: UrlFilter, pageSize: number) {
+  const p = toQuery(f, ["open", "tab"]);
+  return useInfiniteQuery({
+    queryKey: ["activities", "feed", p.toString(), pageSize],
+    queryFn: ({ pageParam }) => {
+      const q = new URLSearchParams(p);
+      q.set("skip", String(pageParam));
+      q.set("limit", String(pageSize));
+      return api.get<Page<Activity>>(`/activities?${q.toString()}`);
+    },
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.skip + last.items.length < last.total ? last.skip + last.items.length : undefined),
+  });
+}
+
+// Mirrors schemas.enums.ActivityWho / ActivityPeriod.
+export type ActivityWho = "mine" | "team" | "all";
+export const ACTIVITY_WHO_LABELS: Record<ActivityWho, string> = { mine: "Mine", team: "My teams", all: "Everyone" };
+export type ActivityPeriod = "last_60" | "this_week" | "this_month" | "this_quarter" | "custom" | "all";
+export const ACTIVITY_PERIOD_LABELS: Record<ActivityPeriod, string> = {
+  last_60: "Last 60 days",
+  this_week: "This week",
+  this_month: "This month",
+  this_quarter: "This quarter",
+  all: "Any time",
+  custom: "Custom range…",
+};
+
+export type ActivitySummary = {
+  this_week: number;
+  this_week_accounts: number;
+  last_30_days: number;
+  last_30_days_accounts: number;
+  quiet_accounts: number;
+  quiet_account_names: string[];
+  follow_ups_created: number;
+};
+
+export function useActivitySummary(who: ActivityWho) {
+  return useQuery({ queryKey: ["activities", "summary", who], queryFn: () => api.get<ActivitySummary>(`/activities/summary?who=${who}`) });
+}
 
 export type ActivityTypeCount = { type_id: string; count: number };
 
@@ -138,10 +190,61 @@ export const useUpdateActivity = () =>
   useInvalidating(({ id, ...p }: { id: string } & Partial<ActivityPayload>) => api.patch<Activity>(`/activities/${id}`, p));
 export const useDeleteActivity = () => useInvalidating((id: string) => api.delete<void>(`/activities/${id}`));
 
-export type TaskSummary = { my_open: number; my_overdue: number; open: number; in_progress: number; overdue: number; completed_30d: number };
+export type TaskSummary = {
+  my_open: number;
+  my_overdue: number;
+  /** Open tasks the caller gave someone else. */
+  given_open: number;
+  open: number;
+  in_progress: number;
+  overdue: number;
+  oldest_overdue_days: number;
+  /** Open, due today to Sunday. */
+  due_this_week: number;
+  completed_30d: number;
+};
+
+export type TaskGroupCounts = { overdue: number; today: number; later: number; closed: number };
+
+/** Overdue / Today / Later / Completed and cancelled counts for the list's filters. */
+export function useTaskGroups(f: UrlFilter) {
+  const p = toQuery(f, ["open", "tab", "closed"]);
+  return useQuery({ queryKey: ["tasks", "groups", p.toString()], queryFn: () => api.get<TaskGroupCounts>(`/tasks/groups?${p.toString()}`) });
+}
+
+/** Tasks page: open or closed tasks for the filters, one server page at a time ("Show more"). */
+export function useTaskFeed(f: UrlFilter, state: TaskListState, pageSize: number, enabled = true) {
+  const p = toQuery(f, ["open", "tab", "closed"]);
+  p.set("state", state);
+  return useInfiniteQuery({
+    queryKey: ["tasks", "feed", p.toString(), pageSize],
+    queryFn: ({ pageParam }) => {
+      const q = new URLSearchParams(p);
+      q.set("skip", String(pageParam));
+      q.set("limit", String(pageSize));
+      return api.get<Page<Task>>(`/tasks?${q.toString()}`);
+    },
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.skip + last.items.length < last.total ? last.skip + last.items.length : undefined),
+    enabled,
+  });
+}
 
 export function useTaskSummary() {
   return useQuery({ queryKey: ["tasks", "summary"], queryFn: () => api.get<TaskSummary>("/tasks/summary"), staleTime: 60_000 });
+}
+
+export type UsualAssignee = { user_id: string; full_name: string; task_count: number };
+
+/** Who most often gets a task with this title (server rule: last 180 days, at least twice). */
+export function useUsualAssignee(title: string) {
+  const t = title.trim();
+  return useQuery({
+    queryKey: ["tasks", "usual-assignee", t.toLowerCase()],
+    queryFn: () => api.get<UsualAssignee | null>(`/tasks/usual-assignee?${new URLSearchParams({ title: t }).toString()}`),
+    enabled: t.length > 0,
+    staleTime: 5 * 60_000,
+  });
 }
 
 export const useCreateTask = () => useInvalidating((p: TaskPayload) => api.post<Task>("/tasks", p));

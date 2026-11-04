@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/forms/empty-state";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
+import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { usePerformanceClosed, type ClosedOutcome } from "@/lib/api/analytics";
 import { initiativesHref } from "@/lib/api/initiatives";
@@ -14,7 +15,6 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 export const CLOSED_LIST_ID = "performance-closed";
-const PAGE_SIZE = 25;
 const TH = "px-3 py-2.5 font-bold";
 
 const OUTCOMES: [ClosedOutcome | "", string][] = [
@@ -43,6 +43,7 @@ export function ClosedTable({
   onOutcome: (o: ClosedOutcome | "") => void;
   onPage: (skip: number) => void;
 }) {
+  const PAGE_SIZE = useFitPageSize(58);
   const q = usePerformanceClosed(filter, {
     outcome,
     loss_reason_id: lossReasonId,

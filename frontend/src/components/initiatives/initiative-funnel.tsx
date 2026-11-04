@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/forms/empty-state";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
+import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { useInitiativeFunnel, type FunnelBand } from "@/lib/api/analytics";
 import { useInitiatives } from "@/lib/api/initiatives";
@@ -28,7 +29,6 @@ const BAND_TONE: Record<FunnelBand["key"], string> = {
   l1: "bg-funnel-l1 text-white",
   won: "bg-funnel-won text-white",
 };
-const PAGE = 10;
 // The funnel spans every stage, so the list's stage / state filters don't narrow it.
 const STAGE_KEYS = ["state", "main_status", "sub_stage_id", "funnel_code", "attention"];
 
@@ -132,6 +132,7 @@ export function InitiativeFunnelView({ api }: { api: UrlFilter }) {
 /** What's in the selected band now: the list endpoint with the band's drill filters. */
 function BandList({ band, base }: { band: FunnelBand; base: UrlFilter }) {
   const [skip, setSkip] = React.useState(0);
+  const PAGE = useFitPageSize(72);
   const list = useInitiatives({ ...base, ...band.drill }, { skip, limit: PAGE, sort: "-value" });
   return (
     <section aria-labelledby="band-title" className="overflow-hidden rounded-xl border border-line bg-surface">

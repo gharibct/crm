@@ -4,7 +4,7 @@ figures, and duplicate detection (docs/REQUIREMENTS.md, Accounts)."""
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
@@ -15,7 +15,17 @@ from app.models.config import LookupValue, SubStage
 from app.models.engagement import Activity
 from app.models.initiative import SalesInitiative
 from app.models.order import CustomerOrder
-from app.schemas.enums import AccountStatus, EngagementStatus, LifecycleStatus, MainStatus, OrderStatus, StageType
+from app.schemas.enums import (
+    AccountStatus,
+    ContactStatus,
+    EngagementStatus,
+    LifecycleStatus,
+    LookupCategory,
+    MainStatus,
+    OrderStatus,
+    OrderType,
+    StageType,
+)
 from app.services.reference import ConfigSnapshot, add_months, get_settings
 
 # Orders that count as confirmed business (Customer Value, order dates).
@@ -74,20 +84,44 @@ async def recalc_lifecycle(db: AsyncSession, account_id: UUID) -> str:
 # --- Engagement -----------------------------------------------------------------
 
 
+def _interaction_conditions(now: datetime) -> list:
+    """Qualifying interactions: a type flagged as an interaction (internal meetings are not, A9)
+    and dated now or earlier, so a planned activity never sets a future date (review D6)."""
+    return [
+        Activity.type_id.in_(select(LookupValue.id).where(LookupValue.is_interaction.is_(True))),
+        Activity.activity_at <= now,
+    ]
+
+
 async def refresh_last_interaction(db: AsyncSession, account_id: UUID) -> None:
-    """Latest actual date of a qualifying interaction (activity type flagged as an
-    interaction; internal meetings are not), then re-derive engagement."""
+    """Latest actual date of a qualifying interaction, then re-derive engagement."""
     account = await db.get(Account, account_id)
     if account is None:
         return
     latest = await db.scalar(
-        select(func.max(Activity.activity_at)).where(
-            Activity.account_id == account_id,
-            Activity.type_id.in_(select(LookupValue.id).where(LookupValue.is_interaction.is_(True))),
-        )
+        select(func.max(Activity.activity_at)).where(Activity.account_id == account_id, *_interaction_conditions(datetime.now(UTC)))
     )
     account.last_interaction_date = latest.date() if latest else None
     await recalc_engagement(db, account)
+
+
+async def refresh_all_last_interaction(db: AsyncSession, now: datetime | None = None) -> int:
+    """Daily job: planned activities become interactions once their date has passed. One grouped
+    query; returns how many accounts changed."""
+    now = now or datetime.now(UTC)
+    latest = dict((await db.execute(
+        select(Activity.account_id, func.max(Activity.activity_at)).where(*_interaction_conditions(now))
+        .group_by(Activity.account_id)
+    )).tuples().all())
+    changed = 0
+    for account in (await db.execute(select(Account))).scalars():
+        value = latest.get(account.id)
+        new = value.date() if value else None
+        if new != account.last_interaction_date:
+            account.last_interaction_date = new
+            changed += 1
+    await db.flush()
+    return changed
 
 
 async def recalc_engagement(db: AsyncSession, account: Account, *, months: int | None = None, today: date | None = None) -> str:
@@ -125,6 +159,103 @@ async def recalc_all_engagement(db: AsyncSession, today: date | None = None) -> 
     return changed
 
 
+# --- Need attention and key-role coverage (decision 2026-11-04, review A1 / A6) -------------
+
+ATTENTION_FRESH = "awaiting_approval"
+ATTENTION_WON_DRAFTS = "won_draft_orders"
+ATTENTION_STALE = "no_recent_interaction"
+
+
+def stale_cutoff(stale_days: int, today: date | None = None) -> date:
+    """An interaction older than this date is more than `stale_days` ago."""
+    return (today or date.today()) - timedelta(days=stale_days)
+
+
+def _won_draft_condition(cfg: ConfigSnapshot):
+    """A Closed Won initiative whose current orders are all still Draft (at least one Draft, no
+    Open or Completed): won business not yet counted in Customer Value."""
+    def orders(*statuses: str):
+        return select(CustomerOrder.id).where(
+            CustomerOrder.initiative_id == SalesInitiative.id, CustomerOrder.order_type == OrderType.CURRENT.value,
+            CustomerOrder.status.in_(statuses),
+        ).exists()
+    won = select(SalesInitiative.account_id).where(
+        SalesInitiative.sub_stage_id.in_(cfg.stage_ids(StageType.WON)),
+        orders(OrderStatus.DRAFT.value),
+        ~orders(OrderStatus.OPEN.value, OrderStatus.COMPLETED.value),
+    )
+    return Account.id.in_(won)
+
+
+def _stale_condition(cutoff: date):
+    """Approved, and the last qualifying interaction (else the creation date) is before the cutoff."""
+    return and_(
+        Account.account_status == AccountStatus.APPROVED.value,
+        or_(
+            Account.last_interaction_date < cutoff,
+            and_(Account.last_interaction_date.is_(None), Account.created_at < datetime.combine(cutoff, time.min, UTC)),
+        ),
+    )
+
+
+def attention_condition(cfg: ConfigSnapshot, cutoff: date):
+    """Fresh (waiting for approval), won with only Draft orders, or no interaction for too long.
+    Inactive accounts never need attention."""
+    return and_(
+        Account.account_status != AccountStatus.INACTIVE.value,
+        or_(Account.account_status == AccountStatus.FRESH.value, _won_draft_condition(cfg), _stale_condition(cutoff)),
+    )
+
+
+def _key_roles():
+    return select(LookupValue.id).where(
+        LookupValue.category == LookupCategory.CONTACT_ROLE.value, LookupValue.is_key_role.is_(True)
+    )
+
+
+def key_contact_accounts():
+    """Accounts with an Active contact holding a key Contact Role."""
+    return select(Contact.account_id).where(Contact.status == ContactStatus.ACTIVE.value, Contact.account_role_id.in_(_key_roles()))
+
+
+def coverage_gap_condition():
+    """Approved and no Active key-role contact. With no key role configured there is no gap
+    (otherwise un-flagging every role would flag every account)."""
+    return and_(
+        _key_roles().exists(), Account.account_status == AccountStatus.APPROVED.value,
+        Account.id.not_in(key_contact_accounts()),
+    )
+
+
+def days_since_interaction(account: Account, today: date | None = None) -> int:
+    today = today or date.today()
+    created = account.created_at if account.created_at.tzinfo else account.created_at.replace(tzinfo=UTC)
+    return max((today - (account.last_interaction_date or created.date())).days, 0)
+
+
+async def attention_details(
+    db: AsyncSession, cfg: ConfigSnapshot, accounts: list[Account], stale_days: int, today: date | None = None
+) -> dict[UUID, tuple[list[str], bool]]:
+    """Per account: its attention reasons (same rule as the filter) and whether it has a key contact."""
+    ids = [a.id for a in accounts]
+    if not ids:
+        return {}
+    won_drafts = set((await db.execute(select(Account.id).where(Account.id.in_(ids), _won_draft_condition(cfg)))).scalars())
+    covered = set((await db.execute(key_contact_accounts().where(Contact.account_id.in_(ids)))).scalars())
+    out: dict[UUID, tuple[list[str], bool]] = {}
+    for a in accounts:
+        reasons: list[str] = []
+        if a.account_status != AccountStatus.INACTIVE.value:
+            if a.account_status == AccountStatus.FRESH.value:
+                reasons.append(ATTENTION_FRESH)
+            if a.id in won_drafts:
+                reasons.append(ATTENTION_WON_DRAFTS)
+            if a.account_status == AccountStatus.APPROVED.value and days_since_interaction(a, today) > stale_days:
+                reasons.append(ATTENTION_STALE)
+        out[a.id] = (reasons, a.id in covered)
+    return out
+
+
 # --- Derived figures (Account 360 and lists) ---------------------------------------------
 
 
@@ -139,8 +270,40 @@ class AccountFigures:
     open_pipeline: float = 0.0
     weighted_pipeline: float = 0.0
     open_opportunity_count: int = 0
+    open_order_count: int = 0
+    won_this_fy: float = 0.0
+    won_this_fy_count: int = 0
+    current_fy: str = ""
     contact_count: int = 0
     order_value_by_fy: list[dict] = field(default_factory=list)
+
+
+def derived_fy_label(d: date) -> str:
+    """Review A3: a date outside every configured financial year is still labelled by its
+    April-March financial year ("FY23-24" for 1 Jun 2023), never a calendar year."""
+    start = d.year if d.month >= 4 else d.year - 1
+    return f"FY{start % 100:02d}-{(start + 1) % 100:02d}"
+
+
+def _fy_of(cfg: ConfigSnapshot, d: date) -> tuple[str, date]:
+    """(label, start) of the financial year holding `d`: the configured one, else April-March.
+    The start orders the by-year rows, since configured labels needn't sort as text."""
+    fy = next((f for f in cfg.financial_years if f.start_date <= d <= f.end_date), None)
+    if fy:
+        return fy.label, fy.start_date
+    start = d.year if d.month >= 4 else d.year - 1
+    return derived_fy_label(d), date(start, 4, 1)
+
+
+def _current_fy_window(cfg: ConfigSnapshot, today: date | None = None) -> tuple[str, date, date]:
+    """The current financial year as the dashboards use it (Settings, else by date), with the
+    April-March fallback when none is configured."""
+    fy = cfg.current_fy
+    if fy:
+        return fy.label, fy.start_date, fy.end_date
+    today = today or date.today()
+    label, start = _fy_of(cfg, today)
+    return label, start, date(start.year + 1, 3, 31)
 
 
 async def account_figures(
@@ -152,6 +315,8 @@ async def account_figures(
     out = {a.id: AccountFigures() for a in accounts}
     if not ids:
         return out
+    fy_label, fy_start, fy_end = _current_fy_window(cfg)
+    fy_starts: dict[str, date] = {}
     for o in (
         await db.execute(select(CustomerOrder).where(CustomerOrder.account_id.in_(ids)))
     ).scalars():
@@ -159,15 +324,15 @@ async def account_figures(
         value = cfg.to_usd(o.order_value, o.currency)
         if o.status == OrderStatus.OPEN.value:
             fig.open_order_value += value
+            fig.open_order_count += 1
         if o.status in CONFIRMED_ORDER_STATUSES:
             fig.customer_value += value
             if o.order_date:
                 fig.first_order_date = min(filter(None, (fig.first_order_date, o.order_date)))
                 fig.last_order_date = max(filter(None, (fig.last_order_date, o.order_date)))
                 if by_fy:
-                    period = cfg.quarter_of(o.order_date)
-                    fy = next((f for f in cfg.financial_years if f.start_date <= o.order_date <= f.end_date), None)
-                    label = fy.label if fy else (period.label.split(" ", 1)[0] if period else "")
+                    label, start = _fy_of(cfg, o.order_date)
+                    fy_starts[label] = start
                     row = next((r for r in fig.order_value_by_fy if r["fy"] == label), None)
                     if row is None:
                         fig.order_value_by_fy.append(row := {"fy": label, "value": 0.0})
@@ -181,6 +346,9 @@ async def account_figures(
         fig = out[si.account_id]
         if si.sub_stage_id in won:
             fig.last_won_date = max(filter(None, (fig.last_won_date, si.actual_close_date)), default=None)
+            if si.actual_close_date and fy_start <= si.actual_close_date <= fy_end:
+                fig.won_this_fy += cfg.to_usd(si.estimated_value, si.currency)
+                fig.won_this_fy_count += 1
         else:
             value = cfg.to_usd(si.estimated_value, si.currency)
             fig.open_pipeline += value
@@ -194,7 +362,8 @@ async def account_figures(
     for a in accounts:
         fig = out[a.id]
         fig.customer_since = a.verified_customer_since or fig.first_order_date
-        fig.order_value_by_fy.sort(key=lambda r: r["fy"])
+        fig.current_fy = fy_label
+        fig.order_value_by_fy.sort(key=lambda r: fy_starts[r["fy"]])
     return out
 
 

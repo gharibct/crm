@@ -24,6 +24,8 @@ class AppSettings(Base, UUIDPrimaryKey):
     planning_roles: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)
     # An Account with no qualifying interaction for this long (and no open order) is Dormant.
     engagement_inactivity_months: Mapped[int]
+    # "Need attention": an Approved account with no qualifying interaction for more than this (review A1).
+    account_stale_days: Mapped[int]
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -64,6 +66,9 @@ class SubStage(Base, UUIDPrimaryKey):
     close_date_required: Mapped[bool]
     business_category_required: Mapped[bool]
     line_items_required: Mapped[bool]
+    # The ACTIVITY_PURPOSE suggested when logging an activity on an initiative in this
+    # sub-stage. A suggestion only: any purpose may be chosen.
+    activity_purpose_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lookup_values.id"))
     is_active: Mapped[bool]
 
 
@@ -78,4 +83,6 @@ class LookupValue(Base, UUIDPrimaryKey):
     sort_order: Mapped[int]
     # ACTIVITY_TYPE only: an activity of this type is a qualifying customer interaction.
     is_interaction: Mapped[bool]
+    # CONTACT_ROLE only: an Approved account needs an Active contact in a key role (review A6).
+    is_key_role: Mapped[bool]
     is_active: Mapped[bool]

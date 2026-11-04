@@ -98,3 +98,18 @@ async def test_geography_region_team_management(admin, seeded_db, presales):
     assert team["member_names"] == ["Manager", "Seller"]  # a manager may be a member too
     bundle = (await presales.get(f"{API}/sales-structure")).json()
     assert {t["code"] for t in bundle["teams"]} == {"TEAM_A", "TEAM_B", "C"}
+
+
+async def test_sub_stage_suggested_activity_purpose(admin, manager, seeded_db):
+    stages = {s["name"]: s for s in (await manager.get(f"{API}/config")).json()["sub_stages"]}
+    assert stages["Proposal Submission"]["activity_purpose_id"] == str(seeded_db["ACTIVITY_PURPOSE:Proposal Discussion"])
+    assert stages["Closed Lost"]["activity_purpose_id"] is None
+    url = f"{API}/config/sub-stages/{seeded_db['stage:Proposal Submission']}"
+    negotiation = str(seeded_db["ACTIVITY_PURPOSE:Negotiation"])
+    assert (await manager.patch(url, json={"activity_purpose_id": negotiation})).status_code == 403
+    # Only an activity purpose may be suggested.
+    assert (await admin.patch(url, json={"activity_purpose_id": str(seeded_db["LOSS_REASON:No budget"])})).status_code == 422
+    assert (await admin.patch(url, json={"activity_purpose_id": negotiation})).json()["activity_purpose_id"] == negotiation
+    assert (await admin.patch(url, json={"activity_purpose_id": None})).json()["activity_purpose_id"] is None
+    lookups = {(lv["category"], lv["label"]) for lv in (await manager.get(f"{API}/config")).json()["lookups"]}
+    assert ("TASK_TEMPLATE", "Credit check") in lookups

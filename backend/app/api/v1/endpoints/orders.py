@@ -3,7 +3,7 @@
 orders against the same Closed Won initiative, and authorized users register
 Historical orders. Order changes are audited and re-derive Account engagement."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -28,7 +28,7 @@ from app.models.order import CustomerOrder
 from app.models.users import User
 from app.schemas.common import Page
 from app.schemas.enums import OrderStatus, OrderType, StageType
-from app.schemas.order import OrderCreate, OrderRead, OrderStatusChange, OrderUpdate
+from app.schemas.order import OrderCreate, OrderRead, OrderStatusChange, OrderSummary, OrderUpdate
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import initiatives as initiative_svc
@@ -39,6 +39,13 @@ from app.services.reference import ConfigSnapshot, check_currency, load_config, 
 router = APIRouter(prefix="/orders", tags=["Customer Orders"])
 
 _FINAL = (OrderStatus.COMPLETED.value, OrderStatus.CANCELLED.value)
+
+
+def _check_order_date(value: date | None) -> None:
+    """Decision 2026-11-04 (review O2): an order date can't be in the future, so Customer Value and
+    the by-year figures never count business that hasn't happened."""
+    if value and value > date.today():
+        raise unprocessable("The order date can't be in the future.", "ORDER_DATE_IN_FUTURE")
 
 
 async def _get_scoped(db: AsyncSession, scope: Scope, order_id: UUID) -> CustomerOrder:
@@ -72,11 +79,22 @@ async def _serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, orders
     )).tuples().all()) if orders else {}
     si_ids = {o.initiative_id for o in orders if o.initiative_id}
     initiatives = {r.id: r for r in (await db.execute(
-        select(SalesInitiative.id, SalesInitiative.code, SalesInitiative.name).where(SalesInitiative.id.in_(si_ids))
+        select(SalesInitiative.id, SalesInitiative.code, SalesInitiative.name, SalesInitiative.estimated_value,
+               SalesInitiative.currency, SalesInitiative.actual_close_date).where(SalesInitiative.id.in_(si_ids))
     ))} if si_ids else {}
     names = await user_names(db, [o.salesperson_id for o in orders])
+    today = date.today()
+
+    def won(o: CustomerOrder) -> dict:
+        si = initiatives.get(o.initiative_id)
+        if o.order_type != OrderType.CURRENT.value or si is None or si.actual_close_date is None:
+            return {}
+        waiting = (today - si.actual_close_date).days if o.status == OrderStatus.DRAFT.value else None
+        return {"won_value": si.estimated_value, "won_currency": si.currency, "days_waiting": waiting}
+
     return [
         OrderRead.model_validate(o).model_copy(update={
+            **won(o),
             "account_name": accounts.get(o.account_id, ""),
             "initiative_code": initiatives[o.initiative_id].code if o.initiative_id in initiatives else "",
             "initiative_name": initiatives[o.initiative_id].name if o.initiative_id in initiatives else "",
@@ -138,6 +156,53 @@ async def list_orders(
     return Page(items=await _serialize(db, cfg, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
 
 
+@router.get("/summary", response_model=OrderSummary)
+async def order_summary(
+    search: str | None = None,
+    account_id: UUID | None = None,
+    salesperson_id: UUID | None = None,
+    status_: OrderStatus | None = Query(default=None, alias="status", description="The selected tab; counts ignore it."),
+    period: str | None = None,
+    scope: Scope = Depends(get_scope),
+    db: AsyncSession = Depends(get_db),
+):
+    """Tab counts, totals and the drafts-waiting strip for the Customer Orders register (review items 29, 32, 34)."""
+    cfg = await load_config(db)
+    visible = order_scope_conditions(scope)
+    base = visible + filter_conditions(cfg, search=search, account_id=account_id, salesperson_id=salesperson_id, period=period)
+
+    async def grouped(conditions: list) -> list[tuple[str, str, str, int, float]]:
+        rows = await db.execute(
+            select(CustomerOrder.order_type, CustomerOrder.status, CustomerOrder.currency, func.count(), func.sum(CustomerOrder.order_value))
+            .where(*conditions).group_by(CustomerOrder.order_type, CustomerOrder.status, CustomerOrder.currency)
+        )
+        return [(t, s, c, n, float(v or 0)) for t, s, c, n, v in rows]
+
+    current = OrderType.CURRENT.value
+    rows = await grouped(base)
+    counts = {"all": 0, **{s.value: 0 for s in OrderStatus}}
+    count = 0
+    total = 0.0
+    historical_count = 0
+    historical_total = 0.0
+    for order_type, st, currency, n, value in rows:
+        usd = cfg.to_usd(value, currency)
+        if order_type == current:
+            counts["all"] += n
+            counts[st] += n
+            if (status_ and st == status_.value) or (not status_ and st != OrderStatus.CANCELLED.value):
+                count += n
+                total += usd
+        elif st != OrderStatus.CANCELLED.value:
+            historical_count += n
+            historical_total += usd
+    drafts = await grouped(visible + [CustomerOrder.order_type == current, CustomerOrder.status == OrderStatus.DRAFT.value])
+    return OrderSummary(
+        counts=counts, count=count, total_usd=total, historical_count=historical_count, historical_total_usd=historical_total,
+        drafts_count=sum(r[3] for r in drafts), drafts_total_usd=sum(cfg.to_usd(r[4], r[2]) for r in drafts),
+    )
+
+
 @router.get("/{order_id}", response_model=OrderRead)
 async def get_order(order_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     return (await _serialize(db, await load_config(db), scope, [await _get_scoped(db, scope, order_id)]))[0]
@@ -173,6 +238,7 @@ async def create_order(payload: OrderCreate, scope: Scope = Depends(get_scope), 
         await require_active_user(db, salesperson_id, "Salesperson")
     if payload.status == OrderStatus.CANCELLED:
         raise unprocessable("An order cannot be registered as Cancelled.")
+    _check_order_date(payload.order_date)
     now = datetime.now(UTC)
     order = CustomerOrder(
         id=uuid4(), code=await generate_code(db, "ORDER"), account_id=account_id, initiative_id=si.id if si else None,
@@ -207,15 +273,22 @@ async def update_order(order_id: UUID, payload: OrderUpdate, scope: Scope = Depe
         raise unprocessable(f"This order is {order.status}: only remarks can be edited.", "ORDER_CLOSED")
     if changes.get("currency"):
         await check_currency(db, changes["currency"], existing=order.currency)
+    if "order_date" in changes:
+        _check_order_date(changes["order_date"])
     if changes.get("salesperson_id"):
         await require_active_user(db, changes["salesperson_id"], "Salesperson")
     if order.status == OrderStatus.OPEN.value and ("order_date" in changes or "customer_reference" in changes) and not (
         changes.get("order_date", order.order_date) and changes.get("customer_reference", order.customer_reference)
     ):
         raise unprocessable("A confirmed order keeps its Order Date and Customer PO / Contract Reference.", "ORDER_INCOMPLETE")
+    if "variance_reason" in changes:
+        changes["variance_reason"] = (changes["variance_reason"] or "").strip() or None
     delta = diff(order, changes)
     for name, value in changes.items():
         setattr(order, name, value)
+    # An Open order whose value changes needs the reason in the same request (review O1).
+    if order.status == OrderStatus.OPEN.value and {"order_value", "currency"} & set(delta):
+        await svc.check_variance(db, cfg, order, changes.get("variance_reason"))
     order.updated_at = datetime.now(UTC)
     await db.flush()
     if delta:
@@ -229,9 +302,17 @@ async def change_status(order_id: UUID, payload: OrderStatusChange, scope: Scope
     order = await _get_scoped(db, scope, order_id)
     _require_edit(scope, order)
     previous = order.status
+    previous_reason = order.variance_reason
     svc.apply_status(order, payload.status, cancellation_reason=payload.cancellation_reason, completion_date=payload.completion_date)
+    if order.status == OrderStatus.OPEN.value:  # confirming: the reason may come now or be saved already
+        if (payload.variance_reason or "").strip():
+            order.variance_reason = payload.variance_reason.strip()
+        await svc.check_variance(db, cfg, order, order.variance_reason)
     await db.flush()
     await account_svc.recalc_engagement(db, await db.get(Account, order.account_id))
+    changes = {"status": [previous, order.status]}
+    if order.variance_reason != previous_reason:
+        changes["variance_reason"] = [previous_reason, order.variance_reason]
     await record_audit(db, user_id=scope.user_id, action="order.status", entity_type="order", entity_id=order.id,
-                       details={"changes": {"status": [previous, order.status]}, "cancellation_reason": order.cancellation_reason})
+                       details={"changes": changes, "cancellation_reason": order.cancellation_reason})
     return (await _serialize(db, cfg, scope, [order]))[0]

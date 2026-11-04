@@ -48,7 +48,7 @@ class Contact(Base, UUIDPrimaryKey, TimestampColumns):
     first_name: Mapped[str]
     last_name: Mapped[str]
     designation: Mapped[str | None]
-    department: Mapped[str | None]
+    department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lookup_values.id"))  # DEPARTMENT list
     email: Mapped[str | None]
     mobile: Mapped[str | None]
     office_phone: Mapped[str | None]

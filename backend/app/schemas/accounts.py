@@ -97,8 +97,18 @@ class AccountRead(BaseModel):
     open_pipeline: float = 0
     weighted_pipeline: float = 0
     open_opportunity_count: int = 0
+    open_order_count: int = 0
+    # Closed Won initiatives (USD) whose close date falls in the current financial year.
+    won_this_fy: float = 0
+    won_this_fy_count: int = 0
+    current_fy: str = ""
     contact_count: int = 0
     order_value_by_fy: list[FyValue] = []
+    # Review A1 / A6 (services/accounts): why it needs attention, days since the last interaction
+    # (else since creation), and whether an Active contact holds a key role.
+    attention_reasons: list[str] = []
+    days_since_interaction: int = 0
+    has_key_contact: bool = False
     can_edit: bool = False
     created_by: UUID
     created_at: datetime
@@ -119,7 +129,7 @@ class ContactCreate(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     designation: str | None = None
-    department: str | None = None
+    department_id: UUID | None = None
     email: str | None = Field(default=None, pattern=_EMAIL, max_length=200)
     mobile: str | None = None
     office_phone: str | None = None
@@ -132,7 +142,7 @@ class ContactUpdate(BaseModel):
     first_name: str | None = Field(default=None, min_length=1, max_length=100)
     last_name: str | None = Field(default=None, min_length=1, max_length=100)
     designation: str | None = None
-    department: str | None = None
+    department_id: UUID | None = None
     email: str | None = Field(default=None, pattern=_EMAIL, max_length=200)
     mobile: str | None = None
     office_phone: str | None = None
@@ -152,7 +162,8 @@ class ContactRead(BaseModel):
     last_name: str
     full_name: str
     designation: str | None = None
-    department: str | None = None
+    department_id: UUID | None = None
+    department: str = ""  # label
     email: str | None = None
     mobile: str | None = None
     office_phone: str | None = None
@@ -162,5 +173,25 @@ class ContactRead(BaseModel):
     remarks: str | None = None
     # Active contact of an Approved account: selectable in initiatives / activities.
     selectable: bool = False
+    # Role coverage of the contact's account (Contacts "By account" view and the drawer's role cards):
+    # labels of the Contact Roles held by Active contacts there, and whether one of them is a key role.
+    account_covered_roles: list[str] = []
+    account_has_key_contact: bool = True
     created_at: datetime
     updated_at: datetime
+
+
+class AccountSummary(BaseModel):
+    """Review A2: group-card counts (other filters applied, not the card's own) and totals (USD) of
+    exactly the filtered list."""
+
+    cards: dict[str, int]
+    count: int
+    open_pipeline: float
+    customer_value: float
+
+
+class CoverageSummary(BaseModel):
+    """Review A6: Approved accounts with no Active contact in a key role."""
+
+    gap_accounts: int

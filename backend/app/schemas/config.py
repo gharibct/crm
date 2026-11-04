@@ -72,6 +72,7 @@ class SubStageRead(BaseModel):
     close_date_required: bool
     business_category_required: bool
     line_items_required: bool
+    activity_purpose_id: UUID | None = None
     is_active: bool
 
 
@@ -98,6 +99,7 @@ class SubStageUpdate(BaseModel):
     close_date_required: bool | None = None
     business_category_required: bool | None = None
     line_items_required: bool | None = None
+    activity_purpose_id: UUID | None = None
     is_active: bool | None = None
 
 
@@ -113,6 +115,7 @@ class LookupRead(BaseModel):
     description: str | None = None
     sort_order: int
     is_interaction: bool
+    is_key_role: bool = False
     is_active: bool
 
 
@@ -121,6 +124,7 @@ class LookupCreate(BaseModel):
     label: str = Field(min_length=1, max_length=120)
     description: str | None = None
     is_interaction: bool = False
+    is_key_role: bool = False
 
 
 class LookupUpdate(BaseModel):
@@ -128,6 +132,7 @@ class LookupUpdate(BaseModel):
     description: str | None = None
     sort_order: int | None = Field(default=None, ge=0)
     is_interaction: bool | None = None
+    is_key_role: bool | None = None
     is_active: bool | None = None
 
 
@@ -139,6 +144,7 @@ class SettingsRead(BaseModel):
     probability_override_roles: list[RoleCode]
     planning_roles: list[RoleCode]
     engagement_inactivity_months: int
+    account_stale_days: int
 
 
 class SettingsUpdate(BaseModel):
@@ -147,6 +153,7 @@ class SettingsUpdate(BaseModel):
     probability_override_roles: list[RoleCode] | None = None
     planning_roles: list[RoleCode] | None = None
     engagement_inactivity_months: int | None = Field(default=None, ge=1, le=60)
+    account_stale_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class ConfigBundle(BaseModel):

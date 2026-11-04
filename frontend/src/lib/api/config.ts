@@ -26,6 +26,8 @@ export const LOOKUP_CATEGORIES = [
   "HOLD_REASON",
   "SALES_ITEM_CATEGORY",
   "REVENUE_STREAM",
+  "TASK_TEMPLATE",
+  "DEPARTMENT",
 ] as const;
 export type LookupCategory = (typeof LOOKUP_CATEGORIES)[number];
 export const LOOKUP_LABELS: Record<LookupCategory, string> = {
@@ -41,6 +43,8 @@ export const LOOKUP_LABELS: Record<LookupCategory, string> = {
   HOLD_REASON: "Hold reasons",
   SALES_ITEM_CATEGORY: "Sales item categories",
   REVENUE_STREAM: "Revenue streams",
+  TASK_TEMPLATE: "Task templates",
+  DEPARTMENT: "Contact departments",
 };
 
 export type Currency = { id: string; code: string; symbol: string; rate_to_usd: number; is_active: boolean };
@@ -58,6 +62,8 @@ export type SubStage = {
   close_date_required: boolean;
   business_category_required: boolean;
   line_items_required: boolean;
+  /** Activity purpose suggested when logging on an initiative in this sub-stage. */
+  activity_purpose_id: string | null;
   is_active: boolean;
 };
 export type Lookup = {
@@ -67,6 +73,8 @@ export type Lookup = {
   description: string | null;
   sort_order: number;
   is_interaction: boolean;
+  /** CONTACT_ROLE only: an Approved account should have an Active contact in a key role. */
+  is_key_role: boolean;
   is_active: boolean;
 };
 export type Settings = {
@@ -76,6 +84,8 @@ export type Settings = {
   probability_override_roles: RoleCode[];
   planning_roles: RoleCode[];
   engagement_inactivity_months: number;
+  /** "Need attention": no interaction for more than this many days. */
+  account_stale_days: number;
 };
 export type ConfigBundle = {
   settings: Settings;
@@ -116,7 +126,7 @@ export const useReorderSubStages = () => useConfigMutation((ids: string[]) => ap
 export const useCreateLookup = () =>
   useConfigMutation((p: { category: LookupCategory; label: string; is_interaction?: boolean }) => api.post("/config/lookups", p));
 export const useUpdateLookup = () =>
-  useConfigMutation(({ id, ...p }: { id: string; label?: string; is_active?: boolean; is_interaction?: boolean }) =>
+  useConfigMutation(({ id, ...p }: { id: string; label?: string; is_active?: boolean; is_interaction?: boolean; is_key_role?: boolean }) =>
     api.patch(`/config/lookups/${id}`, p)
   );
 

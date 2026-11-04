@@ -22,7 +22,7 @@ export function PageShell({
   wide?: boolean;
 }) {
   return (
-    <main className="min-w-0 flex-1 bg-slate-50 p-6 lg:p-8">
+    <main className="min-w-0 flex-1 bg-page-bg p-6 lg:p-8">
       <div className={cn("mx-auto", wide ? "max-w-[1400px]" : "max-w-6xl")}>
         <PageBreadcrumb items={crumbs} />
         <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
@@ -55,7 +55,7 @@ export function Card({
   bodyClassName?: string;
 }) {
   return (
-    <section className={cn("rounded-xl border border-slate-200 bg-white shadow-sm", className)}>
+    <section className={cn("rounded-xl border border-line bg-white shadow-card", className)}>
       {title || actions ? (
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
           <div>
@@ -98,7 +98,7 @@ export function KpiTile({
       {sub ? <div className="mt-0.5 text-xs text-slate-500">{sub}</div> : null}
     </>
   );
-  const cls = cn("rounded-xl border border-l-4 border-slate-200 bg-white p-4 text-left shadow-sm", accent);
+  const cls = cn("rounded-xl border border-l-4 border-line bg-white p-4 text-left shadow-sm", accent);
   return onClick ? (
     <button type="button" onClick={onClick} className={cn(cls, "transition hover:border-slate-300 hover:shadow-md")}>
       {body}
@@ -164,7 +164,7 @@ export function Tabs<T extends string>({
     );
   }
   return (
-    <div role="tablist" className="mb-4 flex flex-wrap gap-1 border-b border-slate-200">
+    <div role="tablist" className="mb-4 flex flex-wrap gap-1 border-b border-line">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -224,7 +224,7 @@ export function QuickViews<T extends string>({
             "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
             value === o.value
               ? "border-link bg-info-soft text-brand"
-              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+              : "border-line bg-white text-slate-600 hover:border-slate-300"
           )}
         >
           {o.label}
@@ -241,5 +241,5 @@ export function LoadingState({ label = "Loading…" }: { label?: string }) {
 
 /** Full-screen stand-in (loading / error) occupying the page's <main> slot. */
 export function ScreenState({ children }: { children: React.ReactNode }) {
-  return <main className="min-w-0 flex-1 bg-slate-50 p-6 lg:p-8">{children}</main>;
+  return <main className="min-w-0 flex-1 bg-page-bg p-6 lg:p-8">{children}</main>;
 }

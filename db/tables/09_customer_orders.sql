@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS customer_orders (
     actual_completion_date   DATE,
     salesperson_id           UUID REFERENCES users(id),
     cancellation_reason      TEXT,
+    variance_reason          TEXT,           -- why the initiative's orders differ from the won value
     remarks                  TEXT,
     created_by               UUID NOT NULL REFERENCES users(id),
     created_at               TIMESTAMPTZ NOT NULL,

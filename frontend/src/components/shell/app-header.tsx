@@ -12,7 +12,7 @@ export function AppHeader() {
   const user = useSession((s) => s.user);
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
+    <header className="flex h-16 shrink-0 items-center justify-between border-b border-line bg-white px-5">
       <div className="flex items-center gap-3">
         <div className="flex size-8 items-center justify-center rounded-lg bg-brand text-white">
           <LayoutGrid className="size-4" />
