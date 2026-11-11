@@ -125,8 +125,9 @@ Login as Sales Head. Data (User: arvind, Password: <blank>)
    3.3 Account approval (Account Status)
        - Open the account. Sales Initiatives can only use Approved accounts; a Fresh account is not
          selectable.
-       - Click "Change Account Status". Data (Status: Approved, Remarks: KYC and credit check done) > Save.
-       - Open the "Audit" tab: the status change is recorded with the remarks, the user and the time.
+       - Click the ⋯ (More actions) menu in the header > "Change status". The "Change Account Status"
+         dialog opens. Data (Status: Approved, Remarks: KYC and credit check done) > Save.
+       - Open ⋯ > "Change history": the status change is recorded with the remarks, the user and the time.
 
 4) CONTACT CREATION
    4.1 On the account, tab "Contacts" > Add contact (or Sidebar > Contacts > New contact):
@@ -164,10 +165,12 @@ PART C - SALES INITIATIVE LIFECYCLE (Sales Head)             ~20 min
          Main Status            : Prospect
          Sub-Stage              : Initial Contact
          Sales Owner            : Ahmed Al-Mansoori
+         [Expand section 6 "Classification, team & notes" - it is collapsed by default]
          Accountable Sales Team : (auto) Middle East Enterprise   (Ahmed is in only one team)
          Lead Source            : Referral
          Lead Type              : Green Field Lead
-         Currency               : AED
+         [Collapse/continue with the remaining sections]
+         Currency              : AED
          Provisional value      : 1,500,000
          SBU                    : Digital  (mandatory classification)
          Practice               : AI & Data
@@ -400,7 +403,7 @@ PART I - SECURITY & VISIBILITY (role switch)                   ~6 min
            Ahmed's deal, and can edit them. Also sees everything in the Middle East geography he heads.
          - Can change Account Status and reassign owners. Can plan targets only for his teams.
     13.3 Login as Salesperson. Data (User: ahmed)
-         - Tries "Change Account Status" on an account: unavailable (assigning roles only).
+         - Tries ⋯ > "Change status" on an account: disabled with a reason (assigning roles only).
     13.4 (Optional) As arvind, open Account > Delete on a Fresh account like "Horizon Logistics":
          the action is unavailable. Only the Administrator deletes, and an account with records is
          refused (ACCOUNT_IN_USE).
