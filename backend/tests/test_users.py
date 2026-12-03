@@ -14,6 +14,16 @@ async def test_filter_by_role_code(seller):
     assert {u["ldap_username"] for u in resp.json()["items"]} == {"admin", "head"}
 
 
+async def test_filter_by_permission(seller):
+    """Opportunity owner pickers list everyone who may create opportunities, not only Sales Users."""
+    resp = await seller.get("/api/v1/users", params={"permission": "opportunity.create"})
+    names = {u["ldap_username"] for u in resp.json()["items"]}
+    # admin is a Corporate User with every permission; presales / finance are Corporate Users who can't create.
+    assert {"admin", "seller"} <= names and not names & {"presales", "finance"}
+    bad = await seller.get("/api/v1/users", params={"permission": "no.such"})
+    assert bad.status_code == 422
+
+
 async def test_resolve_by_ids_ignores_paging(seller, seeded_db):
     ids = f"{seeded_db['admin']},{seeded_db['seller']}"
     body = (await seller.get("/api/v1/users", params={"ids": ids, "limit": 1})).json()

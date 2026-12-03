@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { RoleCode } from "./auth";
 
 // Mirrors backend/app/schemas/config.py. The whole bundle is fetched once and
 // cached; every admin mutation invalidates everything so forms, filters and
 // labels pick up new sub-stages and list values immediately.
 
-export const MAIN_STATUSES = ["Prospect", "Lead", "Opportunity"] as const;
+// Which module a configured sub-stage belongs to (Prospect was folded into Lead, decision 2026-11-27).
+export const MAIN_STATUSES = ["Lead", "Opportunity"] as const;
 export type MainStatus = (typeof MAIN_STATUSES)[number];
 export type StageType = "open" | "won" | "lost";
 export const FUNNEL_CODES = ["L3", "L2", "L1", "L0", "L0-X", "Lost"] as const;
@@ -26,6 +26,7 @@ export const LOOKUP_CATEGORIES = [
   "HOLD_REASON",
   "SALES_ITEM_CATEGORY",
   "REVENUE_STREAM",
+  "PAYMENT_TERM",
   "TASK_TEMPLATE",
   "DEPARTMENT",
 ] as const;
@@ -41,8 +42,9 @@ export const LOOKUP_LABELS: Record<LookupCategory, string> = {
   CONTACT_ROLE: "Contact roles",
   ACCOUNT_TYPE: "Account types",
   HOLD_REASON: "Hold reasons",
-  SALES_ITEM_CATEGORY: "Sales item categories",
-  REVENUE_STREAM: "Revenue streams",
+  SALES_ITEM_CATEGORY: "Sale item types",
+  REVENUE_STREAM: "Revenue streams (also the revenue types)",
+  PAYMENT_TERM: "Payment terms",
   TASK_TEMPLATE: "Task templates",
   DEPARTMENT: "Contact departments",
 };
@@ -62,7 +64,7 @@ export type SubStage = {
   close_date_required: boolean;
   business_category_required: boolean;
   line_items_required: boolean;
-  /** Activity purpose suggested when logging on an initiative in this sub-stage. */
+  /** Activity purpose suggested when logging on an opportunity in this sub-stage. */
   activity_purpose_id: string | null;
   is_active: boolean;
 };
@@ -81,8 +83,6 @@ export type Settings = {
   company_name: string;
   reporting_currency: string;
   current_fy_id: string | null;
-  probability_override_roles: RoleCode[];
-  planning_roles: RoleCode[];
   engagement_inactivity_months: number;
   /** "Need attention": no interaction for more than this many days. */
   account_stale_days: number;
@@ -117,16 +117,18 @@ export const useCreateFinancialYear = () =>
 export const useUpdateFinancialYear = () =>
   useConfigMutation(({ id, ...p }: { id: string } & Partial<FinancialYear>) => api.patch(`/config/financial-years/${id}`, p));
 export const useCreateSubStage = () =>
-  useConfigMutation((p: { main_status: MainStatus; name: string; probability: number; funnel_code?: FunnelCode | null; color?: string }) =>
+  useConfigMutation((p: { main_status: MainStatus; name: string; description?: string | null; probability: number; funnel_code?: FunnelCode | null; color?: string; close_date_required?: boolean; business_category_required?: boolean; line_items_required?: boolean }) =>
     api.post("/config/sub-stages", p)
   );
 export const useUpdateSubStage = () =>
   useConfigMutation(({ id, ...p }: { id: string } & Partial<SubStage>) => api.patch(`/config/sub-stages/${id}`, p));
 export const useReorderSubStages = () => useConfigMutation((ids: string[]) => api.put("/config/sub-stages/order", { ids }));
 export const useCreateLookup = () =>
-  useConfigMutation((p: { category: LookupCategory; label: string; is_interaction?: boolean }) => api.post("/config/lookups", p));
+  useConfigMutation((p: { category: LookupCategory; label: string; description?: string | null; is_interaction?: boolean; is_key_role?: boolean }) =>
+    api.post("/config/lookups", p)
+  );
 export const useUpdateLookup = () =>
-  useConfigMutation(({ id, ...p }: { id: string; label?: string; is_active?: boolean; is_interaction?: boolean; is_key_role?: boolean }) =>
+  useConfigMutation(({ id, ...p }: { id: string; label?: string; description?: string | null; is_active?: boolean; is_interaction?: boolean; is_key_role?: boolean }) =>
     api.patch(`/config/lookups/${id}`, p)
   );
 
@@ -148,11 +150,13 @@ export const stagesOf = (cfg: ConfigBundle | undefined, status: MainStatus, { op
     (s) => s.main_status === status && (includeInactive || s.is_active) && (!openOnly || s.stage_type === "open")
   );
 
-/** Fields an Administrator made mandatory from an earlier-or-equal Opportunity sub-stage (mirrors services/initiatives.required_fields). */
+/** Fields an Administrator made mandatory from an earlier-or-equal Opportunity sub-stage (mirrors services/opportunities.required_fields). */
 export function requiredFields(cfg: ConfigBundle | undefined, stageId: string): Set<string> {
   const out = new Set<string>();
   const target = stageById(cfg, stageId);
   if (!target || target.main_status !== "Opportunity" || target.stage_type === "lost") return out;
+  // Required at every open stage (decision 2026-12-02): it dates the system revenue row the pipeline counts.
+  if (target.stage_type === "open") out.add("expected_close_date");
   for (const s of stagesOf(cfg, "Opportunity", { includeInactive: true })) {
     if (s.sort_order <= target.sort_order && s.stage_type !== "lost") {
       if (s.close_date_required) out.add("expected_close_date");
@@ -191,6 +195,29 @@ export function fyQuarters(fy: FinancialYear): Period[] {
     end.setDate(end.getDate() - 1);
     return { key: `${fy.id}|Q${q + 1}`, label: `Q${q + 1} ${fy.label}`, start: toIso(addMonths(fy.start_date, q * 3)), end: toIso(end) };
   });
+}
+
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Same arithmetic as backend services/reference.fy_months: keys are '<fy id>|M1'..'|M12' (M1 = the FY's first
+ *  month); used by the monthly Sales Targets drill-down. */
+export function fyMonths(fy: FinancialYear): Period[] {
+  return Array.from({ length: 12 }, (_, m) => {
+    const start = addMonths(fy.start_date, m);
+    const end = addMonths(fy.start_date, m + 1);
+    end.setDate(end.getDate() - 1);
+    return { key: `${fy.id}|M${m + 1}`, label: `${MONTH_NAMES[start.getMonth()]} ${start.getFullYear()}`, start: toIso(start), end: toIso(end) };
+  });
+}
+
+/** Label of any period key ('<fy>', '<fy>|Q2', '<fy>|M5'), for filter chips; undefined when unknown. */
+export function periodLabel(cfg: ConfigBundle | undefined, key: string): string | undefined {
+  for (const fy of cfg?.financial_years ?? []) {
+    if (key === fy.id) return fy.label;
+    const hit = [...fyQuarters(fy), ...fyMonths(fy)].find((p) => p.key === key);
+    if (hit) return hit.label;
+  }
+  return undefined;
 }
 
 /** The configured financial-year quarter an ISO date falls in (forecast quarter of a close date). */

@@ -1,31 +1,32 @@
-"""Display names of roles, in one place.
+"""Names and descriptions of the seeded roles, in one place.
 
-Role codes (RoleCode) and their API fields stay stable; only these labels are
-shown to users and seeded as the role's name. Renaming a role means editing it
-here, in frontend/src/lib/role-labels.ts, and the roles seed. Existing
-databases need a one-off UPDATE of roles.name.
+Roles are configuration (Role Management): the Administrator renames them, creates new ones and sets their
+permissions there, and the UI shows roles.name. These values only seed a fresh database (scripts/baseline.py,
+db/seed_deployment.sql). Role codes stay stable keys.
 """
 
 from app.schemas.enums import RoleCode
 
 ROLE_LABELS: dict[RoleCode, str] = {
     RoleCode.ADMIN: "Administrator",
-    RoleCode.SALES_HEAD: "Sales Head",
-    RoleCode.SALES_MANAGER: "Sales Manager",
-    RoleCode.SALESPERSON: "Salesperson",
+    RoleCode.SALES_HEAD: "Country head",
+    RoleCode.SALES_MANAGER: "Sales Heads",
+    RoleCode.SALESPERSON: "Sales Manager",
     RoleCode.PRESALES: "Presales",
     RoleCode.DELIVERY: "Delivery",
     RoleCode.FINANCE: "Finance",
     RoleCode.LEGAL: "Legal",
 }
 
+# Functional access only: which records a user sees comes from the reporting hierarchy, Data Visibility
+# Profiles and Corporate Teams (docs/user-access-data-visibility.md), never from the role.
 ROLE_DESCRIPTIONS: dict[RoleCode, str] = {
-    RoleCode.ADMIN: "Configuration and full access",
-    RoleCode.SALES_HEAD: "Sales leadership; sees every Sales Initiative and plans any target",
-    RoleCode.SALES_MANAGER: "Manages sales teams; sees and plans for their teams",
-    RoleCode.SALESPERSON: "Owns accounts and Sales Initiatives",
-    RoleCode.PRESALES: "Contributes to Sales Initiatives; works on assigned tasks",
-    RoleCode.DELIVERY: "Contributes to Sales Initiatives; works on assigned tasks",
-    RoleCode.FINANCE: "Maintains customer orders; contributes to Sales Initiatives; works on assigned tasks",
-    RoleCode.LEGAL: "Contributes to Sales Initiatives; works on assigned tasks",
+    RoleCode.ADMIN: "Configuration, users, roles and access administration",
+    RoleCode.SALES_HEAD: "Sales leadership; plans any target and maintains all customer orders",
+    RoleCode.SALES_MANAGER: "Manages a sales branch; reassigns records, approves accounts, plans reportees' targets",
+    RoleCode.SALESPERSON: "Owns accounts, leads and opportunities",
+    RoleCode.PRESALES: "Works on assigned tasks and logs activities",
+    RoleCode.DELIVERY: "Works on assigned tasks and logs activities",
+    RoleCode.FINANCE: "Maintains customer orders; works on assigned tasks",
+    RoleCode.LEGAL: "Works on assigned tasks and logs activities",
 }

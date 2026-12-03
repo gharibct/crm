@@ -48,7 +48,7 @@ function SheetFeedback() {
 
   if (!banner || banner === initial) return null
   return (
-    <div className="border-t border-line bg-white p-4">
+    <div className="border-t border-line bg-surface p-4">
       <BannerView banner={banner} onDismiss={dismiss} />
     </div>
   )
@@ -66,7 +66,7 @@ function SheetContent({
       <DialogPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          "fixed top-0 right-0 z-50 flex h-full w-full flex-col border-l border-line bg-white shadow-2xl outline-none sm:w-[560px] lg:w-[40%]",
+          "fixed top-0 right-0 z-50 flex h-full w-full flex-col border-l border-line bg-surface shadow-2xl outline-none sm:w-[560px] lg:w-[40%]",
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right",
           className
         )}
@@ -77,7 +77,7 @@ function SheetContent({
         {showClose ? (
           <DialogPrimitive.Close
             data-slot="sheet-close-icon"
-            className="absolute top-4 right-4 rounded-md p-1 text-slate-400 outline-none hover:bg-slate-100 hover:text-slate-600 focus-visible:ring-2 focus-visible:ring-link"
+            className="absolute top-4 right-4 rounded-md p-1 text-field-placeholder outline-none hover:bg-line-soft hover:text-ink-body focus-visible:ring-2 focus-visible:ring-link"
           >
             <X className="size-4" />
             <span className="sr-only">Close</span>
@@ -112,7 +112,7 @@ function SheetTitle({ className, ...props }: React.ComponentProps<typeof DialogP
   return (
     <DialogPrimitive.Title
       data-slot="sheet-title"
-      className={cn("text-lg font-bold text-slate-900", className)}
+      className={cn("text-lg font-bold text-ink", className)}
       {...props}
     />
   )
@@ -122,7 +122,7 @@ function SheetDescription({ className, ...props }: React.ComponentProps<typeof D
   return (
     <DialogPrimitive.Description
       data-slot="sheet-description"
-      className={cn("text-sm text-slate-500", className)}
+      className={cn("text-sm text-ink-muted", className)}
       {...props}
     />
   )

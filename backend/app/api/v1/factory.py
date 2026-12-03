@@ -28,7 +28,7 @@ def build_crud_router(
     include_list_route: bool = True,
     write_dependencies: Sequence[Depends] | None = None,
 ) -> APIRouter:
-    """`write_dependencies` (e.g. `[Depends(require_role(RoleCode.ADMIN))]`)
+    """`write_dependencies` (e.g. `[Depends(require_permission("admin.config"))]`)
     gates create/update/delete only — list/get stay open to every
     authenticated caller, matching this router's existing read behavior.
 

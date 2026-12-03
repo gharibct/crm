@@ -1,5 +1,5 @@
-"""Sales Structure Management: geographies, regions, flat sales teams and the
-Sales Classification framework. See db/tables/06_sales_structure.sql."""
+"""Sales Structure Management: geographies, regions and the Sales Classification framework.
+See db/tables/06_sales_structure.sql. (Sales teams and geography / region Heads were retired 2026-11-28.)"""
 
 import uuid
 
@@ -15,8 +15,6 @@ class Geography(Base, UUIDPrimaryKey, TimestampColumns):
 
     code: Mapped[str] = mapped_column(unique=True)
     name: Mapped[str]
-    # The Head sees every initiative in the geography (docs/REQUIREMENTS.md, Visibility).
-    head_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     description: Mapped[str | None]
     is_active: Mapped[bool]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
@@ -29,37 +27,15 @@ class Region(Base, UUIDPrimaryKey, TimestampColumns):
     code: Mapped[str] = mapped_column(unique=True)
     name: Mapped[str]
     geography_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("geographies.id"))
-    head_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     description: Mapped[str | None]
     is_active: Mapped[bool]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
 
-class SalesTeam(Base, UUIDPrimaryKey, TimestampColumns):
-    """Flat team with one Team Manager. Membership drives manager visibility and
-    the default accountable team; it never restricts selling."""
-
-    __tablename__ = "sales_teams"
-
-    code: Mapped[str] = mapped_column(unique=True)
-    name: Mapped[str]
-    manager_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-    description: Mapped[str | None]
-    is_active: Mapped[bool]
-
-
-class SalesTeamMember(Base, UUIDPrimaryKey):
-    __tablename__ = "sales_team_members"
-    __table_args__ = (UniqueConstraint("team_id", "user_id"),)
-
-    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sales_teams.id", ondelete="CASCADE"))
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-
-
 class Classification(Base, UUIDPrimaryKey):
-    """A business classification (SBU, Practice, Offering, Technology, Vertical, ...).
-    Single-select per initiative; new ones appear in forms, filters, targets and
+    """A business classification (SBU, Practice, Offering, Vertical, ...).
+    Single-select per opportunity; new ones appear in forms, filters, targets and
     reports without code changes."""
 
     __tablename__ = "classifications"
@@ -72,6 +48,10 @@ class Classification(Base, UUIDPrimaryKey):
     # Values of this classification are filtered by the chosen value of depends_on.
     depends_on_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("classifications.id"))
     is_active: Mapped[bool]
+    # Header | Opportunity Line Item (schemas.enums.ClassificationLevel).
+    capture_level: Mapped[str] = mapped_column(default="Header", server_default="Header")
+    # Allowed Type values of this classification's values, as CSV ("IP,3rd Party"); blank = values have no Type.
+    type_options: Mapped[str | None] = mapped_column(default=None)
 
 
 class ClassificationValue(Base, UUIDPrimaryKey):
@@ -84,6 +64,8 @@ class ClassificationValue(Base, UUIDPrimaryKey):
     description: Mapped[str | None]
     sort_order: Mapped[int]
     is_active: Mapped[bool]
+    # One of the classification's type_options (e.g. IP / 3rd Party for a Product); master data only.
+    value_type: Mapped[str | None] = mapped_column(default=None)
 
 
 class ClassificationValueLink(Base, UUIDPrimaryKey):

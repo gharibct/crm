@@ -39,7 +39,7 @@ export function OrderList({ filter, preset, canCreate = true }: { filter: UrlFil
         <EmptyState>No customer orders.</EmptyState>
       ) : (
         <>
-          <section className="overflow-hidden rounded-xl border border-line bg-surface">
+          <section className="overflow-hidden rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">
             <OrderTable items={list.data.items} onOpen={setSelected} />
           </section>
           <PaginationBar skip={skip} limit={PAGE} total={list.data.total} onPageChange={setSkip} />

@@ -4,82 +4,119 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 
-import { ActivityFormDrawer, type ActivityPreset } from "@/components/activities/activity-form-drawer";
-import { EmptyState } from "@/components/forms/empty-state";
 import { GatedButton } from "@/components/forms/gated-button";
-import { PaginationBar } from "@/components/forms/pagination-bar";
-import { LoadingState, PageShell } from "@/components/shared/page-shell";
+import { Empty, Pager } from "@/components/shared/glass-kit";
+import { LoadingState } from "@/components/shared/page-shell";
+import { DashboardHeader } from "@/components/shared/page-header";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { useFitPageSize } from "@/hooks/use-fit-page-size";
+import { useFitPageSizeBelow } from "@/hooks/use-fit-page-size";
 import { useUrlFilter } from "@/hooks/use-url-filter";
-import { useAccountSummary, useAccounts, type Account } from "@/lib/api/accounts";
-import { SELLING_ROLES } from "@/lib/api/auth";
-import { useRole } from "@/stores/session";
-import { AccountFormDrawer } from "./account-form-drawer";
+import { useAccountSummary, useAccounts, type Account, type AccountSort } from "@/lib/api/accounts";
+import { useCan } from "@/stores/session";
 import { AccountGroupCards, GROUP_FILTERS, activeGroup } from "./account-group-cards";
-import { AccountListFilters } from "./account-list-filters";
+import { ACCOUNT_LIST_DEFAULTS, AccountListFilters, accountQuery } from "./account-list-filters";
 import { AccountsTable } from "./accounts-table";
 
-/** /accounts (design-ideas/customers/Main.dc.html, REVIEW.md "Accounts › List"). */
+// The page must fit the window without scrolling, so the row count follows the space left under the tiles.
+// Rows are 64px (h-16) + a 1px rule; a row with "need attention" tags is taller, so a page full of those can
+// still scroll a little.
+const ROW_HEIGHT = 65;
+// Under the first row's top, besides rows: header row (~41), pager (~52), card bottom padding (16), page bottom
+// padding (40) and a small margin.
+const BELOW_ROWS = 160;
+
+/** /accounts (UX blue-glass redesign, accounts.html): header with New account, the filter row, the five
+ *  scope tiles, then one glass card with the table and pager. */
 export function AccountsView() {
   const router = useRouter();
-  const role = useRole();
-  const { filter, setFilter, patch } = useUrlFilter();
-  const [skip, setSkip] = React.useState(0);
-  const PAGE = useFitPageSize(72);
-  const list = useAccounts(filter, skip, PAGE);
-  const summary = useAccountSummary(filter);
-  const [creating, setCreating] = React.useState(false);
-  const [logging, setLogging] = React.useState<ActivityPreset | null>(null);
-  const canSell = !!role && SELLING_ROLES.includes(role);
+  // The list opens on Lifecycle All / Status All / Engagement Active (ACCOUNT_LIST_DEFAULTS); "all" is the explicit [All] choice and is not sent to the API.
+  const { filter, setFilter, patch } = useUrlFilter(ACCOUNT_LIST_DEFAULTS);
+  const query = accountQuery(filter);
+  const gridRef = React.useRef<HTMLElement>(null);
+  const perPage = useFitPageSizeBelow(gridRef, ROW_HEIGHT, { below: BELOW_ROWS });
+  const [rawSkip, setSkip] = React.useState(0);
+  // Keep the offset on a page boundary when the window (so the page size) changes.
+  const skip = Math.floor(rawSkip / perPage) * perPage;
+  const list = useAccounts(query, skip, perPage);
+  const summary = useAccountSummary(query);
+  const canSell = useCan("account.create");
 
   const change = (p: Record<string, string>) => {
     setSkip(0);
     patch(p);
   };
-  const newInitiative = (a: Account) =>
-    router.push(`/initiatives/new?account=${a.id}&account_name=${encodeURIComponent(a.name)}`);
+  const reset = () => {
+    setSkip(0);
+    setFilter({});
+  };
+  const sort = (filter.sort || "name") as AccountSort;
+  const dir: "asc" | "desc" = filter.dir === "desc" ? "desc" : "asc";
+  const newOpportunity = (a: Account) =>
+    router.push(`/opportunities/new?account=${a.id}&account_name=${encodeURIComponent(a.name)}&from=accounts`);
+  const filtered =
+    Object.keys(ACCOUNT_LIST_DEFAULTS).some((k) => filter[k] !== ACCOUNT_LIST_DEFAULTS[k]) ||
+    ["search", "owner_id", "geography_id", "region_id", "is_strategic"].some((k) => Boolean(filter[k]));
 
   return (
-    <PageShell
-      crumbs={[{ label: "Customers" }, { label: "Accounts" }]}
-      title="Accounts"
-      subtitle="Prospective and existing customer organisations"
-      actions={
-        <GatedButton reason={canSell ? null : "Only sales roles create accounts"} onClick={() => setCreating(true)}>
-          <Plus className="size-4" /> New account
-        </GatedButton>
-      }
-    >
-      {summary.isError ? (
-        <div className="mb-4"><QueryErrorState error={summary.error} onRetry={() => summary.refetch()} /></div>
-      ) : (
-        <AccountGroupCards cards={summary.data?.cards} value={activeGroup(filter)} onChange={(g) => change(GROUP_FILTERS[g])} />
-      )}
-      <AccountListFilters filter={filter} onChange={change} onReset={() => { setSkip(0); setFilter({}); }} />
-      {list.isLoading ? (
-        <LoadingState />
-      ) : list.isError ? (
-        <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
-      ) : !list.data?.items.length ? (
-        <EmptyState>No accounts match these filters.</EmptyState>
-      ) : (
-        <>
-          <AccountsTable
-            accounts={list.data.items}
-            summary={summary.data}
-            canSell={canSell}
-            onLogActivity={(a) => setLogging({ context_type: "account", account_id: a.id, account_name: a.name })}
-            onNewInitiative={newInitiative}
-          />
-          <PaginationBar skip={skip} limit={PAGE} total={list.data.total} onPageChange={setSkip} />
-          <p className="mt-2 text-xs text-ink-muted">
-            Customer value counts confirmed orders only. Draft orders waiting for a PO are flagged so a won deal never looks like a $0 customer.
-          </p>
-        </>
-      )}
-      <ActivityFormDrawer open={!!logging} activity={null} preset={logging ?? undefined} onClose={() => setLogging(null)} />
-      <AccountFormDrawer open={creating} account={null} onClose={() => setCreating(false)} onSaved={(a) => router.push(`/accounts/${a.id}`)} />
-    </PageShell>
+    <main className="min-w-0 flex-1 px-4 pb-10 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1400px]">
+        <DashboardHeader
+          eyebrow="Accounts"
+          meta="Prospective and existing customer organisations"
+          actions={
+            <GatedButton reason={canSell ? null : "Your role doesn't create accounts"} onClick={() => router.push("/accounts/new")}>
+              <Plus className="size-4" /> New account
+            </GatedButton>
+          }
+        />
+
+        <AccountListFilters filter={filter} onChange={change} onReset={reset} />
+
+        {summary.isError ? (
+          <QueryErrorState error={summary.error} onRetry={() => summary.refetch()} />
+        ) : (
+          <AccountGroupCards cards={summary.data?.cards} value={activeGroup(filter)} onChange={(g) => change(GROUP_FILTERS[g])} />
+        )}
+
+        <section
+          ref={gridRef}
+          aria-label="Accounts"
+          className="mt-4 flex min-w-0 flex-col rounded-card border border-glass-line bg-glass-card pb-4 shadow-card backdrop-blur-[var(--blur-card)]"
+        >
+          {list.isLoading ? (
+            <LoadingState />
+          ) : list.isError ? (
+            <div className="p-5">
+              <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
+            </div>
+          ) : !list.data?.items.length ? (
+            <Empty title="No accounts here">
+              Nothing matches these filters.
+              {filtered ? (
+                <>
+                  <br />
+                  <button type="button" onClick={reset} className="font-medium text-link hover:underline">
+                    Clear filters
+                  </button>
+                </>
+              ) : null}
+            </Empty>
+          ) : (
+            <>
+              <AccountsTable
+                accounts={list.data.items}
+                sort={sort}
+                dir={dir}
+                onSort={(s, d) => change({ sort: s === "name" ? "" : s, dir: d === "asc" ? "" : d })}
+                canSell={canSell}
+                onEdit={(a) => router.push(`/accounts/${a.id}/edit`)}
+                onNewOpportunity={newOpportunity}
+              />
+              <Pager skip={skip} limit={perPage} total={list.data.total} onPage={setSkip} />
+            </>
+          )}
+        </section>
+      </div>
+    </main>
   );
 }

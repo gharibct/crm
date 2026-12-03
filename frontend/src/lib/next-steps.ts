@@ -1,7 +1,7 @@
 import { MAIN_STATUSES, type ConfigBundle, type SubStage } from "@/lib/api/config";
-import type { Initiative } from "@/lib/api/initiatives";
+import type { Opportunity } from "@/lib/api/opportunities";
 
-// "Next steps" per sub-stage on the initiative detail page (decision 2026-11-03,
+// "Next steps" per sub-stage on the opportunity detail page (decision 2026-11-03,
 // redesign; wording approved as designed, see docs/REQUIREMENTS.md). Keyed by the
 // seeded sub-stage NAME: a renamed or added sub-stage simply shows no steps.
 //
@@ -10,7 +10,7 @@ import type { Initiative } from "@/lib/api/initiatives";
 // stored, so the card always reflects the record.
 
 export type StepFacts = {
-  si: Initiative;
+  si: Opportunity;
   // Undefined while the related query is loading (the step then shows as not done).
   contactCount?: number;
   orderCount?: number;
@@ -96,7 +96,7 @@ const STEPS: Record<string, StepDef[]> = {
   "Closed Won": [
     { label: "Create the customer order", hint: "Hand over to delivery and billing", check: (f) => (f.orderCount ?? 0) > 0 },
     { label: "Record why we won", hint: "Closure remarks are empty", check: (f) => has(f.si.closure_remarks) },
-    { label: "Plan a follow-on initiative", hint: "Support, extensions or next phase" },
+    { label: "Plan a follow-on opportunity", hint: "Support, extensions or next phase" },
   ],
   "Closed Lost": [
     { label: "Record the loss reason", hint: "Feeds Loss Reason Analysis", check: (f) => !!f.si.loss_reason_id },

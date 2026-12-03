@@ -2,13 +2,15 @@
 (follow-ups, cross-functional assignment, lifecycle, reassignment, audit)."""
 
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import update
 
 from app.core.db import AsyncSessionLocal
+from app.models.access import CorporateTeamMember
 from app.models.engagement import Activity
-from app.models.initiative import InitiativeHistory
+from app.models.opportunity import OpportunityHistory
+from app.services.access import rebuild_effective_access
 from app.services.accounts import refresh_all_last_interaction
 from tests.helpers import API, create_opportunity, win
 
@@ -30,18 +32,18 @@ async def test_account_activity_needs_approved_account(seller, seeded_db):
     resp = await seller.post(f"{API}/activities", json=_activity(seeded_db, account_id=str(seeded_db["fresh_account"])))
     assert resp.status_code == 422 and _code(resp) == "ACCOUNT_NOT_APPROVED"
     created = (await seller.post(f"{API}/activities", json=_activity(seeded_db))).json()
-    assert created["code"].startswith("ACT-") and created["initiative_id"] is None and created["owner_id"] == str(seeded_db["seller"])
+    assert created["code"].startswith("ACT-") and created["opportunity_id"] is None and created["owner_id"] == str(seeded_db["seller"])
 
 
-async def test_initiative_activity_derives_account_and_appears_on_timeline(seller, seeded_db):
+async def test_opportunity_activity_derives_account_and_appears_on_timeline(seller, seeded_db):
     si = await create_opportunity(seller, seeded_db)
-    body = _activity(seeded_db, context_type="initiative", initiative_id=si["id"], account_id=None,
+    body = _activity(seeded_db, context_type="opportunity", opportunity_id=si["id"], account_id=None,
                      contact_ids=[str(seeded_db["contact"])])
     created = (await seller.post(f"{API}/activities", json=body)).json()
     assert created["account_id"] == str(seeded_db["account"]) and created["contacts"][0]["name"] == "Asha Rao"
     timeline = (await seller.get(f"{API}/activities", params={"account_id": str(seeded_db["account"])})).json()
     assert timeline["total"] == 1
-    assert (await seller.get(f"{API}/activities", params={"initiative_id": si["id"]})).json()["total"] == 1
+    assert (await seller.get(f"{API}/activities", params={"opportunity_id": si["id"]})).json()["total"] == 1
 
 
 async def test_contacts_must_belong_to_the_account(seller, seeded_db):
@@ -51,12 +53,12 @@ async def test_contacts_must_belong_to_the_account(seller, seeded_db):
     assert resp.status_code == 422
 
 
-async def test_initiative_activity_follows_initiative_scope(seller, seller2, seeded_db):
+async def test_opportunity_activity_follows_opportunity_scope(seller, seller2, seeded_db):
     si = await create_opportunity(seller, seeded_db)
-    created = (await seller.post(f"{API}/activities", json=_activity(seeded_db, context_type="initiative",
-                                                                      initiative_id=si["id"], account_id=None))).json()
+    created = (await seller.post(f"{API}/activities", json=_activity(seeded_db, context_type="opportunity",
+                                                                      opportunity_id=si["id"], account_id=None))).json()
     assert (await seller2.get(f"{API}/activities/{created['id']}")).status_code == 404
-    resp = await seller2.post(f"{API}/activities", json=_activity(seeded_db, context_type="initiative", initiative_id=si["id"], account_id=None))
+    resp = await seller2.post(f"{API}/activities", json=_activity(seeded_db, context_type="opportunity", opportunity_id=si["id"], account_id=None))
     assert resp.status_code == 404
 
 
@@ -64,12 +66,12 @@ async def test_activity_type_counts_follow_filters_and_scope(seller, seller2, he
     si = await create_opportunity(seller, seeded_db)
     visit, call = seeded_db["ACTIVITY_TYPE:Customer / Prospect Visit"], seeded_db["ACTIVITY_TYPE:Phone Call"]
     for type_id in (visit, visit, call):
-        resp = await seller.post(f"{API}/activities", json=_activity(seeded_db, context_type="initiative", initiative_id=si["id"],
+        resp = await seller.post(f"{API}/activities", json=_activity(seeded_db, context_type="opportunity", opportunity_id=si["id"],
                                                                       account_id=None, type_id=str(type_id)))
         assert resp.status_code == 201, resp.text
-    await seller.post(f"{API}/activities", json=_activity(seeded_db))  # account-level: not on this initiative
+    await seller.post(f"{API}/activities", json=_activity(seeded_db))  # account-level: not on this opportunity
 
-    params = {"initiative_id": si["id"]}
+    params = {"opportunity_id": si["id"]}
     counts = {c["type_id"]: c["count"] for c in (await seller.get(f"{API}/activities/type-counts", params=params)).json()}
     assert counts == {str(visit): 2, str(call): 1}
     # Same totals as the list it labels, per type.
@@ -140,21 +142,21 @@ async def test_who_narrows_within_visibility(seller, seller2, manager, head, see
     for c in (seller, seller2, manager):
         await _log(c, seeded_db)
     assert await _total(seller, who="mine") == 1
-    # team_a = manager + seller: a salesperson's "My teams" includes their manager and team-mates.
-    assert await _total(seller, who="team") == 2
+    # "My team" = the caller and everyone reporting to them: a salesperson's is their own work only.
+    assert await _total(seller, who="team") == 1
     assert await _total(manager, who="team") == 2
     assert await _total(seller, who="all") == 3 and await _total(seller) == 3
-    # Sales Head manages and belongs to no team: "My teams" is just their own.
-    assert await _total(head, who="team") == 0
-    counts = (await seller.get(f"{API}/activities/type-counts", params={"who": "team"})).json()
+    # The Sales Head's branch is the whole organization.
+    assert await _total(head, who="team") == 3
+    counts = (await manager.get(f"{API}/activities/type-counts", params={"who": "team"})).json()
     assert sum(c["count"] for c in counts) == 2
     assert (await seller.get(f"{API}/activities", params={"who": "others"})).status_code == 422
 
 
 async def test_who_never_widens_visibility(seller, manager2, seeded_db):
     si = await create_opportunity(seller, seeded_db)
-    await _log(seller, seeded_db, context_type="initiative", initiative_id=si["id"], account_id=None)
-    # Another team's manager can't see seller's initiative activity under any `who`.
+    await _log(seller, seeded_db, context_type="opportunity", opportunity_id=si["id"], account_id=None)
+    # A peer branch's manager can't see seller's opportunity activity under any `who`.
     for who in ("mine", "team", "all"):
         assert await _total(manager2, who=who) == 0
 
@@ -205,7 +207,7 @@ async def test_summary_tiles(seller, seller2, manager, seeded_db):
 
 async def test_follow_up_tasks_from_an_activity(seller, seeded_db, as_user):
     si = await create_opportunity(seller, seeded_db)
-    act = (await seller.post(f"{API}/activities", json=_activity(seeded_db, context_type="initiative", initiative_id=si["id"],
+    act = (await seller.post(f"{API}/activities", json=_activity(seeded_db, context_type="opportunity", opportunity_id=si["id"],
                                                                   account_id=None, follow_up_required=True))).json()
     due = (date.today() + timedelta(days=3)).isoformat()
     for title in ("Send proposal", "Legal review"):
@@ -214,7 +216,7 @@ async def test_follow_up_tasks_from_an_activity(seller, seeded_db, as_user):
         assert resp.status_code == 201
     task = resp.json()
     assert task["code"].startswith("TSK-") and task["status"] == "Not Started"
-    assert task["account_id"] == str(seeded_db["account"]) and task["initiative_id"] == si["id"]
+    assert task["account_id"] == str(seeded_db["account"]) and task["opportunity_id"] == si["id"]
     assert task["assigned_by"] == str(seeded_db["seller"]) and task["source_activity_label"].startswith(act["code"])
     assert (await seller.get(f"{API}/activities/{act['id']}")).json()["task_count"] == 2
     async with as_user("finance") as c:
@@ -237,7 +239,7 @@ async def test_task_lifecycle_by_assignee_and_assigner(seller, seeded_db, as_use
     assert [h["changes"]["status"] for h in history if h["action"] == "task.status"] == [
         ["In Progress", "Completed"], ["Not Started", "In Progress"],
     ]
-    # Completing a task never changes the initiative or activity.
+    # Completing a task never changes the opportunity or activity.
 
 
 async def test_reassignment_records_previous_and_new_owner(seller, seeded_db, as_user):
@@ -265,57 +267,64 @@ async def test_task_visibility(seller, seller2, manager, seeded_db):
 # --- Log activity drawer: next step and follow-up task (decision 2026-11-04) ------------------
 
 
-def _initiative_activity(ids, si_id, **overrides):
-    return _activity(ids, context_type="initiative", initiative_id=si_id, account_id=None, **overrides)
+def _opportunity_activity(ids, si_id, **overrides):
+    return _activity(ids, context_type="opportunity", opportunity_id=si_id, account_id=None, **overrides)
 
 
-async def test_logging_an_activity_updates_the_initiative_next_step(seller, seeded_db):
+async def test_logging_an_activity_updates_the_opportunity_next_step(seller, seeded_db):
     si = await create_opportunity(seller, seeded_db)
     follow_up = (date.today() + timedelta(days=5)).isoformat()
-    resp = await seller.post(f"{API}/activities", json=_initiative_activity(
-        seeded_db, si["id"], initiative_update={"next_step": "  Send revised proposal ", "next_follow_up_date": follow_up}))
+    resp = await seller.post(f"{API}/activities", json=_opportunity_activity(
+        seeded_db, si["id"], next_step_update={"next_step": "  Send revised proposal ", "next_follow_up_date": follow_up}))
     assert resp.status_code == 201, resp.text
-    after = (await seller.get(f"{API}/initiatives/{si['id']}")).json()
+    after = (await seller.get(f"{API}/opportunities/{si['id']}")).json()
     assert after["next_step"] == "Send revised proposal" and after["next_follow_up_date"] == follow_up
-    history = (await seller.get(f"{API}/history/initiative/{si['id']}")).json()
-    row = next(h for h in history if h["action"] == "initiative.update")
+    history = (await seller.get(f"{API}/history/opportunity/{si['id']}")).json()
+    row = next(h for h in history if h["action"] == "opportunity.update")
     assert row["changes"]["next_step"] == ["Schedule a discovery call", "Send revised proposal"]
 
 
-async def test_next_step_update_needs_an_editable_open_initiative(seller, geohead, seeded_db):
+async def test_next_step_update_needs_an_editable_open_opportunity(seller, finance, seeded_db):
     si = await create_opportunity(seller, seeded_db)
     update = {"next_step": "Call back"}
-    # Account-level activities have no initiative to update.
-    assert (await seller.post(f"{API}/activities", json=_activity(seeded_db, initiative_update=update))).status_code == 422
-    # A Geography Head sees the initiative (read-only) and may log on it, but not change its next step.
-    assert (await geohead.post(f"{API}/activities", json=_initiative_activity(seeded_db, si["id"]))).status_code == 201
-    resp = await geohead.post(f"{API}/activities", json=_initiative_activity(seeded_db, si["id"], subject="With update",
-                                                                              initiative_update=update))
+    # Account-level activities have no opportunity to update.
+    assert (await seller.post(f"{API}/activities", json=_activity(seeded_db, next_step_update=update))).status_code == 422
+    # Read-only (all-data) visibility may log on the opportunity, but not change its next step. Finance joins the
+    # all-data team (the Administrator now sees and edits everything through lead/opportunity.edit_all).
+    async with AsyncSessionLocal() as db:
+        db.add(CorporateTeamMember(id=uuid4(), team_id=seeded_db["team:exec"], user_id=seeded_db["finance"]))
+        await rebuild_effective_access(db)
+        await db.commit()
+    assert (await finance.post(f"{API}/activities", json=_opportunity_activity(seeded_db, si["id"]))).status_code == 201
+    resp = await finance.post(f"{API}/activities", json=_opportunity_activity(seeded_db, si["id"], subject="With update",
+                                                                            next_step_update=update))
     assert resp.status_code == 403
     # Nothing was saved: the activity and the update are one transaction.
-    listed = (await seller.get(f"{API}/activities", params={"initiative_id": si["id"], "search": "With update"})).json()
+    listed = (await seller.get(f"{API}/activities", params={"opportunity_id": si["id"], "search": "With update"})).json()
     assert listed["total"] == 0
-    # Closed initiatives can't be edited (rule 9), so their next step can't change either.
+    # Closed opportunities can't be edited (rule 9), so their next step can't change either.
     await win(seller, si["id"], seeded_db)
-    resp = await seller.post(f"{API}/activities", json=_initiative_activity(seeded_db, si["id"], initiative_update=update))
-    assert resp.status_code == 422 and _code(resp) == "INITIATIVE_CLOSED"
-    assert (await seller.post(f"{API}/activities", json=_initiative_activity(seeded_db, si["id"]))).status_code == 201
+    resp = await seller.post(f"{API}/activities", json=_opportunity_activity(seeded_db, si["id"], next_step_update=update))
+    assert resp.status_code == 422 and _code(resp) == "OPPORTUNITY_CLOSED"
+    # After Closed Won no activity can be logged on it at all (decision 2026-12-03: only revenue and attachments).
+    resp = await seller.post(f"{API}/activities", json=_opportunity_activity(seeded_db, si["id"]))
+    assert resp.status_code == 422 and _code(resp) == "OPPORTUNITY_CLOSED"
 
 
 async def test_follow_up_task_is_created_with_the_activity(seller, seeded_db, as_user):
     si = await create_opportunity(seller, seeded_db)
     due = (date.today() + timedelta(days=3)).isoformat()
-    act = (await seller.post(f"{API}/activities", json=_initiative_activity(
+    act = (await seller.post(f"{API}/activities", json=_opportunity_activity(
         seeded_db, si["id"], follow_up_task={"title": "Send meeting minutes", "assignee_id": str(seeded_db["presales"]),
                                              "due_date": due}))).json()
     assert act["follow_up_required"] is True and act["task_count"] == 1
     tasks = (await seller.get(f"{API}/tasks", params={"source_activity_id": act["id"]})).json()["items"]
-    assert tasks[0]["title"] == "Send meeting minutes" and tasks[0]["initiative_id"] == si["id"]
+    assert tasks[0]["title"] == "Send meeting minutes" and tasks[0]["opportunity_id"] == si["id"]
     assert tasks[0]["assignee_id"] == str(seeded_db["presales"]) and tasks[0]["due_date"] == due
     async with as_user("presales") as c:
         assert (await c.get("/api/v1/notifications")).json()["items"][0]["type"] == "task_assigned"
     # An invalid task (unknown assignee) rolls the whole log back.
-    resp = await seller.post(f"{API}/activities", json=_initiative_activity(
+    resp = await seller.post(f"{API}/activities", json=_opportunity_activity(
         seeded_db, si["id"], subject="Rolled back",
         follow_up_task={"title": "X", "assignee_id": "00000000-0000-0000-0000-000000000000", "due_date": due}))
     assert resp.status_code == 422
@@ -371,19 +380,19 @@ async def test_usual_assignee_is_the_most_frequent_active_person(seller, presale
 # --- Review decisions 2026-11-04 ------------------------------------------------------------
 
 
-async def test_activity_cannot_predate_its_initiative(seller, seeded_db):
+async def test_activity_cannot_predate_its_opportunity(seller, seeded_db):
     si = await create_opportunity(seller, seeded_db)  # created today
     last_week = (datetime.now(UTC) - timedelta(days=7)).isoformat()
-    resp = await seller.post(f"{API}/activities", json=_initiative_activity(seeded_db, si["id"], activity_at=last_week))
-    assert resp.status_code == 422 and _code(resp) == "ACTIVITY_BEFORE_INITIATIVE"
+    resp = await seller.post(f"{API}/activities", json=_opportunity_activity(seeded_db, si["id"], activity_at=last_week))
+    assert resp.status_code == 422 and _code(resp) == "ACTIVITY_BEFORE_RECORD"
     # Account-level activities have no such check; planned (future) ones are fine.
     assert (await seller.post(f"{API}/activities", json=_activity(seeded_db, activity_at=last_week))).status_code == 201
     future = (datetime.now(UTC) + timedelta(days=3)).isoformat()
-    created = (await seller.post(f"{API}/activities", json=_initiative_activity(seeded_db, si["id"], activity_at=future))).json()
-    assert _code(await seller.patch(f"{API}/activities/{created['id']}", json={"activity_at": last_week})) == "ACTIVITY_BEFORE_INITIATIVE"
+    created = (await seller.post(f"{API}/activities", json=_opportunity_activity(seeded_db, si["id"], activity_at=future))).json()
+    assert _code(await seller.patch(f"{API}/activities/{created['id']}", json={"activity_at": last_week})) == "ACTIVITY_BEFORE_RECORD"
     # A back-dated first stage moves the start, so the same date is now accepted.
     async with AsyncSessionLocal() as db:
-        await db.execute(update(InitiativeHistory).where(InitiativeHistory.initiative_id == UUID(si["id"])).values(
+        await db.execute(update(OpportunityHistory).where(OpportunityHistory.opportunity_id == UUID(si["id"])).values(
             effective_date=date.today() - timedelta(days=30)))
         await db.commit()
     assert (await seller.patch(f"{API}/activities/{created['id']}", json={"activity_at": last_week})).status_code == 200
@@ -469,3 +478,30 @@ async def test_tasks_page_views_groups_and_tiles(seller, seller2, manager, seede
     assert (await seller2.get(f"{API}/tasks/groups", params={"view": "all"})).json() == {"overdue": 0, "today": 0, "later": 0, "closed": 0}
     team = (await manager.get(f"{API}/tasks/summary")).json()
     assert team["open"] == 3 and team["overdue"] == 1 and team["my_open"] == 0
+
+
+async def test_tasks_table_sort_puts_open_tasks_first(seller, seller2, seeded_db):
+    await _task(seller, seeded_db, "beta", "seller", 3)
+    await _task(seller, seeded_db, "Alpha", "finance", 10)
+    await _task(seller, seeded_db, "Gamma", "seller", -4)
+    done = await _task(seller, seeded_db, "Aardvark", "seller", -9)
+    assert (await seller.patch(f"{API}/tasks/{done['id']}", json={"status": "Completed"})).status_code == 200
+    started = await _task(seller, seeded_db, "Delta", "seller", 20)
+    assert (await seller.patch(f"{API}/tasks/{started['id']}", json={"status": "In Progress"})).status_code == 200
+
+    # Without state both open and closed come back; sorted, the closed task stays at the end.
+    assert await _titles(seller, view="all", sort="due") == ["Gamma", "beta", "Alpha", "Delta", "Aardvark"]
+    assert await _titles(seller, view="all", sort="title") == ["Alpha", "beta", "Delta", "Gamma", "Aardvark"]
+    status_order = await _titles(seller, view="all", sort="status")
+    assert status_order[-2:] == ["Delta", "Aardvark"] and set(status_order[:3]) == {"Gamma", "beta", "Alpha"}
+    by_assignee = (await seller.get(f"{API}/tasks", params={"view": "all", "sort": "assignee"})).json()["items"]
+    names = [t["assignee_name"].lower() for t in by_assignee if t["status"] != "Completed"]
+    assert names == sorted(names) and by_assignee[-1]["title"] == "Aardvark"
+    # Paging follows the same order, and the open state filter still applies.
+    page2 = (await seller.get(f"{API}/tasks", params={"view": "all", "sort": "due", "skip": 2, "limit": 2})).json()
+    assert [t["title"] for t in page2["items"]] == ["Alpha", "Delta"] and page2["total"] == 5
+    assert await _titles(seller, view="all", state="open", sort="title") == ["Alpha", "beta", "Delta", "Gamma"]
+
+    assert (await seller.get(f"{API}/tasks", params={"sort": "priority"})).status_code == 422
+    # Sorting never widens visibility: another team still sees none of these.
+    assert await _titles(seller2, view="all", sort="title") == []

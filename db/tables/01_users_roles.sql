@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS roles (
     id          UUID PRIMARY KEY,
     code        TEXT NOT NULL UNIQUE,
     name        TEXT NOT NULL,
-    description TEXT
+    description TEXT,
+    is_active   BOOLEAN NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -25,3 +26,5 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE INDEX IF NOT EXISTS ix_users_role_id ON users (role_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_users_entra_oid ON users (entra_oid) WHERE entra_oid IS NOT NULL;
+-- user_type, sales_org_id, reports_to_id, visibility_profile_id are added in 12_access_control.sql
+-- (they reference tables created there).

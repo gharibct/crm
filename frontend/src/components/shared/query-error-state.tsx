@@ -6,7 +6,8 @@ import { AlertTriangle, Lock, SearchX, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
-import { HOME_ROUTE } from "@/lib/app-config";
+import { homeRouteFor } from "@/lib/menu-config";
+import { useMenuPermissions } from "@/stores/session";
 
 type ErrorKind = "forbidden" | "not-found" | "generic";
 
@@ -49,19 +50,20 @@ export function QueryErrorState({
   className?: string;
 }) {
   const kind = errorKind(error);
+  const permissions = useMenuPermissions();
   const { icon: Icon, title, description } = KIND_CONTENT[kind];
 
   return (
     <div
       className={cn(
-        "mx-auto flex max-w-7xl flex-col items-center gap-3 rounded-xl border border-line bg-white py-20 text-center shadow-sm",
+        "mx-auto flex max-w-7xl flex-col items-center gap-3 rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)] py-20 text-center shadow-sm",
         className
       )}
     >
-      <Icon className="size-10 text-slate-400" />
+      <Icon className="size-10 text-field-placeholder" />
       <div>
-        <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-        <p className="mt-1 text-slate-500">{description}</p>
+        <h1 className="text-xl font-bold text-ink">{title}</h1>
+        <p className="mt-1 text-ink-muted">{description}</p>
       </div>
       <div className="mt-2 flex gap-2">
         {kind === "generic" && onRetry ? (
@@ -70,7 +72,7 @@ export function QueryErrorState({
           </Button>
         ) : null}
         <Button asChild variant={kind === "generic" ? "default" : "outline"}>
-          <Link href={HOME_ROUTE}>Back to home</Link>
+          <Link href={homeRouteFor(permissions)}>Back to home</Link>
         </Button>
       </div>
     </div>

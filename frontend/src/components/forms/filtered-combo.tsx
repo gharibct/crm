@@ -79,7 +79,7 @@ export type FilteredComboProps = {
 // Same token set as ui/native-select.tsx / resource-picker.tsx so the trigger
 // sits flush with the other form controls.
 const TRIGGER_BASE =
-  "relative flex h-11 w-full items-center rounded-lg border border-field-border bg-field-bg text-field-fg hover:border-field-hover-border hover:bg-field-hover-bg pr-9 pl-3 text-left text-base transition-colors outline-none focus-visible:border-field-focus focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm";
+  "relative flex h-11 w-full items-center rounded-lg border border-field-border bg-field-bg text-field-fg hover:border-field-hover-border hover:bg-field-hover-bg pr-9 pl-3 text-left text-base transition-colors outline-none focus-visible:border-field-focus focus-visible:bg-surface focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm";
 const TRIGGER_DISABLED =
   "pointer-events-none cursor-not-allowed border-field-disabled-border bg-field-disabled-bg text-field-disabled-fg opacity-70 hover:border-field-disabled-border hover:bg-field-disabled-bg";
 
@@ -147,20 +147,10 @@ export function FilteredCombo({
   });
   const selectedLabel = selectedItem?.primary ?? selectedQuery.data?.primary;
 
+  // Applied filters show only as the count badge on the filter button (user decision 2026-11-30): no
+  // "Filtered: …" strip above the combo, so the field keeps one line like every other control.
   const facetCount = Object.keys(appliedFacets).length + (term.trim() ? 1 : 0);
   const filtered = facetCount > 0;
-
-  const summary = React.useMemo(() => {
-    const parts = facets
-      .filter((f) => appliedFacets[f.key])
-      .map((f) => {
-        const opts = resolveFacetOptions(f, appliedFacets);
-        const opt = opts.find((o) => o.value === appliedFacets[f.key]);
-        return `${f.label}: ${opt?.label ?? appliedFacets[f.key]}`;
-      });
-    if (term.trim()) parts.push(`"${term.trim()}"`);
-    return parts.join(" • ");
-  }, [facets, appliedFacets, term]);
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
@@ -198,13 +188,6 @@ export function FilteredCombo({
     setFilterOpen(false);
   };
 
-  const clearAll = () => {
-    setTerm("");
-    setAppliedFacets({});
-    setDraftFacets({});
-    setDraftSearch("");
-  };
-
   const setDraftFacet = (facet: FilteredComboFacet, next: string) => {
     setDraftFacets((prev) => {
       const out = { ...prev };
@@ -219,33 +202,17 @@ export function FilteredCombo({
     <div className={cn("flex flex-col gap-1.5", className)}>
       {label ? (
         <div className="flex items-center justify-between">
-          <span className="text-sm font-bold tracking-wide text-slate-800">
+          <span className="text-sm font-bold tracking-wide text-ink">
             {label}
             {required ? <span className="ml-0.5 font-bold text-red-600">*</span> : null}
           </span>
           {!disabled && (optionsQuery.data || optionsQuery.isFetching) ? (
-            <span className="text-xs font-medium text-slate-400">
+            <span className="text-xs font-medium text-field-placeholder">
               {optionsQuery.isFetching && !optionsQuery.data
                 ? "…"
                 : `${total} ${filtered ? "matching" : "available"}`}
             </span>
           ) : null}
-        </div>
-      ) : null}
-
-      {filtered ? (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-slate-50 px-2.5 py-1.5">
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-600">
-            <SlidersHorizontal className="size-3.5 shrink-0 text-slate-400" />
-            <span className="truncate">Filtered: {summary}</span>
-          </span>
-          <button
-            type="button"
-            onClick={clearAll}
-            className="shrink-0 text-xs font-semibold text-link hover:underline"
-          >
-            Clear
-          </button>
         </div>
       ) : null}
 
@@ -276,7 +243,7 @@ export function FilteredCombo({
                     e.stopPropagation();
                     onChange(null);
                   }}
-                  className="absolute top-1/2 right-8 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-600 dark:hover:bg-white/10"
+                  className="absolute top-1/2 right-8 -translate-y-1/2 rounded p-0.5 text-field-placeholder hover:bg-slate-200 hover:text-ink-body dark:hover:bg-surface/10"
                 >
                   <X className="size-3.5" />
                 </span>
@@ -294,7 +261,7 @@ export function FilteredCombo({
             }}
             className="w-[var(--radix-popover-trigger-width)] p-0"
           >
-            <div className="border-b border-slate-100 p-2">
+            <div className="border-b border-line-soft p-2">
               <Input
                 ref={inputRef}
                 value={term}
@@ -314,7 +281,7 @@ export function FilteredCombo({
                   <button
                     type="button"
                     onClick={() => commit(null)}
-                    className="w-full px-3 py-1.5 text-left text-xs text-slate-500 hover:bg-slate-50 dark:hover:bg-white/5"
+                    className="w-full px-3 py-1.5 text-left text-xs text-ink-muted hover:bg-surface-subtle dark:hover:bg-surface/5"
                   >
                     Clear selection
                   </button>
@@ -322,12 +289,12 @@ export function FilteredCombo({
               ) : null}
 
               {optionsQuery.isFetching && items.length === 0 ? (
-                <li className="flex items-center gap-2 px-3 py-6 text-sm text-slate-400">
+                <li className="flex items-center gap-2 px-3 py-6 text-sm text-field-placeholder">
                   <Loader2 className="size-4 animate-spin" />
                   Searching…
                 </li>
               ) : items.length === 0 ? (
-                <li className="px-3 py-6 text-sm text-slate-400">No results.</li>
+                <li className="px-3 py-6 text-sm text-field-placeholder">No results.</li>
               ) : (
                 items.map((it, i) => (
                   <li key={it.id} role="option" aria-selected={it.id === value}>
@@ -346,7 +313,7 @@ export function FilteredCombo({
                             "flex items-center gap-1.5 text-sm",
                             it.id === value
                               ? "font-semibold text-link"
-                              : "text-slate-900 dark:text-slate-100",
+                              : "text-ink dark:text-slate-100",
                           )}
                         >
                           <span className="truncate">{it.primary}</span>
@@ -357,7 +324,7 @@ export function FilteredCombo({
                         ) : null}
                       </span>
                       {it.tag ? (
-                        <span className="shrink-0 rounded border border-line bg-white px-1.5 py-0.5 text-[11px] text-slate-500">
+                        <span className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 text-2xs text-ink-muted">
                           {it.tag}
                         </span>
                       ) : null}
@@ -368,7 +335,7 @@ export function FilteredCombo({
             </ul>
 
             {total > items.length ? (
-              <div className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400">
+              <div className="border-t border-line-soft px-3 py-2 text-2xs text-field-placeholder">
                 Showing {items.length} of {total} — refine to narrow.
               </div>
             ) : null}
@@ -391,7 +358,7 @@ export function FilteredCombo({
               >
                 <SlidersHorizontal className="size-4" />
                 {facetCount > 0 ? (
-                  <span className="absolute -top-1 -right-1 inline-flex min-w-[1.25rem] justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white ring-2 ring-white">
+                  <span className="absolute -top-1 -right-1 inline-flex min-w-[1.25rem] justify-center rounded-full bg-brand px-1 text-2xs font-semibold text-white ring-2 ring-white">
                     {facetCount}
                   </span>
                 ) : null}
@@ -399,15 +366,15 @@ export function FilteredCombo({
             </PopoverTrigger>
 
             <PopoverContent align="end" sideOffset={4} className="w-80 space-y-3 p-4">
-              <p className="text-sm font-bold text-slate-900">Filter</p>
+              <p className="text-sm font-bold text-ink">Filter</p>
 
               {facets.map((facet) => {
                 const opts = resolveFacetOptions(facet, draftFacets);
                 return (
                   <label key={facet.key} className="block space-y-1">
-                    <span className="text-xs font-semibold text-slate-600">{facet.label}</span>
+                    <span className="text-xs font-semibold text-ink-body">{facet.label}</span>
                     <NativeSelect
-                      className="h-9 bg-white text-sm"
+                      className="h-10 bg-surface text-sm"
                       value={draftFacets[facet.key] ?? ""}
                       onChange={(e) => setDraftFacet(facet, e.target.value)}
                     >
@@ -424,7 +391,7 @@ export function FilteredCombo({
 
               {showSearchInFilterPopup ? (
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-600">{searchLabel}</span>
+                  <span className="text-xs font-semibold text-ink-body">{searchLabel}</span>
                   <Input
                     value={draftSearch}
                     onChange={(e) => setDraftSearch(e.target.value)}
@@ -434,7 +401,7 @@ export function FilteredCombo({
                 </label>
               ) : null}
 
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-500">
+              <div className="flex items-center justify-between rounded-lg bg-surface-subtle px-2.5 py-1.5 text-xs text-ink-muted">
                 <span>Scoped results</span>
                 <span className="font-semibold text-brand">
                   {previewQuery.isFetching && !previewQuery.data ? "…" : (previewQuery.data?.total ?? 0)}
@@ -445,7 +412,7 @@ export function FilteredCombo({
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-9 flex-1 text-sm"
+                  className="h-10 flex-1 text-sm"
                   onClick={() => {
                     setDraftFacets({});
                     setDraftSearch("");
@@ -455,7 +422,7 @@ export function FilteredCombo({
                 </Button>
                 <Button
                   type="button"
-                  className="h-9 flex-1 bg-brand text-sm font-semibold text-white hover:bg-brand-hover"
+                  className="h-10 flex-1 bg-brand text-sm font-semibold text-white hover:bg-brand-hover"
                   onClick={applyFilters}
                 >
                   Apply

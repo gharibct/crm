@@ -6,8 +6,8 @@ export function Section({ title, note, children }: { title: React.ReactNode; not
   return (
     <section>
       <div className="mb-3">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">{title}</h3>
-        {note ? <p className="text-xs text-slate-500">{note}</p> : null}
+        <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink">{title}</h3>
+        {note ? <p className="text-xs text-ink-muted">{note}</p> : null}
       </div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-4">{children}</div>
     </section>

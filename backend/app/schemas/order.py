@@ -7,11 +7,11 @@ from app.schemas.enums import OrderStatus, OrderType
 
 
 class OrderCreate(BaseModel):
-    """Current orders hang off a Closed Won initiative; Historical orders only need an
+    """Current orders hang off a Closed Won opportunity; Historical orders only need an
     account (migration / maintenance of past business)."""
 
     order_type: OrderType = OrderType.CURRENT
-    initiative_id: UUID | None = None
+    opportunity_id: UUID | None = None
     account_id: UUID | None = None
     customer_reference: str | None = None
     order_date: date | None = None
@@ -39,7 +39,7 @@ class OrderStatusChange(BaseModel):
     status: OrderStatus
     cancellation_reason: str | None = None
     completion_date: date | None = None
-    # Confirming (Open) when the initiative's orders differ from the won value.
+    # Confirming (Open) when the opportunity's orders differ from the won value.
     variance_reason: str | None = None
 
 
@@ -49,9 +49,9 @@ class OrderRead(BaseModel):
     code: str
     account_id: UUID
     account_name: str = ""
-    initiative_id: UUID | None = None
-    initiative_code: str = ""
-    initiative_name: str = ""
+    opportunity_id: UUID | None = None
+    opportunity_code: str = ""
+    opportunity_name: str = ""
     customer_reference: str | None = None
     order_date: date | None = None
     order_value: float
@@ -66,7 +66,7 @@ class OrderRead(BaseModel):
     cancellation_reason: str | None = None
     variance_reason: str | None = None
     remarks: str | None = None
-    # Current orders of a won initiative: its won value (initiative currency) and, for a Draft,
+    # Current orders of a won opportunity: its won value (opportunity currency) and, for a Draft,
     # the days since it was won (waiting for the PO).
     won_value: float | None = None
     won_currency: str = ""

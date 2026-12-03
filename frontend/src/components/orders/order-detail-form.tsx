@@ -70,10 +70,10 @@ export function OrderDetailForm({ order, onClose }: { order: Order; onClose: () 
   const readOnly = !order.can_edit;
   const locked = final || readOnly;
 
-  // Variance: the API compares the TOTAL of the initiative's non-cancelled current orders with the won
+  // Variance: the API compares the TOTAL of the opportunity's non-cancelled current orders with the won
   // value (phased orders that add up need no reason), so the siblings are loaded to mirror that here.
   const tracked = order.won_value != null && order.order_type === "Current";
-  const siblings = useOrders({ initiative_id: order.initiative_id ?? "" }, 0, 100, { enabled: tracked && !!order.initiative_id });
+  const siblings = useOrders({ opportunity_id: order.opportunity_id ?? "" }, 0, 100, { enabled: tracked && !!order.opportunity_id });
   const rate = (code: string) => cfg?.currencies.find((c) => c.code === code)?.rate_to_usd;
   const toWon = (value: number, code: string) => {
     const from = rate(code);
@@ -149,10 +149,10 @@ export function OrderDetailForm({ order, onClose }: { order: Order; onClose: () 
         </SheetTitle>
         <SheetDescription>
           {order.account_name}
-          {order.initiative_code ? (
+          {order.opportunity_code ? (
             <>
               {" · from "}
-              <Link className="font-semibold text-link hover:underline" href={`/initiatives/${order.initiative_id}`}>{order.initiative_code} {order.initiative_name}</Link>
+              <Link className="font-semibold text-link hover:underline" href={`/opportunities/${order.opportunity_id}`}>{order.opportunity_code} {order.opportunity_name}</Link>
             </>
           ) : null}
         </SheetDescription>
@@ -175,7 +175,7 @@ export function OrderDetailForm({ order, onClose }: { order: Order; onClose: () 
           </div>
         ) : null}
 
-        <Section title="Customer PO / contract" note="The order value is the actual PO value; it never changes the initiative's booking value.">
+        <Section title="Customer PO / contract" note="The order value is the actual PO value; it never changes the opportunity's booking value.">
           <Field label="PO / contract reference" htmlFor="ord-ref" hint="Needed to confirm">
             <Input id="ord-ref" className="h-11" value={d.customer_reference} disabled={locked} placeholder="e.g. OEC-PO-2026-118" onChange={(e) => set({ customer_reference: e.target.value })} />
           </Field>
@@ -219,7 +219,7 @@ export function OrderDetailForm({ order, onClose }: { order: Order; onClose: () 
         </Section>
 
         <Section title="Delivery">
-          <Field label="Responsible salesperson" className="col-span-2" hint="Defaults to the initiative owner.">
+          <Field label="Responsible salesperson" className="col-span-2" hint="Defaults to the opportunity owner.">
             <ResourcePicker value={d.salesperson_id} onChange={(id) => set({ salesperson_id: id })} disabled={locked} initialLabel={order.salesperson_name} />
           </Field>
           <Field label="Remarks" htmlFor="ord-remarks" className="col-span-2">
@@ -233,7 +233,7 @@ export function OrderDetailForm({ order, onClose }: { order: Order; onClose: () 
           <AttachmentsPanel entityType="order" entityId={order.id} readOnly={readOnly} />
           <p className="text-xs text-ink-muted">Attach the signed PO here after confirming.</p>
           <div>
-            <h3 className="mb-2 text-sm font-bold text-slate-900">History</h3>
+            <h3 className="mb-2 text-sm font-bold text-ink">History</h3>
             <HistoryPanel entityType="order" entityId={order.id} />
           </div>
         </div>

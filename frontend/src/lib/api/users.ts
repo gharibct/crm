@@ -3,7 +3,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api, type Page } from "./client";
 
-export type Role = { id: string; code: string; name: string; description: string | null };
+export type Role = { id: string; code: string; name: string; description: string | null; is_active: boolean };
+
+/** How a user's data visibility is established (docs/user-access-data-visibility.md). null = not yet classified. */
+export type UserType = "SALES" | "CORPORATE";
+export const USER_TYPE_LABELS: Record<UserType, string> = { SALES: "Sales User", CORPORATE: "Corporate User" };
 
 export type User = {
   id: string;
@@ -16,6 +20,10 @@ export type User = {
   // True when a local password is on file (AUTH_TYPE=password). The hash itself is never sent.
   password_set: boolean;
   last_login_at: string | null;
+  user_type: UserType | null;
+  sales_org_id: string | null;
+  reports_to_id: string | null;
+  visibility_profile_id: string | null;
 };
 
 export type UserPayload = {
@@ -25,6 +33,10 @@ export type UserPayload = {
   email: string;
   role_id: string;
   is_active?: boolean;
+  user_type?: UserType | null;
+  sales_org_id?: string | null;
+  reports_to_id?: string | null;
+  visibility_profile_id?: string | null;
 };
 
 export function useRoles() {
@@ -89,6 +101,14 @@ export function useSetUserPassword() {
 export type UserSearchOpts = {
   roleCode?: string;
   roleCodes?: readonly string[];
+  /** Only Sales Users / Corporate Users (e.g. owners and salespeople are Sales Users). */
+  userType?: UserType;
+  /** Only Sales Users of this organization (reporting manager pickers). */
+  salesOrgId?: string;
+  /** Only users who can join this organization's hierarchy (unclassified, or Sales Users of another org). */
+  hierarchyCandidateFor?: string;
+  /** Only users whose role grants this permission (e.g. "opportunity.create": anyone who can own opportunities). */
+  permission?: string;
   activeOnly?: boolean;
 };
 
@@ -104,12 +124,16 @@ export function useUserSearch(term: string, opts: UserSearchOpts = {}) {
   const codes = roleCodeList(opts);
   const q = term.trim();
   return useQuery({
-    queryKey: ["users", "search", q, codes.join(",") || null, activeOnly],
+    queryKey: ["users", "search", q, codes.join(",") || null, opts.userType ?? null, opts.salesOrgId ?? null, opts.hierarchyCandidateFor ?? null, opts.permission ?? null, activeOnly],
     queryFn: () => {
       const params = new URLSearchParams({ limit: "20" });
       if (q) params.set("search", q);
       if (activeOnly) params.set("is_active", "true");
       for (const c of codes) params.append("role_code", c);
+      if (opts.userType) params.set("user_type", opts.userType);
+      if (opts.salesOrgId) params.set("sales_org_id", opts.salesOrgId);
+      if (opts.hierarchyCandidateFor) params.set("hierarchy_candidate_for", opts.hierarchyCandidateFor);
+      if (opts.permission) params.set("permission", opts.permission);
       return api.get<Page<User>>(`/users?${params.toString()}`);
     },
     select: (page) => page.items,
@@ -141,11 +165,15 @@ export async function fetchUserOptions(args: {
   search: string;
   roleCode?: string;
   roleCodes?: readonly string[];
+  userType?: UserType;
+  permission?: string;
   limit: number;
 }): Promise<Page<User>> {
   const params = new URLSearchParams({ limit: String(args.limit), is_active: "true" });
   if (args.search.trim()) params.set("search", args.search.trim());
   for (const c of roleCodeList(args)) params.append("role_code", c);
+  if (args.userType) params.set("user_type", args.userType);
+  if (args.permission) params.set("permission", args.permission);
   return api.get<Page<User>>(`/users?${params.toString()}`);
 }
 

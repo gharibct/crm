@@ -15,7 +15,9 @@ import {
 import { cn, timeAgo } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-export function NotificationsBell() {
+/** Sidebar entry "Notifications" (the redesign has no top header): bell, label and unread count; on the icon
+ *  rail only the bell with a dot. Opens the unread popover beside the sidebar. */
+export function NotificationsBell({ rail = false }: { rail?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const { data: count } = useUnreadCount();
@@ -41,24 +43,32 @@ export function NotificationsBell() {
         <button
           type="button"
           aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
-          className="relative rounded-lg p-2 text-slate-700 hover:bg-slate-100"
+          className={cn(
+            "relative flex w-full items-center gap-2.5 rounded-control px-3 py-2.5 text-sm text-nav-fg transition-colors hover:bg-nav-hover data-[state=open]:bg-nav-hover",
+            rail && "justify-center px-0",
+          )}
         >
-          <Bell className="size-5" />
+          <Bell className="size-4 shrink-0" />
+          {rail ? null : <span className="truncate">Notifications</span>}
           {unread > 0 ? (
-            <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-link px-1 text-[10px] font-bold text-white">
-              {unread > 99 ? "99+" : unread}
-            </span>
+            rail ? (
+              <span aria-hidden className="absolute top-2 left-1/2 ml-1 size-2 rounded-full bg-forecast-commit" />
+            ) : (
+              <span className="ml-auto inline-grid h-5 min-w-5 place-items-center rounded-full bg-forecast-commit px-[5px] text-2xs leading-none font-semibold text-white tabular-nums">
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )
           ) : null}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 p-0">
+      <PopoverContent side="right" align="end" sideOffset={24} className="w-96 max-w-[calc(100vw-2rem)] p-0">
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <span className="text-sm font-bold text-slate-800">Notifications</span>
+          <span className="text-sm font-bold text-ink">Notifications</span>
           <button
             type="button"
             onClick={() => markAll.mutate()}
             disabled={unread === 0 || markAll.isPending}
-            className="text-xs font-semibold text-link hover:underline disabled:text-slate-400 disabled:no-underline"
+            className="text-xs font-semibold text-link hover:underline disabled:text-field-placeholder disabled:no-underline"
           >
             Mark all read
           </button>
@@ -66,16 +76,16 @@ export function NotificationsBell() {
 
         <div className="max-h-96 overflow-y-auto">
           {items.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-slate-500">You&apos;re all caught up.</p>
+            <p className="px-4 py-8 text-center text-sm text-ink-muted">You&apos;re all caught up.</p>
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-line-soft">
               {items.map((n) => (
                 <li key={n.id}>
                   <button
                     type="button"
                     onClick={() => onRowClick(n)}
                     className={cn(
-                      "flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50",
+                      "flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-surface-subtle",
                       n.read_at === null && "bg-blue-50/40"
                     )}
                   >
@@ -86,11 +96,11 @@ export function NotificationsBell() {
                       )}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-slate-800">{n.title}</span>
+                      <span className="block text-sm font-semibold text-ink">{n.title}</span>
                       {n.body ? (
-                        <span className="mt-0.5 block truncate text-xs text-slate-500">{n.body}</span>
+                        <span className="mt-0.5 block truncate text-xs text-ink-muted">{n.body}</span>
                       ) : null}
-                      <span className="mt-1 block text-[11px] font-medium text-slate-400">
+                      <span className="mt-1 block text-2xs font-medium text-field-placeholder">
                         {timeAgo(n.created_at)}
                       </span>
                     </span>

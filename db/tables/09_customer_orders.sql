@@ -1,12 +1,12 @@
 -- Basic Customer Order Register. Draft orders are created automatically when an
--- initiative is Closed Won; Historical orders are registered manually. Order value
--- is independent of the initiative's estimated value.
+-- opportunity is Closed Won; Historical orders are registered manually. Order value
+-- is independent of the opportunity's estimated value.
 
 CREATE TABLE IF NOT EXISTS customer_orders (
     id                       UUID PRIMARY KEY,
     code                     TEXT NOT NULL UNIQUE,
     account_id               UUID NOT NULL REFERENCES accounts(id),
-    initiative_id            UUID REFERENCES sales_initiatives(id),
+    opportunity_id           UUID REFERENCES opportunities(id),
     customer_reference       TEXT,
     order_date               DATE,
     order_value              NUMERIC(18, 2) NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS customer_orders (
     actual_completion_date   DATE,
     salesperson_id           UUID REFERENCES users(id),
     cancellation_reason      TEXT,
-    variance_reason          TEXT,           -- why the initiative's orders differ from the won value
+    variance_reason          TEXT,           -- why the opportunity's orders differ from the won value
     remarks                  TEXT,
     created_by               UUID NOT NULL REFERENCES users(id),
     created_at               TIMESTAMPTZ NOT NULL,
@@ -25,5 +25,5 @@ CREATE TABLE IF NOT EXISTS customer_orders (
 );
 
 CREATE INDEX IF NOT EXISTS ix_orders_account ON customer_orders (account_id, status);
-CREATE INDEX IF NOT EXISTS ix_orders_initiative ON customer_orders (initiative_id) WHERE initiative_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_orders_opportunity ON customer_orders (opportunity_id) WHERE opportunity_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_orders_salesperson ON customer_orders (salesperson_id);

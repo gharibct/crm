@@ -1,4 +1,4 @@
-"""Generates human-readable codes (SI-2026-0042, ...) backed by the
+"""Generates human-readable codes (LD-2026-0042, OP-2026-0007, ...) backed by the
 id_sequences table. Call inside the same DB transaction as the record being
 numbered; SELECT ... FOR UPDATE on the sequence row serializes concurrent
 generators for the same entity/year (a no-op on SQLite)."""
@@ -15,7 +15,8 @@ from app.models.sequences import IdSequence
 _PREFIXES = {
     "ACCOUNT": "ACC",
     "CONTACT": "CON",
-    "INITIATIVE": "SI",
+    "LEAD": "LD",
+    "OPPORTUNITY": "OP",
     "ORDER": "ORD",
     "ACTIVITY": "ACT",
     "TASK": "TSK",

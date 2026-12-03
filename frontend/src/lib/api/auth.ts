@@ -3,27 +3,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 import type { SessionUser } from "@/stores/session";
 
-// Matches backend/app/schemas/enums.py's RoleCode.
-export const ROLE_CODES = [
-  "ADMIN",
-  "SALES_HEAD",
-  "SALES_MANAGER",
-  "SALESPERSON",
-  "PRESALES",
-  "DELIVERY",
-  "FINANCE",
-  "LEGAL",
-] as const;
-export type RoleCode = (typeof ROLE_CODES)[number];
-
-// Mirrors SELLING_ROLES / ASSIGNING_ROLES / OVERSIGHT_ROLES in backend/app/api/deps.py.
-// The server enforces them; these only decide what the UI enables.
-export const SELLING_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD", "SALES_MANAGER", "SALESPERSON"];
-export const ASSIGNING_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD", "SALES_MANAGER"];
-export const OVERSIGHT_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD"];
-/** Register historical customer orders (mirrors ORDER_OVERSIGHT_ROLES in api/deps.py). */
-export const HISTORICAL_ORDER_ROLES: readonly RoleCode[] = ["ADMIN", "SALES_HEAD", "FINANCE"];
-
 // Matches backend Settings.auth_type (app/core/config.py).
 export type AuthType = "no_password" | "password" | "entra";
 

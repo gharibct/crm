@@ -10,7 +10,8 @@ import { ChoiceChips } from "@/components/forms/choice-chips";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { ButtonSpinner, Field, Segmented } from "@/components/forms/form-primitives";
 import { GatedButton } from "@/components/forms/gated-button";
-import { InitiativeCombo } from "@/components/forms/initiative-combo";
+import { LeadCombo } from "@/components/forms/lead-combo";
+import { OpportunityCombo } from "@/components/forms/opportunity-combo";
 import { ResourcePicker } from "@/components/forms/resource-picker";
 import { MainStatusBadge } from "@/components/shared/stage-badges";
 import { DuePresets, TaskTemplateChips, UsualAssigneeHint } from "@/components/tasks/task-form-parts";
@@ -24,20 +25,22 @@ import { useAccount, useContacts } from "@/lib/api/accounts";
 import { ApiError } from "@/lib/api/client";
 import { lookupLabel, lookupsOf, stageById, useConfig } from "@/lib/api/config";
 import { useCreateActivity, useDeleteActivity, useUpdateActivity, type Activity, type ActivityPayload, type ContextType } from "@/lib/api/engagement";
-import { useInitiative, type Initiative } from "@/lib/api/initiatives";
+import { useLead, type Lead } from "@/lib/api/leads";
+import { useOpportunity, type Opportunity } from "@/lib/api/opportunities";
 import { formatDayMonYear, isoDaysFromToday } from "@/lib/format-date";
 import { usePageBanner } from "@/stores/page-banner";
 import { activityTypeStyle, subjectPhrase } from "./activity-type-style";
 
 // The one Log activity drawer (decision 2026-11-04, design sales-activities-tasks/QuickLog).
-// Any page opens it with its context set: an initiative, an account, or a contact (account
+// Any page opens it with its context set: a lead, an opportunity, an account, or a contact (account
 // context with `contact_ids`). `type_id` pre-selects the type (Log activity split button).
 export type ActivityPreset = {
   context_type: ContextType;
   account_id?: string;
   account_name?: string;
-  initiative_id?: string;
-  initiative_label?: string;
+  lead_id?: string;
+  opportunity_id?: string;
+  record_label?: string;
   type_id?: string;
   contact_ids?: string[];
   /** "What happened" typed in the Activities page quick composer. */
@@ -82,12 +85,43 @@ export function ActivityFormDrawer({
   );
 }
 
-/** Why the drawer can't update the initiative's next step (mirrors the API's edit rights and locks). */
-function nextStepBlock(si: Initiative): string | null {
-  if (!si.can_edit) return "Only the owner, their manager or sales leadership can change this initiative's next step.";
-  if (si.disposition) return "Discontinued initiatives are read-only.";
-  if (si.stage_type !== "open") return "Closed initiatives can't be edited.";
-  return null;
+/** The lead or opportunity an activity is logged on, as the drawer needs it. */
+type ContextRecord = {
+  code: string;
+  name: string;
+  account_id: string;
+  account_name: string;
+  sub_stage_id: string;
+  sub_stage_name: string;
+  next_step: string | null;
+  next_follow_up_date: string | null;
+  badge: React.ReactNode;
+  /** Why the drawer can't update the next step (mirrors the API's edit rights and locks). */
+  block: string | null;
+};
+
+function fromOpportunity(o: Opportunity): ContextRecord {
+  return {
+    ...o,
+    badge: <MainStatusBadge status="Opportunity" stageType={o.stage_type} />,
+    block: !o.can_edit
+      ? "Only the owner, their manager or sales leadership can change this opportunity's next step."
+      : o.stage_type !== "open"
+        ? "Closed opportunities can't be edited."
+        : null,
+  };
+}
+
+function fromLead(x: Lead): ContextRecord {
+  return {
+    ...x,
+    badge: <MainStatusBadge status="Lead" />,
+    block: !x.can_edit
+      ? "Only the owner, their manager or sales leadership can change this lead's next step."
+      : x.status !== "open"
+        ? "Converted and disqualified leads are read-only."
+        : null,
+  };
 }
 
 function ActivityForm({
@@ -113,14 +147,19 @@ function ActivityForm({
   // --- Context: fixed from the record the drawer was opened from; "Change" picks another.
   const [contextType, setContextType] = React.useState<ContextType>(activity?.context_type ?? preset?.context_type ?? "account");
   const [accountId, setAccountId] = React.useState<string | null>(activity?.account_id ?? preset?.account_id ?? null);
-  const [initiativeId, setInitiativeId] = React.useState<string | null>(activity?.initiative_id ?? preset?.initiative_id ?? null);
-  const [changing, setChanging] = React.useState(!activity && !preset?.account_id && !preset?.initiative_id);
-  const isInitiative = contextType === "initiative";
-  const si = useInitiative(initiativeId ?? "", isInitiative).data;
-  // The account is the initiative's for an initiative context (contacts are that account's).
-  const contextAccountId = isInitiative ? (si?.account_id ?? (activity?.initiative_id === initiativeId ? activity?.account_id : null)) : accountId;
-  const account = useAccount(!isInitiative && accountId ? accountId : "").data;
-  const accountName = isInitiative ? (si?.account_name ?? "") : (account?.name ?? (accountId === preset?.account_id ? preset?.account_name : activity?.account_name) ?? "");
+  const [recordId, setRecordId] = React.useState<string | null>(
+    activity?.lead_id ?? activity?.opportunity_id ?? preset?.lead_id ?? preset?.opportunity_id ?? null,
+  );
+  const [changing, setChanging] = React.useState(!activity && !preset?.account_id && !preset?.opportunity_id && !preset?.lead_id);
+  const isRecord = contextType !== "account";
+  const lead = useLead(recordId ?? "", contextType === "lead").data;
+  const opp = useOpportunity(recordId ?? "", contextType === "opportunity").data;
+  const si = contextType === "lead" ? (lead ? fromLead(lead) : undefined) : contextType === "opportunity" && opp ? fromOpportunity(opp) : undefined;
+  const sameAsSaved = !!activity && (activity.lead_id ?? activity.opportunity_id) === recordId;
+  // The account is the record's for a lead / opportunity context (contacts are that account's).
+  const contextAccountId = isRecord ? (si?.account_id ?? (sameAsSaved ? activity?.account_id : null)) : accountId;
+  const account = useAccount(!isRecord && accountId ? accountId : "").data;
+  const accountName = isRecord ? (si?.account_name ?? "") : (account?.name ?? (accountId === preset?.account_id ? preset?.account_name : activity?.account_name) ?? "");
 
   // --- Activity fields. `undefined` means "not chosen yet": the suggestion applies.
   const types = lookupsOf(cfg, "ACTIVITY_TYPE", true).filter((l) => l.is_active || l.id === activity?.type_id);
@@ -140,7 +179,7 @@ function ActivityForm({
 
   // Default type: the first "call" type, so the most common entry is one click.
   const chosenType = typeId ?? (activity ? null : (types.find((t) => t.is_active && /call|phone/i.test(t.label)) ?? types.find((t) => t.is_active))?.id ?? null);
-  const stage = isInitiative && si ? stageById(cfg, si.sub_stage_id) : undefined;
+  const stage = si ? stageById(cfg, si.sub_stage_id) : undefined;
   const suggestedPurpose = stage?.activity_purpose_id && purposes.some((p) => p.id === stage.activity_purpose_id && p.is_active) ? stage.activity_purpose_id : null;
   const chosenPurpose = purposeId === undefined ? suggestedPurpose : purposeId;
 
@@ -157,12 +196,12 @@ function ActivityForm({
   ].join(" ") + (chosenPurpose ? ` – ${lookupLabel(cfg, chosenPurpose)}` : "");
   const subjectValue = subject ?? autoSubject;
 
-  // --- Optional extras (new activities only): initiative next step, follow-up task.
-  const block = si ? nextStepBlock(si) : null;
+  // --- Optional extras (new activities only): the lead's / opportunity's next step, follow-up task.
+  const block = si?.block ?? null;
   const [updateNext, setUpdateNext] = React.useState<boolean | undefined>(undefined);
   const [nextStep, setNextStep] = React.useState<string | undefined>(undefined);
   const [followUp, setFollowUp] = React.useState<string | null | undefined>(undefined);
-  const doNext = !activity && isInitiative && !!si && !block && (updateNext ?? !(si.next_step ?? "").trim());
+  const doNext = !activity && isRecord && !!si && !block && (updateNext ?? !(si.next_step ?? "").trim());
   const nextStepValue = nextStep ?? si?.next_step ?? "";
   const followUpValue = followUp === undefined ? (si?.next_follow_up_date ?? "") : (followUp ?? "");
   const [addTask, setAddTask] = React.useState(false);
@@ -171,14 +210,14 @@ function ActivityForm({
   const changeContext = (type: ContextType) => {
     setContextType(type);
     setContactIds([]);
-    if (type === "account") setInitiativeId(null);
+    setRecordId(null);
   };
   const pickAccount = (id: string | null) => {
     setAccountId(id);
     setContactIds([]);
   };
-  const pickInitiative = (id: string | null) => {
-    setInitiativeId(id);
+  const pickRecord = (id: string | null) => {
+    setRecordId(id);
     setContactIds([]);
     setPurposeId(undefined);
   };
@@ -194,8 +233,8 @@ function ActivityForm({
     const errs: Record<string, string> = {};
     if (!chosenType) errs.type = "Choose what kind of activity it was.";
     if (!subjectValue.trim()) errs.subject = "Subject is required.";
-    if (!isInitiative && !accountId) errs.context = "Choose the account.";
-    if (isInitiative && !initiativeId) errs.context = "Choose the Sales Initiative.";
+    if (!isRecord && !accountId) errs.context = "Choose the account.";
+    if (isRecord && !recordId) errs.context = `Choose the ${contextType === "lead" ? "lead" : "opportunity"}.`;
     if (!date || !time) errs.when = "Give the date and time.";
     if (addTask && (!task.title.trim() || !task.assignee_id || !task.due_date)) errs.task = "The follow-up task needs a title, an assignee and a due date.";
     setErrors(errs);
@@ -210,9 +249,10 @@ function ActivityForm({
       return;
     }
     const payload: ActivityPayload = {
-      ...body, context_type: contextType, account_id: isInitiative ? null : accountId, initiative_id: isInitiative ? initiativeId : null,
+      ...body, context_type: contextType, account_id: isRecord ? null : accountId,
+      lead_id: contextType === "lead" ? recordId : null, opportunity_id: contextType === "opportunity" ? recordId : null,
       follow_up_required: addTask,
-      initiative_update: doNext ? { next_step: nextStepValue.trim() || null, next_follow_up_date: followUpValue || null } : null,
+      next_step_update: doNext ? { next_step: nextStepValue.trim() || null, next_follow_up_date: followUpValue || null } : null,
       follow_up_task: addTask ? { title: task.title.trim(), assignee_id: task.assignee_id!, due_date: task.due_date } : null,
     };
     create.mutate(payload, {
@@ -225,11 +265,11 @@ function ActivityForm({
     });
   };
 
-  const contextLabel = isInitiative ? (si ? `${si.code} · ${si.name}` : (preset?.initiative_label ?? activity?.initiative_label ?? "")) : accountName;
+  const contextLabel = isRecord ? (si ? `${si.code} · ${si.name}` : (preset?.record_label ?? activity?.record_label ?? "")) : accountName;
   const summary = activity
     ? null
     : [
-        `Saves to ${isInitiative ? [si?.name, accountName].filter(Boolean).join(" and ") : accountName || "the account"}`,
+        `Saves to ${isRecord ? [si?.name, accountName].filter(Boolean).join(" and ") : accountName || "the account"}`,
         doNext ? "updates next step" : null,
         addTask ? "creates 1 task" : null,
       ].filter(Boolean).join(" · ");
@@ -239,7 +279,8 @@ function ActivityForm({
       <SheetHeader>
         <SheetTitle>{activity ? `Activity ${activity.code}` : "Log activity"}</SheetTitle>
         <SheetDescription>
-          {locked ? "Activities can be changed by their creator within 7 days of logging; this one is read-only." : "Record what happened while it is fresh."}
+          {activity?.locked_reason ??
+            (locked ? "Activities can be changed by their creator within 7 days of logging; this one is read-only." : "Record what happened while it is fresh.")}
         </SheetDescription>
       </SheetHeader>
       <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
@@ -247,28 +288,32 @@ function ActivityForm({
         {changing && !activity ? (
           <div className="space-y-3 rounded-lg border border-line p-3">
             <Segmented<ContextType>
-              options={[{ value: "initiative", label: "Sales Initiative" }, { value: "account", label: "Account" }]}
+              options={[{ value: "opportunity", label: "Opportunity" }, { value: "lead", label: "Lead" }, { value: "account", label: "Account" }]}
               value={contextType}
               onChange={changeContext}
             />
-            {isInitiative ? (
-              <Field label="Sales Initiative" required error={errors.context}>
-                <InitiativeCombo value={initiativeId} onChange={pickInitiative} initialLabel={initiativeId === preset?.initiative_id ? preset?.initiative_label : undefined} />
+            {contextType === "opportunity" ? (
+              <Field label="Opportunity" required error={errors.context}>
+                <OpportunityCombo value={recordId} onChange={pickRecord} initialLabel={recordId === preset?.opportunity_id ? preset?.record_label : undefined} />
+              </Field>
+            ) : contextType === "lead" ? (
+              <Field label="Lead" required error={errors.context}>
+                <LeadCombo value={recordId} onChange={pickRecord} initialLabel={recordId === preset?.lead_id ? preset?.record_label : undefined} />
               </Field>
             ) : (
               <Field label="Account" required hint="Approved accounts only." error={errors.context}>
                 <AccountCombo value={accountId} onChange={pickAccount} initialLabel={accountId === preset?.account_id ? preset?.account_name : undefined} />
               </Field>
             )}
-            {(isInitiative ? initiativeId : accountId) ? (
+            {(isRecord ? recordId : accountId) ? (
               <Button type="button" variant="link" className="h-auto p-0" onClick={() => setChanging(false)}>Done</Button>
             ) : null}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-brand-border-soft bg-brand-wash px-3 py-2 text-sm">
-            {isInitiative && si ? <MainStatusBadge status={si.main_status} stageType={si.stage_type} /> : <span className="text-xs font-bold text-slate-500 uppercase">Account</span>}
-            <span className="font-semibold text-slate-900">{contextLabel || "…"}</span>
-            {isInitiative && si ? <span className="text-slate-500">· {si.account_name} · {si.sub_stage_name}</span> : null}
+            {si ? si.badge : <span className="text-xs font-bold text-ink-muted uppercase">Account</span>}
+            <span className="font-semibold text-ink">{contextLabel || "…"}</span>
+            {si ? <span className="text-ink-muted">· {si.account_name} · {si.sub_stage_name}</span> : null}
             {!activity ? (
               <Button type="button" variant="link" className="ml-auto h-auto p-0" onClick={() => setChanging(true)}>Change</Button>
             ) : null}
@@ -316,7 +361,7 @@ function ActivityForm({
                 disabled={locked}
               />
             ) : contextAccountId ? (
-              <span className="text-sm text-slate-500">No active contacts yet.</span>
+              <span className="text-sm text-ink-muted">No active contacts yet.</span>
             ) : null}
             {contextAccountId && !locked ? (
               <Button type="button" variant="outline" size="sm" className="h-8 rounded-full" onClick={() => setContactOpen(true)}>
@@ -351,13 +396,13 @@ function ActivityForm({
           <Input id="act-subject" className="h-10" value={subjectValue} disabled={locked} onChange={(e) => setSubject(e.target.value)} />
         </Field>
 
-        {!activity && isInitiative && si ? (
+        {!activity && isRecord && si ? (
           <section className="space-y-3 rounded-lg border border-line p-4">
-            <label className="flex items-center gap-2 text-sm font-bold text-slate-800">
-              <Checkbox checked={doNext} disabled={!!block} onCheckedChange={(v) => setUpdateNext(v === true)} /> Update the initiative&apos;s next step
+            <label className="flex items-center gap-2 text-sm font-bold text-ink">
+              <Checkbox checked={doNext} disabled={!!block} onCheckedChange={(v) => setUpdateNext(v === true)} /> Update the {contextType === "lead" ? "lead" : "opportunity"}&apos;s next step
             </label>
             {block ? (
-              <p className="text-xs text-slate-500">{block}</p>
+              <p className="text-xs text-ink-muted">{block}</p>
             ) : doNext ? (
               <>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -368,10 +413,10 @@ function ActivityForm({
                     <Input id="act-follow" type="date" className="h-10" value={followUpValue} onChange={(e) => setFollowUp(e.target.value || null)} />
                   </Field>
                 </div>
-                {!(si.next_step ?? "").trim() ? <p className="text-xs text-slate-500">The list shows &quot;No next step&quot; for this initiative today. This fills it in.</p> : null}
+                {!(si.next_step ?? "").trim() ? <p className="text-xs text-ink-muted">The list shows &quot;No next step&quot; for this opportunity today. This fills it in.</p> : null}
               </>
             ) : si.next_step ? (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ink-muted">
                 Currently: {si.next_step}{si.next_follow_up_date ? ` (follow up ${formatDayMonYear(si.next_follow_up_date)})` : ""}
               </p>
             ) : null}
@@ -380,7 +425,7 @@ function ActivityForm({
 
         {!activity ? (
           <section className="space-y-3 rounded-lg border border-line p-4">
-            <label className="flex items-center gap-2 text-sm font-bold text-slate-800">
+            <label className="flex items-center gap-2 text-sm font-bold text-ink">
               <Checkbox checked={addTask} onCheckedChange={(v) => setAddTask(v === true)} /> Create a follow-up task
             </label>
             {addTask ? (
@@ -408,7 +453,7 @@ function ActivityForm({
         ) : null}
 
         {activity ? (
-          <div className="space-y-4 border-t border-slate-100 pt-4">
+          <div className="space-y-4 border-t border-line-soft pt-4">
             {!locked ? (
               <Button type="button" variant="outline" onClick={() => setTaskOpen(true)}>
                 <ListPlus className="size-4" /> Create follow-up task
@@ -419,14 +464,13 @@ function ActivityForm({
         ) : null}
       </div>
       <SheetFooter>
-        {summary ? <p className="mr-auto self-center text-xs text-slate-500">{summary}</p> : null}
+        {summary ? <p className="mr-auto self-center text-xs text-ink-muted">{summary}</p> : null}
         {activity ? (
-          // Delete lives here, not on the list rows (review A6), behind a confirmation.
-          <div className="mr-auto">
-            <GatedButton type="button" variant="outline" className="text-danger" reason={deleteBlock(activity)} disabled={pending} onClick={() => setDeleting(true)}>
-              <Trash2 className="size-4" /> Delete
-            </GatedButton>
-          </div>
+          // Delete lives here, not on the list rows (review A6), behind a confirmation. UX DESIGN.md: side-panel
+          // buttons sit in one right-aligned row, the destructive one first.
+          <GatedButton type="button" variant="outline" className="text-danger" reason={deleteBlock(activity)} disabled={pending} onClick={() => setDeleting(true)}>
+            <Trash2 className="size-4" /> Delete
+          </GatedButton>
         ) : null}
         <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
         {!locked ? (
@@ -458,13 +502,13 @@ function ActivityForm({
         />
       ) : null}
       {contextAccountId ? (
-        <ContactFormDrawer open={contactOpen} contact={null} accountId={contextAccountId} accountName={accountName} onClose={() => setContactOpen(false)} />
+        <ContactFormDrawer open={contactOpen} accountId={contextAccountId} accountName={accountName} onClose={() => setContactOpen(false)} />
       ) : null}
       {activity ? (
         <TaskFormDrawer
           open={taskOpen}
           task={null}
-          preset={{ source_activity_id: activity.id, source_label: `${activity.code} · ${activity.subject}`, account_id: activity.account_id, account_name: activity.account_name, initiative_id: activity.initiative_id ?? undefined, initiative_label: activity.initiative_label || undefined }}
+          preset={{ source_activity_id: activity.id, source_label: `${activity.code} · ${activity.subject}`, account_id: activity.account_id, account_name: activity.account_name, lead_id: activity.lead_id ?? undefined, opportunity_id: activity.opportunity_id ?? undefined, record_label: activity.record_label || undefined }}
           onClose={() => setTaskOpen(false)}
         />
       ) : null}
@@ -474,6 +518,7 @@ function ActivityForm({
 
 /** Why Delete is unavailable (mirrors the API: the edit window, and follow-up tasks keep it). */
 function deleteBlock(a: Activity): string | null {
+  if (a.locked_reason) return a.locked_reason;
   if (!a.can_edit) return "Only whoever logged it can delete it, within 7 days of logging it.";
   if (a.task_count) return `${a.task_count} follow-up task${a.task_count > 1 ? "s" : ""} refer to this activity, so it can't be deleted.`;
   return null;

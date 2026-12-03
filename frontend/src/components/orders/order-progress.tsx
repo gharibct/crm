@@ -32,7 +32,7 @@ export function OrderProgress({ status }: { status: OrderStatus }) {
             <span
               aria-hidden
               className={cn(
-                "flex size-5 flex-none items-center justify-center rounded-full text-[11px] font-bold",
+                "flex size-5 flex-none items-center justify-center rounded-full text-2xs font-bold",
                 current ? "bg-brand text-white" : done ? "bg-brand-soft text-brand-dark" : "bg-line-soft text-ink-muted"
               )}
             >

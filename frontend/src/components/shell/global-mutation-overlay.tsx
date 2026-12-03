@@ -16,9 +16,9 @@ export function GlobalMutationOverlay() {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px]">
-      <div className="flex items-center gap-3 rounded-xl bg-white px-6 py-4 shadow-lg">
+      <div className="flex items-center gap-3 rounded-xl bg-surface px-6 py-4 shadow-lg">
         <Loader2 className="size-5 animate-spin text-link" />
-        <span className="text-sm font-semibold text-slate-700">Saving…</span>
+        <span className="text-sm font-semibold text-ink-body">Saving…</span>
       </div>
     </div>
   );

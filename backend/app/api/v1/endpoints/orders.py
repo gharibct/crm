@@ -1,6 +1,6 @@
 """Basic Customer Order Register: Draft orders arrive automatically on Closed Won
-(see endpoints/initiatives.py); users confirm them with PO details, add further
-orders against the same Closed Won initiative, and authorized users register
+(see endpoints/opportunities.py); users confirm them with PO details, add further
+orders against the same Closed Won opportunity, and authorized users register
 Historical orders. Order changes are audited and re-derive Account engagement."""
 
 from datetime import UTC, date, datetime
@@ -11,19 +11,18 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
-    ORDER_OVERSIGHT_ROLES,
-    ORDER_ROLES,
     PaginationParams,
     Scope,
     build_scope,
     get_scope,
     order_scope_conditions,
     pagination_params,
+    require_permission,
 )
 from app.core.db import get_db
 from app.crud.audit import diff, record_audit
 from app.models.accounts import Account
-from app.models.initiative import SalesInitiative
+from app.models.opportunity import Opportunity
 from app.models.order import CustomerOrder
 from app.models.users import User
 from app.schemas.common import Page
@@ -31,12 +30,12 @@ from app.schemas.enums import OrderStatus, OrderType, StageType
 from app.schemas.order import OrderCreate, OrderRead, OrderStatusChange, OrderSummary, OrderUpdate
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
-from app.services import initiatives as initiative_svc
+from app.services import opportunities as opportunity_svc
 from app.services import orders as svc
 from app.services.code_generator import generate_code
 from app.services.reference import ConfigSnapshot, check_currency, load_config, require_active_user, unprocessable, user_names
 
-router = APIRouter(prefix="/orders", tags=["Customer Orders"])
+router = APIRouter(prefix="/orders", tags=["Customer Orders"], dependencies=[Depends(require_permission("order.view"))])
 
 _FINAL = (OrderStatus.COMPLETED.value, OrderStatus.CANCELLED.value)
 
@@ -65,28 +64,31 @@ attachment_svc.register_target("order", attachment_svc.AttachmentTarget(load=_lo
 
 
 def _can_edit(scope: Scope, order: CustomerOrder) -> bool:
-    return scope.role in ORDER_ROLES or (order.salesperson_id is not None and scope.can_manage_owner(order.salesperson_id))
+    """Order maintainers (order.view_all) change any order; otherwise the salesperson's reporting branch."""
+    if not scope.can("order.edit"):
+        return False
+    return scope.can("order.view_all") or (order.salesperson_id is not None and scope.can_manage_owner(order.salesperson_id))
 
 
 def _require_edit(scope: Scope, order: CustomerOrder) -> None:
     if not _can_edit(scope, order):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the responsible salesperson, their manager, sales leadership or Finance can change this order.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the responsible salesperson, their reporting managers or an order maintainer can change this order.")
 
 
 async def _serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, orders: list[CustomerOrder]) -> list[OrderRead]:
     accounts = dict((await db.execute(
         select(Account.id, Account.name).where(Account.id.in_({o.account_id for o in orders}))
     )).tuples().all()) if orders else {}
-    si_ids = {o.initiative_id for o in orders if o.initiative_id}
-    initiatives = {r.id: r for r in (await db.execute(
-        select(SalesInitiative.id, SalesInitiative.code, SalesInitiative.name, SalesInitiative.estimated_value,
-               SalesInitiative.currency, SalesInitiative.actual_close_date).where(SalesInitiative.id.in_(si_ids))
+    si_ids = {o.opportunity_id for o in orders if o.opportunity_id}
+    opportunities = {r.id: r for r in (await db.execute(
+        select(Opportunity.id, Opportunity.code, Opportunity.name, Opportunity.estimated_value,
+               Opportunity.currency, Opportunity.actual_close_date).where(Opportunity.id.in_(si_ids))
     ))} if si_ids else {}
     names = await user_names(db, [o.salesperson_id for o in orders])
     today = date.today()
 
     def won(o: CustomerOrder) -> dict:
-        si = initiatives.get(o.initiative_id)
+        si = opportunities.get(o.opportunity_id)
         if o.order_type != OrderType.CURRENT.value or si is None or si.actual_close_date is None:
             return {}
         waiting = (today - si.actual_close_date).days if o.status == OrderStatus.DRAFT.value else None
@@ -96,8 +98,8 @@ async def _serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, orders
         OrderRead.model_validate(o).model_copy(update={
             **won(o),
             "account_name": accounts.get(o.account_id, ""),
-            "initiative_code": initiatives[o.initiative_id].code if o.initiative_id in initiatives else "",
-            "initiative_name": initiatives[o.initiative_id].name if o.initiative_id in initiatives else "",
+            "opportunity_code": opportunities[o.opportunity_id].code if o.opportunity_id in opportunities else "",
+            "opportunity_name": opportunities[o.opportunity_id].name if o.opportunity_id in opportunities else "",
             "order_value_usd": cfg.to_usd(o.order_value, o.currency),
             "salesperson_name": names.get(o.salesperson_id, ""),
             "can_edit": _can_edit(scope, o),
@@ -107,7 +109,7 @@ async def _serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, orders
 
 
 def filter_conditions(
-    cfg: ConfigSnapshot, *, search=None, account_id=None, initiative_id=None, status_=None, order_type=None,
+    cfg: ConfigSnapshot, *, search=None, account_id=None, opportunity_id=None, status_=None, order_type=None,
     salesperson_id=None, period=None,
 ) -> list:
     conditions = []
@@ -117,7 +119,7 @@ def filter_conditions(
             CustomerOrder.code.ilike(pattern), CustomerOrder.customer_reference.ilike(pattern),
             CustomerOrder.account_id.in_(select(Account.id).where(Account.name.ilike(pattern))),
         ))
-    for column, value in ((CustomerOrder.account_id, account_id), (CustomerOrder.initiative_id, initiative_id),
+    for column, value in ((CustomerOrder.account_id, account_id), (CustomerOrder.opportunity_id, opportunity_id),
                           (CustomerOrder.salesperson_id, salesperson_id)):
         if value is not None:
             conditions.append(column == value)
@@ -134,7 +136,7 @@ def filter_conditions(
 async def list_orders(
     search: str | None = Query(default=None, description="Matches order number, PO reference or account."),
     account_id: UUID | None = None,
-    initiative_id: UUID | None = None,
+    opportunity_id: UUID | None = None,
     status_: OrderStatus | None = Query(default=None, alias="status"),
     order_type: OrderType | None = None,
     salesperson_id: UUID | None = None,
@@ -145,7 +147,7 @@ async def list_orders(
 ):
     cfg = await load_config(db)
     conditions = order_scope_conditions(scope) + filter_conditions(
-        cfg, search=search, account_id=account_id, initiative_id=initiative_id, status_=status_, order_type=order_type,
+        cfg, search=search, account_id=account_id, opportunity_id=opportunity_id, status_=status_, order_type=order_type,
         salesperson_id=salesperson_id, period=period,
     )
     total = (await db.execute(select(func.count()).select_from(CustomerOrder).where(*conditions))).scalar_one()
@@ -208,29 +210,29 @@ async def get_order(order_id: UUID, scope: Scope = Depends(get_scope), db: Async
     return (await _serialize(db, await load_config(db), scope, [await _get_scoped(db, scope, order_id)]))[0]
 
 
-@router.post("", response_model=OrderRead, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=OrderRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_permission("order.create"))])
 async def create_order(payload: OrderCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
     si = None
-    if payload.initiative_id:
-        si = await initiative_svc.get_scoped(db, scope, payload.initiative_id)
+    if payload.opportunity_id:
+        si = await opportunity_svc.get_scoped(db, scope, payload.opportunity_id)
     if payload.order_type == OrderType.CURRENT:
-        # New business only through the Sales Initiative lifecycle.
+        # New business only through the Opportunity lifecycle.
         if si is None or cfg.stage(si.sub_stage_id).stage_type != StageType.WON.value:
-            raise unprocessable("Current orders are created against a Closed Won initiative.", "INITIATIVE_NOT_WON")
-        if not (scope.role in ORDER_ROLES or scope.can_manage_owner(si.owner_id)):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the initiative owner, their manager, sales leadership or Finance can add orders.")
+            raise unprocessable("Current orders are created against a Closed Won opportunity.", "OPPORTUNITY_NOT_WON")
+        if not (scope.can("order.view_all") or scope.can_manage_owner(si.owner_id)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the opportunity owner, their reporting managers or an order maintainer can add orders.")
         if payload.status != OrderStatus.DRAFT:
             raise unprocessable("New current orders start as Draft; confirm them with the PO details.")
         account_id = si.account_id
     else:
-        if scope.role not in ORDER_OVERSIGHT_ROLES:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an Administrator, Sales Head or Finance can register historical orders.")
+        if not scope.can("order.view_all"):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an order maintainer can register historical orders.")
         account_id = payload.account_id or (si.account_id if si else None)
         if account_id is None or await db.get(Account, account_id) is None:
             raise unprocessable("Historical orders must be linked to an account.")
         if si is not None and si.account_id != account_id:
-            raise unprocessable("The linked initiative belongs to another account.")
+            raise unprocessable("The linked opportunity belongs to another account.")
     currency = payload.currency or (si.currency if si else "USD")
     await check_currency(db, currency)
     salesperson_id = payload.salesperson_id or (si.owner_id if si else None)
@@ -241,7 +243,7 @@ async def create_order(payload: OrderCreate, scope: Scope = Depends(get_scope), 
     _check_order_date(payload.order_date)
     now = datetime.now(UTC)
     order = CustomerOrder(
-        id=uuid4(), code=await generate_code(db, "ORDER"), account_id=account_id, initiative_id=si.id if si else None,
+        id=uuid4(), code=await generate_code(db, "ORDER"), account_id=account_id, opportunity_id=si.id if si else None,
         customer_reference=payload.customer_reference, order_date=payload.order_date, order_value=payload.order_value,
         currency=currency, status=payload.status.value, order_type=payload.order_type.value,
         expected_completion_date=payload.expected_completion_date,
@@ -261,7 +263,7 @@ async def create_order(payload: OrderCreate, scope: Scope = Depends(get_scope), 
 
 @router.patch("/{order_id}", response_model=OrderRead)
 async def update_order(order_id: UUID, payload: OrderUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    """Order values are independent of the initiative: editing never changes its booking value."""
+    """Order values are independent of the opportunity: editing never changes its booking value."""
     cfg = await load_config(db)
     order = await _get_scoped(db, scope, order_id)
     _require_edit(scope, order)

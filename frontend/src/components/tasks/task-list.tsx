@@ -46,10 +46,10 @@ export function TaskList({ filter, preset, canCreate = true, openId }: { filter:
         <EmptyState>No tasks.</EmptyState>
       ) : (
         <>
-          <div className="overflow-x-auto rounded-lg border border-table-border bg-white">
+          <div className="overflow-x-auto rounded-lg border border-table-border bg-surface">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-table-head-border bg-table-head-bg text-left text-xs font-bold tracking-wide text-table-head-fg uppercase">
+                <tr className="text-left">
                   <th className="px-3 py-3">Task</th>
                   <th className="px-3 py-3">Related to</th>
                   <th className="px-3 py-3">Assigned to</th>
@@ -60,20 +60,20 @@ export function TaskList({ filter, preset, canCreate = true, openId }: { filter:
               </thead>
               <tbody className="divide-y divide-table-divider">
                 {list.data.items.map((t) => (
-                  <tr key={t.id} className={cn("cursor-pointer hover:bg-slate-50", t.is_overdue && "bg-red-50/60")} onClick={() => setSelected(t)}>
+                  <tr key={t.id} className={cn("cursor-pointer hover:bg-surface-subtle", t.is_overdue && "bg-red-50/60")} onClick={() => setSelected(t)}>
                     <td className="px-3 py-2.5">
-                      <div className="font-semibold text-slate-900">{t.title}</div>
-                      <div className="font-mono text-[11px] text-slate-400">{t.code}</div>
+                      <div className="font-semibold text-ink">{t.title}</div>
+                      <div className="font-mono text-2xs text-field-placeholder">{t.code}</div>
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-slate-600">
-                      {t.initiative_label || t.account_name || "—"}
-                      {t.source_activity_label ? <div className="text-slate-400">from {t.source_activity_label}</div> : null}
+                    <td className="px-3 py-2.5 text-xs text-ink-body">
+                      {t.record_label || t.account_name || "—"}
+                      {t.source_activity_label ? <div className="text-field-placeholder">from {t.source_activity_label}</div> : null}
                     </td>
-                    <td className="px-3 py-2.5 text-slate-700">
+                    <td className="px-3 py-2.5 text-ink-body">
                       {t.assignee_name}
-                      <div className="text-xs text-slate-400">by {t.assigned_by_name}</div>
+                      <div className="text-xs text-field-placeholder">by {t.assigned_by_name}</div>
                     </td>
-                    <td className={cn("px-3 py-2.5 whitespace-nowrap", t.is_overdue ? "font-semibold text-red-700" : "text-slate-700")}>{formatDayMonYear(t.due_date)}</td>
+                    <td className={cn("px-3 py-2.5 whitespace-nowrap", t.is_overdue ? "font-semibold text-red-700" : "text-ink-body")}>{formatDayMonYear(t.due_date)}</td>
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap gap-1">
                         <StatusBadge value={t.status} />

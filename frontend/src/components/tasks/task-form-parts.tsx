@@ -80,7 +80,7 @@ export function DuePresets({ value, onChange, disabled, id }: { value: string; o
       {key === "pick" ? (
         <Input id={id} type="date" className="h-10 w-48" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} aria-label="Due date" />
       ) : null}
-      {value ? <p className="text-xs text-slate-500">Due {formatWeekdayDayMon(value)}</p> : null}
+      {value ? <p className="text-xs text-ink-muted">Due {formatWeekdayDayMon(value)}</p> : null}
     </div>
   );
 }

@@ -55,7 +55,8 @@ export function StickyActionBar({
       <div
         style={{ height: BAR_HEIGHT, left: box?.left, width: box?.width, visibility: box ? "visible" : "hidden" }}
         className={cn(
-          "fixed bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-white px-10 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]",
+          // Redesign `.ed-bar`: frosted white with the upward shadow, no rule.
+          "fixed bottom-0 z-30 flex items-center justify-between gap-3 bg-surface/90 px-4 shadow-up backdrop-blur-[var(--blur-card)] sm:px-6 lg:px-10",
           className
         )}
       >

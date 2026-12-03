@@ -71,7 +71,7 @@ export function StageArrowBar({
   );
 }
 
-/** The arrows for an initiative: the active sub-stages of its Main Status in their
+/** The arrows for an opportunity: the active sub-stages of its Main Status in their
  *  configured order. Opportunity ends in one closed slot: Closed Won while open, or
  *  whichever closed stage the record is in (Closed Won – Extension, Closed Lost). */
 export function stageArrowsFor(cfg: ConfigBundle | undefined, current: SubStage | undefined): StageArrow[] {

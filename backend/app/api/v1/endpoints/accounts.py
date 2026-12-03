@@ -4,6 +4,7 @@ the owner, their manager or oversight changes them; Account Status, ownership
 transfer and the Strategic / verified-customer flags need an assigning role."""
 
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -11,49 +12,53 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
-    ASSIGNING_ROLES,
-    SELLING_ROLES,
     PaginationParams,
     Scope,
     get_scope,
-    initiative_scope_conditions,
+    lead_scope_conditions,
+    opportunity_scope_conditions,
     pagination_params,
-    require_role,
+    require_permission,
 )
 from app.core.db import get_db
 from app.crud.audit import diff, record_audit
 from app.models.accounts import Account, Contact
 from app.models.config import LookupValue
 from app.models.engagement import Activity, ActivityContact, Task
-from app.models.initiative import InitiativeContact, SalesInitiative
+from app.models.lead import Lead, LeadContact
+from app.models.opportunity import Opportunity, OpportunityContact
 from app.models.order import CustomerOrder
 from app.models.users import User
 from app.schemas.accounts import (
     AccountCreate,
     AccountRead,
+    AccountReview,
     AccountStatusChange,
     AccountSummary,
     AccountUpdate,
     ContactCreate,
     ContactRead,
+    ContactStatusChange,
     ContactUpdate,
+    ContactSummary,
     CoverageSummary,
     DuplicateRead,
     FyValue,
 )
 from app.schemas.common import Page
-from app.schemas.initiative import InitiativeRead
+from app.schemas.lead import LeadRead
+from app.schemas.opportunity import OpportunityRead
 from app.schemas.enums import (
     AccountStatus,
     ContactStatus,
     EngagementStatus,
     LifecycleStatus,
     LookupCategory,
-    RoleCode,
 )
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
-from app.services import initiatives as initiative_svc
+from app.services import leads as lead_svc
+from app.services import opportunities as opportunity_svc
 from app.services.code_generator import generate_code
 from app.services.reference import (
     ConfigSnapshot,
@@ -69,10 +74,16 @@ from app.services.reference import (
 
 router = APIRouter(tags=["Accounts"])
 
-_can_create = [Depends(require_role(*SELLING_ROLES))]
-_admin_only = [Depends(require_role(RoleCode.ADMIN))]
+_account_view = [Depends(require_permission("account.view"))]
+_contact_view = [Depends(require_permission("contact.view"))]
+_approver = [Depends(require_permission("account.approve"))]
 # Fields only an assigning role (Sales Manager, Sales Head, Administrator) may change.
-_PRIVILEGED_FIELDS = {"owner_id", "is_strategic", "verified_customer_since"}
+_PRIVILEGED_FIELDS = {"owner_id", "is_strategic"}
+# Once approved (Approved / Inactive) these are what the approver checked, so only an assigning role changes them
+# (decision 2026-11-24): identity (name, parent), visibility and reporting (geography, region, type, vertical).
+# Contact details, currency and description stay with the owner.
+_APPROVED_LOCKED_FIELDS = {"name", "parent_account_id", "geography_id", "region_id", "account_type_id", "vertical_value_id"}
+_APPROVED_STATUSES = {AccountStatus.APPROVED.value, AccountStatus.INACTIVE.value}
 
 
 def _forbidden(message: str = "Only the owner, their manager or sales leadership can change this account.") -> HTTPException:
@@ -105,8 +116,20 @@ attachment_svc.register_target("account", attachment_svc.AttachmentTarget(load=_
 attachment_svc.register_target("contact", attachment_svc.AttachmentTarget(load=_load_contact))
 
 
+def _owns(scope: Scope, account: Account) -> bool:
+    """Accounts are shared reference data: the owner's reporting branch edits them, plus whoever may edit any."""
+    return scope.can("account.edit_all") or scope.can_manage_owner(account.owner_id)
+
+
 def _can_edit(scope: Scope, account: Account) -> bool:
-    return scope.can_manage_owner(account.owner_id)
+    # While it waits for approval only an approver may touch it; the creator gets it back if it's sent back.
+    if _locked_for(scope, account):
+        return False
+    return scope.can("account.edit") and _owns(scope, account)
+
+
+def _locked_for(scope: Scope, account: Account) -> bool:
+    return account.account_status == AccountStatus.PENDING_APPROVAL.value and not scope.can("account.approve")
 
 
 async def _serialize(
@@ -232,17 +255,16 @@ class AccountFilters:
         is_strategic: bool | None = Query(default=None),
         parent_account_id: UUID | None = Query(default=None),
         selectable: bool = Query(default=False, description="Only Approved accounts (transaction lookups)."),
-        attention: bool = Query(default=False, description="Need attention (review A1)."),
         coverage_gap: bool = Query(default=False, description="Approved, no Active contact in a key role (review A6)."),
     ):
         self.search, self.account_status, self.lifecycle_status = search, account_status, lifecycle_status
         self.engagement_status, self.owner_id, self.geography_id = engagement_status, owner_id, geography_id
         self.region_id, self.is_strategic, self.parent_account_id = region_id, is_strategic, parent_account_id
-        self.selectable, self.attention, self.coverage_gap = selectable, attention, coverage_gap
+        self.selectable, self.coverage_gap = selectable, coverage_gap
 
     def conditions(self, cfg: ConfigSnapshot, stale_days: int, *, cards: bool = False) -> list:
-        """`cards`: leave out the group cards' own filters (lifecycle, strategic, attention)."""
-        conditions = []
+        """`cards`: leave out the group cards' own filters (lifecycle, strategic)."""
+        conditions = [Account.is_hidden.is_(False)]
         if self.search and self.search.strip():
             pattern = f"%{self.search.strip()}%"
             conditions.append(or_(Account.name.ilike(pattern), Account.code.ilike(pattern), Account.hq.ilike(pattern)))
@@ -258,17 +280,17 @@ class AccountFilters:
         for column, value in pairs:
             if value is not None:
                 conditions.append(column == (value.value if hasattr(value, "value") else value))
-        if self.attention and not cards:
-            conditions.append(account_svc.attention_condition(cfg, account_svc.stale_cutoff(stale_days)))
         if self.coverage_gap:
             conditions.append(account_svc.coverage_gap_condition())
         return conditions
 
 
-@router.get("/accounts", response_model=Page[AccountRead])
+@router.get("/accounts", response_model=Page[AccountRead], dependencies=_account_view)
 async def list_accounts(
     f: AccountFilters = Depends(),
     pagination: PaginationParams = Depends(pagination_params),
+    sort: Literal["name", "lifecycle", "owner", "open_pipeline", "customer_value", "last_interaction"] = Query(default="name"),
+    direction: Literal["asc", "desc"] = Query(default="asc", alias="dir"),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
@@ -277,14 +299,15 @@ async def list_accounts(
     total = (await db.execute(select(func.count()).select_from(Account).where(*conditions))).scalar_one()
     rows = list(
         (await db.execute(
-            select(Account).where(*conditions).order_by(Account.name).offset(pagination.skip).limit(pagination.limit)
+            select(Account).where(*conditions).order_by(*account_svc.account_order_by(cfg, sort, direction == "desc"))
+            .offset(pagination.skip).limit(pagination.limit)
         )).scalars()
     )
     return Page(items=await _serialize(db, cfg, scope, rows), total=total, skip=pagination.skip, limit=pagination.limit)
 
 
 # Declared before /accounts/{account_id} so "summary" is not parsed as an id.
-@router.get("/accounts/summary", response_model=AccountSummary)
+@router.get("/accounts/summary", response_model=AccountSummary, dependencies=_account_view)
 async def account_summary(f: AccountFilters = Depends(), db: AsyncSession = Depends(get_db)):
     """Review A2: card counts with the other filters (not the cards' own), and the totals of
     exactly the filtered list in USD (Customer Value and open pipeline, account figure rules)."""
@@ -300,7 +323,6 @@ async def account_summary(f: AccountFilters = Depends(), db: AsyncSession = Depe
         "customers": await count(Account.lifecycle_status == LifecycleStatus.CUSTOMER.value),
         "prospects": await count(Account.lifecycle_status == LifecycleStatus.PROSPECT.value),
         "strategic": await count(Account.is_strategic.is_(True)),
-        "attention": await count(account_svc.attention_condition(cfg, account_svc.stale_cutoff(stale_days))),
     }
     rows = list((await db.execute(select(Account).where(*f.conditions(cfg, stale_days)))).scalars())
     figures = await account_svc.account_figures(db, cfg, rows)
@@ -311,7 +333,7 @@ async def account_summary(f: AccountFilters = Depends(), db: AsyncSession = Depe
     )
 
 
-@router.get("/accounts/duplicates", response_model=list[DuplicateRead])
+@router.get("/accounts/duplicates", response_model=list[DuplicateRead], dependencies=_account_view)
 async def account_duplicates(
     name: str = Query(min_length=1),
     website: str | None = Query(default=None),
@@ -332,20 +354,21 @@ async def account_duplicates(
     ]
 
 
-@router.get("/accounts/{account_id}", response_model=AccountRead)
+@router.get("/accounts/{account_id}", response_model=AccountRead, dependencies=_account_view)
 async def get_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
     return (await _serialize(db, cfg, scope, [await _get_account(db, account_id)], detail=True))[0]
 
 
-@router.post("/accounts", response_model=AccountRead, status_code=status.HTTP_201_CREATED, dependencies=_can_create)
+@router.post("/accounts", response_model=AccountRead, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(require_permission("account.create"))])
 async def create_account(payload: AccountCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
     data = payload.model_dump(exclude={"ignore_duplicates"})
     owner_id = data.pop("owner_id") or scope.user_id
-    privileged = (owner_id != scope.user_id) or data["is_strategic"] or data["verified_customer_since"] is not None
-    if privileged and scope.role not in ASSIGNING_ROLES:
-        raise _forbidden("Only a Sales Manager, Sales Head or Administrator can assign owners or set Strategic / verified-customer flags.")
+    privileged = (owner_id != scope.user_id) or data["is_strategic"]
+    if privileged and not scope.can("account.approve"):
+        raise _forbidden("Your role cannot assign owners or set the Strategic flag.")
     await require_active_user(db, owner_id)
     await _validate_account(db, cfg, data)
     if not payload.ignore_duplicates:
@@ -369,12 +392,15 @@ async def create_account(payload: AccountCreate, scope: Scope = Depends(get_scop
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
-@router.patch("/accounts/{account_id}", response_model=AccountRead, dependencies=_can_create)
+@router.patch("/accounts/{account_id}", response_model=AccountRead, dependencies=[Depends(require_permission("account.edit"))])
 async def update_account(
     account_id: UUID, payload: AccountUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
     cfg = await load_config(db)
     obj = await _get_account(db, account_id)
+    if _locked_for(scope, obj):
+        raise unprocessable("This account is waiting for approval: it can't be edited until it is approved or sent back.",
+                            "ACCOUNT_LOCKED")
     if not _can_edit(scope, obj):
         raise _forbidden()
     changes = payload.model_dump(exclude_unset=True)
@@ -382,8 +408,11 @@ async def update_account(
         if required in changes and changes[required] is None:
             changes.pop(required)
     delta = diff(obj, changes)
-    if set(delta) & _PRIVILEGED_FIELDS and scope.role not in ASSIGNING_ROLES:
-        raise _forbidden("Only a Sales Manager, Sales Head or Administrator can transfer ownership or change Strategic / verified-customer flags.")
+    if set(delta) & _PRIVILEGED_FIELDS and not scope.can("account.approve"):
+        raise _forbidden("Your role cannot transfer ownership or change the Strategic flag.")
+    if obj.account_status in _APPROVED_STATUSES and set(delta) & _APPROVED_LOCKED_FIELDS and not scope.can("account.approve"):
+        raise _forbidden("This account is approved: only an account approver changes its name, parent, "
+                         "geography, region, type or vertical.")
     if "owner_id" in delta:
         await require_active_user(db, changes["owner_id"])
     await _validate_account(db, cfg, changes, obj)
@@ -391,23 +420,28 @@ async def update_account(
         setattr(obj, name, value.strip() if name == "name" else value)
     obj.updated_at = datetime.now(UTC)
     await db.flush()
-    if "verified_customer_since" in delta:
-        await account_svc.recalc_lifecycle(db, obj.id)
     if delta:
         await record_audit(db, user_id=scope.user_id, action="account.update", entity_type="account", entity_id=obj.id,
                            details={"changes": delta})
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
-@router.post("/accounts/{account_id}/status", response_model=AccountRead, dependencies=[Depends(require_role(*ASSIGNING_ROLES))])
+@router.post("/accounts/{account_id}/status", response_model=AccountRead, dependencies=_approver)
 async def change_account_status(
     account_id: UUID, payload: AccountStatusChange, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
-    """Approval in V1 is an authorized status change, not a workflow."""
+    """Deactivate an Approved account or reactivate an Inactive one. Approval itself goes through the workflow
+    (submit / approve / send-back), so a Fresh or pending account can't be approved from here."""
     cfg = await load_config(db)
     obj = await _get_account(db, account_id)
     if payload.status.value == obj.account_status:
         raise unprocessable(f"The account is already {obj.account_status}.")
+    switchable = {AccountStatus.APPROVED.value, AccountStatus.INACTIVE.value}
+    if obj.account_status not in switchable or payload.status.value not in switchable:
+        raise unprocessable(
+            "Change status only switches an account between Approved and Inactive; approval goes through Send for "
+            "approval and Approve.", "ACCOUNT_STATUS_INVALID", status=obj.account_status,
+        )
     previous = obj.account_status
     obj.account_status = payload.status.value
     obj.updated_at = datetime.now(UTC)
@@ -417,13 +451,56 @@ async def change_account_status(
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
-@router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=_admin_only)
+# --- Approval workflow (decision 2026-11-24; rules in services/accounts) -------------------------
+
+
+@router.post("/accounts/{account_id}/submit", response_model=AccountRead, dependencies=[Depends(require_permission("account.edit"))])
+async def submit_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """The creator (anyone who can edit it) says the account is ready: Fresh / Sent Back -> Pending Approval."""
+    cfg = await load_config(db)
+    obj = await _get_account(db, account_id)
+    if not _owns(scope, obj):
+        raise _forbidden()
+    previous = obj.account_status
+    await account_svc.submit_for_approval(db, obj, scope.user_id)
+    await record_audit(db, user_id=scope.user_id, action="account.submit", entity_type="account", entity_id=obj.id,
+                       details={"changes": {"account_status": [previous, obj.account_status]}})
+    return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
+
+
+async def _review(db: AsyncSession, scope: Scope, account_id: UUID, payload: AccountReview, *, approve: bool) -> AccountRead:
+    cfg = await load_config(db)
+    obj = await _get_account(db, account_id)
+    previous = obj.account_status
+    await account_svc.review(db, obj, scope.user_id, approve=approve, remarks=payload.remarks)
+    await record_audit(db, user_id=scope.user_id, action="account.approve" if approve else "account.send_back",
+                       entity_type="account", entity_id=obj.id,
+                       details={"changes": {"account_status": [previous, obj.account_status]}, "remarks": obj.review_remarks})
+    return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
+
+
+@router.post("/accounts/{account_id}/approve", response_model=AccountRead, dependencies=_approver)
+async def approve_account(
+    account_id: UUID, payload: AccountReview, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
+):
+    return await _review(db, scope, account_id, payload, approve=True)
+
+
+@router.post("/accounts/{account_id}/send-back", response_model=AccountRead, dependencies=_approver)
+async def send_back_account(
+    account_id: UUID, payload: AccountReview, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
+):
+    """Back to the creator for rework; the remark (required) says what to change."""
+    return await _review(db, scope, account_id, payload, approve=False)
+
+
+@router.delete("/accounts/{account_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_permission("account.delete"))])
 async def delete_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> None:
-    """Accounts with initiatives, activities, orders, contacts, tasks or subsidiaries
+    """Accounts with leads, opportunities, activities, orders, contacts, tasks or subsidiaries
     cannot be physically deleted: set them Inactive instead."""
     obj = await _get_account(db, account_id)
     for model, column in (
-        (SalesInitiative, SalesInitiative.account_id), (Activity, Activity.account_id),
+        (Lead, Lead.account_id), (Opportunity, Opportunity.account_id), (Activity, Activity.account_id),
         (CustomerOrder, CustomerOrder.account_id), (Contact, Contact.account_id), (Task, Task.account_id),
         (Account, Account.parent_account_id),
     ):
@@ -442,7 +519,9 @@ async def delete_account(account_id: UUID, scope: Scope = Depends(get_scope), db
 # --- Contacts ------------------------------------------------------------------------------
 
 
-async def _contact_reads(db: AsyncSession, cfg: ConfigSnapshot, contacts: list[Contact]) -> list[ContactRead]:
+async def _contact_reads(
+    db: AsyncSession, cfg: ConfigSnapshot, contacts: list[Contact], scope: Scope | None = None
+) -> list[ContactRead]:
     accounts = {
         a.id: a for a in (await db.execute(select(Account).where(Account.id.in_({c.account_id for c in contacts})))).scalars()
     } if contacts else {}
@@ -476,10 +555,26 @@ async def _contact_reads(db: AsyncSession, cfg: ConfigSnapshot, contacts: list[C
                     "department": cfg.lookup_label(c.department_id) if c.department_id else "",
                     "selectable": c.status == ContactStatus.ACTIVE.value and acc is not None
                     and acc.account_status == AccountStatus.APPROVED.value,
+                    "can_edit": bool(scope and acc and _can_manage_contacts(scope, acc)),
                 }
             )
         )
     return out
+
+
+def _can_manage_contacts(scope: Scope, account: Account) -> bool:
+    """Contacts follow their account's owner rule (decision 2026-11-24): the owner's reporting branch, or whoever
+    may edit any account. Unlike the account itself they stay editable while it waits for approval."""
+    return scope.can("contact.edit") and _owns(scope, account)
+
+
+async def _contact_account_guard(db: AsyncSession, scope: Scope, account_id: UUID) -> Account:
+    account = await db.get(Account, account_id)
+    if account is None:
+        raise unprocessable("Unknown account.")
+    if not _can_manage_contacts(scope, account):
+        raise _forbidden("Only the account's owner, their manager or sales leadership can change its contacts.")
+    return account
 
 
 def selectable_contact_conditions() -> list:
@@ -515,37 +610,82 @@ async def _email_taken(db: AsyncSession, email: str | None, exclude_id: UUID | N
     return await db.scalar(stmt) is not None
 
 
-@router.get("/contacts", response_model=Page[ContactRead])
+class ContactFilters:
+    """List filters shared by GET /contacts and GET /contacts/summary (the Contacts tiles)."""
+
+    def __init__(
+        self,
+        search: str | None = Query(default=None, description="Matches code, name, email, designation or account name."),
+        account_id: UUID | None = Query(default=None),
+        status_: ContactStatus | None = Query(default=None, alias="status"),
+        selectable: bool = Query(default=False, description="Only active contacts of Approved accounts."),
+        account_role_id: UUID | None = Query(default=None),
+        coverage_gap: bool = Query(default=False, description="Contacts of Approved accounts with no Active key-role contact."),
+        # Contacts tiles (decision 2026-11-24): people holding a key role, people with no account-level role.
+        key_role: bool = Query(default=False),
+        no_role: bool = Query(default=False),
+        # The contact's account (decision 2026-11-24: find e.g. contacts at Active accounts).
+        account_status: AccountStatus | None = Query(default=None),
+        lifecycle_status: LifecycleStatus | None = Query(default=None),
+        engagement_status: EngagementStatus | None = Query(default=None),
+    ):
+        self.search, self.account_id, self.status, self.selectable = search, account_id, status_, selectable
+        self.account_role_id, self.coverage_gap, self.key_role, self.no_role = account_role_id, coverage_gap, key_role, no_role
+        self.account_status, self.lifecycle_status, self.engagement_status = account_status, lifecycle_status, engagement_status
+
+    def conditions(self, *, cards: bool = False) -> list:
+        """`cards`: leave out the tiles' own filters (key role, no role, coverage gap), as the Accounts tiles do."""
+        conditions = []
+        account_conditions = [
+            column == value.value
+            for column, value in ((Account.account_status, self.account_status), (Account.lifecycle_status, self.lifecycle_status),
+                                  (Account.engagement_status, self.engagement_status))
+            if value is not None
+        ]
+        if account_conditions:
+            conditions.append(Contact.account_id.in_(select(Account.id).where(*account_conditions)))
+        if self.account_role_id:
+            conditions.append(Contact.account_role_id == self.account_role_id)
+        if self.search and self.search.strip():
+            pattern = f"%{self.search.strip()}%"
+            conditions.append(or_(
+                Contact.code.ilike(pattern), Contact.first_name.ilike(pattern), Contact.last_name.ilike(pattern),
+                (Contact.first_name + " " + Contact.last_name).ilike(pattern), Contact.email.ilike(pattern),
+                Contact.designation.ilike(pattern),
+                Contact.account_id.in_(select(Account.id).where(Account.name.ilike(pattern))),
+            ))
+        if self.account_id:
+            conditions.append(Contact.account_id == self.account_id)
+        if self.status:
+            conditions.append(Contact.status == self.status.value)
+        if self.selectable:
+            conditions.extend(selectable_contact_conditions())
+        if not cards:
+            if self.coverage_gap:
+                conditions.append(GAP_CONTACTS)
+            if self.key_role:
+                conditions.append(KEY_ROLE_CONTACTS)
+            if self.no_role:
+                conditions.append(Contact.account_role_id.is_(None))
+        return conditions
+
+
+# Contacts at Approved accounts with no Active key-role holder; contacts holding a key role (Contacts tiles).
+GAP_CONTACTS = Contact.account_id.in_(select(Account.id).where(account_svc.coverage_gap_condition()))
+KEY_ROLE_CONTACTS = Contact.account_role_id.in_(
+    select(LookupValue.id).where(LookupValue.category == LookupCategory.CONTACT_ROLE.value, LookupValue.is_key_role.is_(True))
+)
+
+
+@router.get("/contacts", response_model=Page[ContactRead], dependencies=_contact_view)
 async def list_contacts(
-    search: str | None = Query(default=None, description="Matches code, name, email, designation or account name."),
-    account_id: UUID | None = Query(default=None),
+    f: ContactFilters = Depends(),
     group_by_account: bool = Query(default=False, description="Order by account name first (By account view)."),
-    status_: ContactStatus | None = Query(default=None, alias="status"),
-    selectable: bool = Query(default=False, description="Only active contacts of Approved accounts."),
-    account_role_id: UUID | None = Query(default=None),
-    coverage_gap: bool = Query(default=False, description="Contacts of Approved accounts with no Active key-role contact."),
     pagination: PaginationParams = Depends(pagination_params),
+    scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    conditions = []
-    if account_role_id:
-        conditions.append(Contact.account_role_id == account_role_id)
-    if coverage_gap:
-        conditions.append(Contact.account_id.in_(select(Account.id).where(account_svc.coverage_gap_condition())))
-    if search and search.strip():
-        pattern = f"%{search.strip()}%"
-        conditions.append(or_(
-            Contact.code.ilike(pattern), Contact.first_name.ilike(pattern), Contact.last_name.ilike(pattern),
-            (Contact.first_name + " " + Contact.last_name).ilike(pattern), Contact.email.ilike(pattern),
-            Contact.designation.ilike(pattern),
-            Contact.account_id.in_(select(Account.id).where(Account.name.ilike(pattern))),
-        ))
-    if account_id:
-        conditions.append(Contact.account_id == account_id)
-    if status_:
-        conditions.append(Contact.status == status_.value)
-    if selectable:
-        conditions.extend(selectable_contact_conditions())
+    conditions = f.conditions()
     total = (await db.execute(select(func.count()).select_from(Contact).where(*conditions))).scalar_one()
     stmt = select(Contact).where(*conditions)
     if group_by_account:
@@ -553,17 +693,48 @@ async def list_contacts(
     rows = list((await db.execute(
         stmt.order_by(Contact.first_name, Contact.last_name).offset(pagination.skip).limit(pagination.limit)
     )).scalars())
-    return Page(items=await _contact_reads(db, await load_config(db), rows), total=total, skip=pagination.skip, limit=pagination.limit)
+    items = await _contact_reads(db, await load_config(db), rows, scope)
+    if group_by_account and rows:
+        counts = dict((await db.execute(
+            select(Contact.account_id, func.count())
+            .where(*conditions, Contact.account_id.in_({r.account_id for r in rows}))
+            .group_by(Contact.account_id)
+        )).all())
+        items = [i.model_copy(update={"account_group_count": counts.get(i.account_id, 0)}) for i in items]
+    return Page(items=items, total=total, skip=pagination.skip, limit=pagination.limit)
 
 
-@router.get("/contacts/coverage", response_model=CoverageSummary)
+@router.get("/contacts/summary", response_model=ContactSummary, dependencies=_contact_view)
+async def contact_summary(f: ContactFilters = Depends(), db: AsyncSession = Depends(get_db)):
+    """Contacts tiles (decision 2026-11-24): counts with the other filters but not the tiles' own, like
+    /accounts/summary; `gap_accounts` = accounts behind the "No decision maker" tile."""
+    base = f.conditions(cards=True)
+
+    async def count(*extra) -> int:
+        return (await db.execute(select(func.count()).select_from(Contact).where(*base, *extra))).scalar_one()
+
+    gap_accounts = (await db.execute(
+        select(func.count(func.distinct(Contact.account_id))).where(*base, GAP_CONTACTS)
+    )).scalar_one()
+    return ContactSummary(
+        cards={
+            "all": await count(),
+            "key_role": await count(KEY_ROLE_CONTACTS),
+            "no_role": await count(Contact.account_role_id.is_(None)),
+            "gap": await count(GAP_CONTACTS),
+        },
+        gap_accounts=gap_accounts,
+    )
+
+
+@router.get("/contacts/coverage", response_model=CoverageSummary, dependencies=_contact_view)
 async def contact_coverage(db: AsyncSession = Depends(get_db)):
     """Review A6: how many Approved accounts have no Active contact in a key role (Contacts banner)."""
     gaps = (await db.execute(select(func.count()).select_from(Account).where(account_svc.coverage_gap_condition()))).scalar_one()
     return CoverageSummary(gap_accounts=gaps)
 
 
-@router.get("/contacts/duplicates", response_model=list[DuplicateRead])
+@router.get("/contacts/duplicates", response_model=list[DuplicateRead], dependencies=_contact_view)
 async def contact_duplicates(
     account_id: UUID,
     first_name: str = Query(min_length=1),
@@ -583,31 +754,41 @@ async def contact_duplicates(
     return out
 
 
-@router.get("/contacts/{contact_id}", response_model=ContactRead)
-async def get_contact(contact_id: UUID, db: AsyncSession = Depends(get_db)):
-    return (await _contact_reads(db, await load_config(db), [await _get_contact(db, contact_id)]))[0]
+@router.get("/contacts/{contact_id}", response_model=ContactRead, dependencies=_contact_view)
+async def get_contact(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    return (await _contact_reads(db, await load_config(db), [await _get_contact(db, contact_id)], scope))[0]
 
 
-@router.get("/contacts/{contact_id}/initiatives", response_model=list[InitiativeRead])
-async def contact_initiatives(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    """Review C3: the initiatives the contact is linked to, only those the caller may see."""
+@router.get("/contacts/{contact_id}/leads", response_model=list[LeadRead], dependencies=_contact_view)
+async def contact_leads(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Review C3: the leads the contact is linked to, only those the caller may see."""
     contact = await _get_contact(db, contact_id)
-    cfg = await load_config(db)
     rows = list((await db.execute(
-        select(SalesInitiative).where(
-            SalesInitiative.id.in_(select(InitiativeContact.initiative_id).where(InitiativeContact.contact_id == contact.id)),
-            *initiative_scope_conditions(scope),
-        ).order_by(SalesInitiative.created_at.desc()).limit(100)
+        select(Lead).where(
+            Lead.id.in_(select(LeadContact.lead_id).where(LeadContact.contact_id == contact.id)), *lead_scope_conditions(scope),
+        ).order_by(Lead.created_at.desc()).limit(100)
     )).scalars())
-    return await initiative_svc.serialize(db, cfg, scope, rows)
+    return await lead_svc.serialize(db, await load_config(db), scope, rows)
 
 
-@router.post("/contacts", response_model=ContactRead, status_code=status.HTTP_201_CREATED, dependencies=_can_create)
+@router.get("/contacts/{contact_id}/opportunities", response_model=list[OpportunityRead], dependencies=_contact_view)
+async def contact_opportunities(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Review C3: the opportunities the contact is linked to, only those the caller may see."""
+    contact = await _get_contact(db, contact_id)
+    rows = list((await db.execute(
+        select(Opportunity).where(
+            Opportunity.id.in_(select(OpportunityContact.opportunity_id).where(OpportunityContact.contact_id == contact.id)),
+            *opportunity_scope_conditions(scope),
+        ).order_by(Opportunity.created_at.desc()).limit(100)
+    )).scalars())
+    return await opportunity_svc.serialize(db, await load_config(db), scope, rows)
+
+
+@router.post("/contacts", response_model=ContactRead, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(require_permission("contact.create"))])
 async def create_contact(payload: ContactCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
-    account = await db.get(Account, payload.account_id)
-    if account is None:
-        raise unprocessable("Unknown account.")
+    account = await _contact_account_guard(db, scope, payload.account_id)
     if account.account_status == AccountStatus.INACTIVE.value:
         raise unprocessable("Contacts cannot be added to an Inactive account.", "ACCOUNT_INACTIVE")
     require_lookup(cfg, payload.account_role_id, LookupCategory.CONTACT_ROLE, "contact role")
@@ -631,22 +812,21 @@ async def create_contact(payload: ContactCreate, scope: Scope = Depends(get_scop
     await db.flush()
     await record_audit(db, user_id=scope.user_id, action="contact.create", entity_type="contact", entity_id=obj.id,
                        details={"code": obj.code, "account_id": str(obj.account_id)})
-    return (await _contact_reads(db, cfg, [obj]))[0]
+    return (await _contact_reads(db, cfg, [obj], scope))[0]
 
 
-@router.patch("/contacts/{contact_id}", response_model=ContactRead, dependencies=_can_create)
+@router.patch("/contacts/{contact_id}", response_model=ContactRead, dependencies=[Depends(require_permission("contact.edit"))])
 async def update_contact(
     contact_id: UUID, payload: ContactUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
     """The account cannot change: a person who moves gets a new contact under the new account."""
     cfg = await load_config(db)
     obj = await _get_contact(db, contact_id)
+    await _contact_account_guard(db, scope, obj.account_id)
     changes = payload.model_dump(exclude_unset=True)
-    for required in ("first_name", "last_name", "status"):
+    for required in ("first_name", "last_name"):
         if required in changes and changes[required] is None:
             changes.pop(required)
-    if "status" in changes:
-        changes["status"] = changes["status"].value
     if "account_role_id" in changes:
         require_lookup(cfg, changes["account_role_id"], LookupCategory.CONTACT_ROLE, "contact role", allow=obj.account_role_id)
     if "department_id" in changes:
@@ -659,15 +839,35 @@ async def update_contact(
     obj.updated_at = datetime.now(UTC)
     await db.flush()
     if delta:
-        await record_audit(db, user_id=scope.user_id, action="contact.status" if set(delta) == {"status"} else "contact.update",
-                           entity_type="contact", entity_id=obj.id, details={"changes": delta})
-    return (await _contact_reads(db, cfg, [obj]))[0]
+        await record_audit(db, user_id=scope.user_id, action="contact.update", entity_type="contact", entity_id=obj.id,
+                           details={"changes": delta})
+    return (await _contact_reads(db, cfg, [obj], scope))[0]
 
 
-@router.delete("/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=_admin_only)
+@router.post("/contacts/{contact_id}/status", response_model=ContactRead, dependencies=[Depends(require_permission("contact.edit"))])
+async def change_contact_status(
+    contact_id: UUID, payload: ContactStatusChange, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
+):
+    """Mark inactive (they left) or reactivate, with an optional reason (the record's button bar). History stays."""
+    cfg = await load_config(db)
+    obj = await _get_contact(db, contact_id)
+    await _contact_account_guard(db, scope, obj.account_id)
+    if obj.status == payload.status.value:
+        raise unprocessable(f"The contact is already {obj.status}.")
+    previous = obj.status
+    obj.status = payload.status.value
+    obj.updated_at = datetime.now(UTC)
+    await db.flush()
+    remarks = (payload.remarks or "").strip() or None
+    await record_audit(db, user_id=scope.user_id, action="contact.status", entity_type="contact", entity_id=obj.id,
+                       details={"changes": {"status": [previous, obj.status]}, "remarks": remarks})
+    return (await _contact_reads(db, cfg, [obj], scope))[0]
+
+
+@router.delete("/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_permission("contact.delete"))])
 async def delete_contact(contact_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> None:
     obj = await _get_contact(db, contact_id)
-    for column in (InitiativeContact.contact_id, ActivityContact.contact_id):
+    for column in (LeadContact.contact_id, OpportunityContact.contact_id, ActivityContact.contact_id):
         if await db.scalar(select(exists().where(column == contact_id))):
             raise HTTPException(status.HTTP_409_CONFLICT, {"code": "CONTACT_IN_USE", "message": "This contact has history: set it Inactive instead."})
     await record_audit(db, user_id=scope.user_id, action="contact.delete", entity_type="contact", entity_id=obj.id,

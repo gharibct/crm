@@ -21,7 +21,8 @@ type Banner = {
 
 type PageBannerState = {
   banner: Banner | null;
-  showSuccess: (message: string, opts?: { persistThroughNavigation?: boolean }) => void;
+  /** `undo`: the toast carries an Undo button for UNDO_WINDOW_MS (UX: Tasks and Home, "completed · Undo"). */
+  showSuccess: (message: string, opts?: { persistThroughNavigation?: boolean; undo?: () => void }) => void;
   showError: (message: string) => void;
   showWarning: (message: string, action?: BannerAction) => void;
   dismiss: () => void;
@@ -33,6 +34,7 @@ type PageBannerState = {
 // Every message is also raised as a toast (root-mounted, so it shows above
 // drawers/overlays).
 const TOAST_DURATION_MS = 3000;
+export const UNDO_WINDOW_MS = 5000;
 
 let successTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -48,7 +50,12 @@ export const usePageBanner = create<PageBannerState>((set, get) => ({
   showSuccess: (message, opts) => {
     clearSuccessTimer();
     set({ banner: { variant: "success", message, persistThroughNavigation: opts?.persistThroughNavigation } });
-    toast.success(message, { duration: TOAST_DURATION_MS });
+    toast.success(
+      message,
+      opts?.undo
+        ? { duration: UNDO_WINDOW_MS, action: { label: "Undo", onClick: opts.undo } }
+        : { duration: TOAST_DURATION_MS },
+    );
     successTimer = setTimeout(() => {
       // Only clear if this same success banner is still showing — a newer
       // banner set in the meantime should not be wiped out by a stale timer.

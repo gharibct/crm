@@ -21,7 +21,7 @@ Rules that apply to every step are in [CLAUDE.md](../CLAUDE.md).
 
 ## Recipes
 
-**A new role.** Add it to `RoleCode` (`schemas/enums.py`), `ROLE_LABELS` (`core/labels.py`), `RoleCode` and `ROLE_LABELS` in the frontend (`lib/api/auth.ts`, `lib/role-labels.ts`), and the roles seed. Decide its rule in each `*_scope_conditions` function; an unlisted role sees nothing. Existing databases need an `INSERT` into `roles`.
+**A new role.** Roles are configuration: create it in Role Management (no code change). **A new permission** (a new guarded screen or action): add it to `PERMISSION_GROUPS` in `backend/app/core/permissions.py`, guard the route with `require_permission(...)` (or `scope.can(...)` in code), grant it to the seeded roles in `DEFAULT_ROLE_PERMISSIONS`, and add the `INSERT` for existing databases (as in `db/add_user_access_visibility.sql`). **A new sales record type** follows lead / opportunity visibility: build its conditions with `deps._sales_visibility(scope, Model, carries_values)` so the hierarchy, profiles and Corporate Teams apply.
 
 **Scope by team / account / region.** Extend `Scope` / `build_scope` (it already holds managed teams and headed geographies / regions) and the `*_scope_conditions` function. Keep the 404-on-out-of-scope behavior.
 
@@ -29,22 +29,22 @@ Rules that apply to every step are in [CLAUDE.md](../CLAUDE.md).
 
 **A lifecycle lock.** Put the "is this editable in state X?" check in one FastAPI dependency and return a structured `422 {code, message}`; the frontend reads `ApiError.code`.
 - On screens, render each unavailable action with `GatedButton` (`components/forms/gated-button.tsx`), passing the reason. It stays visible but disabled, shows the reason on hover, and keyboard and screen-reader users get it too.
-- Work out the reasons in one function per entity that mirrors the API rules, e.g. `components/initiatives/initiative-actions.ts`. Never scatter `disabled={...}` checks.
+- Work out the reasons in one function per entity that mirrors the API rules, e.g. `components/opportunities/opportunity-actions.ts`. Never scatter `disabled={...}` checks.
 - Menu items can't show a hover title, so a disabled `DropdownMenuItem` prints its reason under the label.
 
 **Changing the schema of a deployed database.** Write `db/add_<change>.sql` (idempotent: `IF NOT EXISTS`) *and* update the matching `tables/NN_*.sql`. Hand the script to whoever owns the database; do not run it yourself.
 
-**Attachments on an entity.** Backend: in the entity's endpoint module, register its scoped by-id lookup once, `attachment_svc.register_target("<entity>", AttachmentTarget(load=_load_<entity>))` (optionally `write_roles=(...)` to limit uploads), and call `attachment_svc.delete_for_entity(db, "<entity>", obj.id)` in its delete endpoint (see `endpoints/initiatives.py`). No new table or route. Frontend: render `<AttachmentsPanel entityType="<entity>" entityId={id} />` for a saved record (see `components/orders/order-form-drawer.tsx`). In drawers use the default compact layout. On a redesigned detail-page tab use `variant="full"` with a one-line `description`: it adds a drop zone, a file-type filter worked out from the extension, file tiles and disabled remove buttons with the reason. Both layouts confirm before removing. The list returns `uploaded_by_name` for display. Visibility follows the entity's scope, so an out-of-scope record's files 404 too. Extensions and size are in `services/attachments.py` and `ATTACHMENT_MAX_MB`; keep `ATTACHMENT_ACCEPT` in `lib/api/attachments.ts` in step.
+**Attachments on an entity.** Backend: in the entity's endpoint module, register its scoped by-id lookup once, `attachment_svc.register_target("<entity>", AttachmentTarget(load=_load_<entity>))` (optionally `write_roles=(...)` to limit uploads), and call `attachment_svc.delete_for_entity(db, "<entity>", obj.id)` in its delete endpoint (see `endpoints/opportunities.py`). No new table or route. Frontend: render `<AttachmentsPanel entityType="<entity>" entityId={id} />` for a saved record (see `components/orders/order-form-drawer.tsx`). In drawers use the default compact layout. On a redesigned detail-page tab use `variant="full"` with a one-line `description`: it adds a drop zone, a file-type filter worked out from the extension, file tiles and disabled remove buttons with the reason. Both layouts confirm before removing. The list returns `uploaded_by_name` for display. Visibility follows the entity's scope, so an out-of-scope record's files 404 too. Extensions and size are in `services/attachments.py` and `ATTACHMENT_MAX_MB`; keep `ATTACHMENT_ACCEPT` in `lib/api/attachments.ts` in step.
 
 **Users and roles.** `components/users/` is the Admin screen (menu entry gated to `ADMIN` in `menu-config.ts`). Users are deactivated, never deleted. For a new role, follow *A new role* above; the screen picks it up from `/roles`. Per-user scope (team, account) belongs in the drawer as extra fields plus the join table from *Scope by team*.
 
-**A new classification dimension.** No code: add it on Sales Structure -> Sales Classifications. It appears in initiative forms, every filter bar, targets and the classification report.
+**A new classification dimension.** No code: add it on Sales Structure -> Sales Classifications. It appears in lead and opportunity forms, every filter bar, targets and the classification report.
 
 **Audit with previous / new values.** Compute `crud.audit.diff(obj, changes)` before applying a PATCH and pass `details={"changes": delta}` to `record_audit`; `/history/{type}/{id}` and `<HistoryPanel>` show it.
 
 ## Theme and look and feel
 
-The UI follows the ProjectGovernance look (dark teal sidebar with section labels, single-line filter rows).
+The UI follows the UX team's blue-glass redesign (see `docs/UI_REDESIGN.md`). The earlier ProjectGovernance / teal look is retired.
 
 **Colours live in one file: `frontend/src/app/theme.css`.** Each `--color-<name>` there becomes a Tailwind
 utility (`bg-<name>`, `text-<name>`, `border-<name>`, `ring-<name>/20`) and a CSS variable
@@ -74,7 +74,7 @@ changes are needed.
     surfaces `surface-subtle`, `line-soft`, `lane-bg`; text `ink`, `ink-body`, `ink-muted`
   - status tones `success` / `warning` / `danger` / `info` (each with `-soft`; plus `-strong` / `-wash` companions),
     `attention-*` (days-in-stage highlight), `upcoming-*`
-  - initiatives: `status-{prospect,lead,opportunity,won,lost}-{bg,fg}` (status labels), `lost*`, `group-*`
+  - leads / opportunities: `status-{lead,opportunity,won,lost}-{bg,fg}` (status labels), `lost*`, `group-*`
     (summary cards, Kanban columns), `funnel-*` (Funnel bands), `stage-*` (stage arrows and progress), `next-*`
     (Next steps card), `road*` (stage history)
   - `activity-*` (activity types), `file-*` (attachment types), `sentiment-neutral`
@@ -101,26 +101,26 @@ changes are needed.
     `MoreFilterField`), which adds a "More filters (n)" toggle (`moreCount` = filters in the panel) and a panel
     under the line. Pass `chips` (`{key, label: "Field: value", onRemove}`) for **every** active filter, visible or
     in the panel, so each can be removed in one click. Don't build a second toolbar.
-  - Worked example: the Sales Initiative list. `initiative-list-controls.tsx` holds the toolbar and lifecycle
-    cards; `initiative-list-model.ts` holds the chip labels, the default card and the URL → API filter mapping.
-    Summary counts come from the server (`/initiatives/summary`), never from the loaded page.
+  - Worked example: the Opportunity list. `opportunity-list-controls.tsx` holds the toolbar and lifecycle
+    cards; `opportunity-list-model.ts` holds the chip labels, the default card and the URL → API filter mapping.
+    Summary counts come from the server (`/opportunities/summary`), never from the loaded page.
 - **Drawer or full page** (*UX rule, 2026-11-04*): add/edit forms use the right-hand drawer, except Sales
-  Initiative New/Edit, which is a full page. Use a full page only when a form has more than about 20 fields,
+  Opportunity New/Edit, which is a full page. Use a full page only when a form has more than about 20 fields,
   needs a summary or checklist beside it, and is reviewed before saving.
-- **Full-page form exception** (*decision 2026-11-03, redesign*): **New and Edit Sales Initiative** are full pages
-  (`/initiatives/new`, `/initiatives/[id]/edit`), not a drawer. Both render `InitiativePageForm`
-  (`components/initiatives/initiative-page-form.tsx`): `new-initiative-view.tsx` / `edit-initiative-view.tsx` load
-  the data, `initiative-form-tracking.ts` holds Edit's change tracking and PATCH builder, and
-  `initiative-form-rail.tsx` the summary column.
+- **Full-page form exception** (*decision 2026-11-03, redesign*): **New and Edit Opportunity** are full pages
+  (`/opportunities/new`, `/opportunities/[id]/edit`), not a drawer. Both render `OpportunityPageForm`
+  (`components/opportunities/opportunity-page-form.tsx`): `new-opportunity-view.tsx` / `edit-opportunity-view.tsx` load
+  the data, `opportunity-form-tracking.ts` holds Edit's change tracking and PATCH builder, and
+  `opportunity-form-rail.tsx` the summary column.
   - Layout: numbered sections, plus a summary column that stays in view with a preview and the required-fields
     checklist.
   - Create stays in the `StickyActionBar`, disabled with the reason until the checklist is complete.
   - Every other register keeps the right drawer. The drawers' shared `Section` block is in
     `components/forms/form-section.tsx`.
-  - `initiative-form-model.ts` holds the draft, the required-field rules and the payload. Change a rule there and
-    in the API together; the Edit locks mirror `services/initiatives.check_edit_locks`.
+  - `opportunity-form-model.ts` holds the draft, the required-field rules and the payload. Change a rule there and
+    in the API together; the Edit locks mirror `services/opportunities.check_edit_locks`.
   - On Edit, show a locked field disabled with its reason (the form's `Tracker.lock`), never hidden.
-  - Links that start a new initiative go to `/initiatives/new?account=&account_name=&follow_on=&name=`. Old
+  - Links that start a new initiative go to `/opportunities/new?account=&account_name=&follow_on=&name=`. Old
     `/initiatives?create=1…` links are forwarded.
 - **Initiative stage pieces** (`components/shared/`, redesign 2026-11), reuse them on every screen:
   - `stage-badges.tsx`: `MainStatusBadge` (reads Won / Lost once closed), `SubStageBadge`, `FunnelCodeBadge`.

@@ -11,7 +11,7 @@ class TargetCreate(BaseModel):
     (`classification_id` names the classification for the last)."""
 
     fy_id: UUID
-    quarter: int = Field(ge=1, le=4)
+    month: int = Field(ge=1, le=12, description="Month of the financial year, 1 = its first month.")
     dimension: TargetDimension
     value_id: UUID
     classification_id: UUID | None = None
@@ -34,7 +34,8 @@ class TargetRead(BaseModel):
     code: str
     fy_id: UUID
     fy_label: str = ""
-    quarter: int
+    month: int
+    quarter: int  # derived: the FY quarter holding `month`
     period_label: str = ""
     period_start: date | None = None
     period_end: date | None = None
@@ -59,10 +60,13 @@ class TargetRead(BaseModel):
     updated_at: datetime
 
 
-class PlanCell(BaseModel):
-    """One quarter of a plan row: its target (if any) and that value's bookings in the quarter."""
+class PlanMonth(BaseModel):
+    """One FY month of a plan row: its target (if any) and that value's bookings in the month."""
 
-    quarter: int
+    month: int
+    label: str = ""  # e.g. "Apr 2026"
+    start: date | None = None
+    end: date | None = None
     target_id: UUID | None = None
     code: str = ""
     target_value: float | None = None  # in `currency`; None = no target
@@ -74,14 +78,29 @@ class PlanCell(BaseModel):
     won_count: int = 0
 
 
+class PlanQuarter(BaseModel):
+    """A quarter of a plan row: the sum of its months' targets and its bookings. `target_value` is in
+    `currency` when every month with a target shares one currency, else in USD."""
+
+    quarter: int
+    target_value: float | None = None  # None = no month of the quarter has a target
+    currency: str | None = None
+    target_usd: float | None = None
+    achievement_usd: float = 0
+    achievement_pct: float | None = None
+    won_count: int = 0
+
+
 class PlanRow(BaseModel):
-    """One dimension value across the four quarters of a financial year (annual = sum of quarter targets)."""
+    """One dimension value across a financial year: twelve monthly targets (what planners enter), the four
+    quarters they sum to, and the annual total."""
 
     value_id: UUID
     label: str
     sub: str = ""
     is_active: bool = True
-    quarters: list[PlanCell]
+    months: list[PlanMonth]
+    quarters: list[PlanQuarter]
     annual_target_usd: float | None = None
     annual_achievement_usd: float = 0
     achievement_pct: float | None = None
@@ -90,8 +109,8 @@ class PlanRow(BaseModel):
 
 class PlanCellChange(BaseModel):
     value_id: UUID
-    quarter: int = Field(ge=1, le=4)
-    target_value: float | None = Field(default=None, ge=0)  # None deletes the quarter's target
+    month: int = Field(ge=1, le=12)
+    target_value: float | None = Field(default=None, ge=0)  # None deletes the month's target
     remarks: str | None = None  # applied only when sent
 
 

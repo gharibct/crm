@@ -4,19 +4,37 @@ import Link from "next/link";
 import { Pencil, Plus } from "lucide-react";
 
 import { GatedButton } from "@/components/forms/gated-button";
-import { StatusBadge } from "@/components/forms/status-badge";
-import { attentionFlag, type Account, type AccountSummary } from "@/lib/api/accounts";
+import { Person, SortTh, TD } from "@/components/shared/glass-kit";
+import { attentionFlag, type Account, type AccountSort, type LifecycleStatus } from "@/lib/api/accounts";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
-// Review items 1-6 (design-ideas/customers/Main.dc.html): one lifecycle pill, status only when
-// it isn't Approved, one flag line per attention reason, last interaction as "N days ago", and
-// Log activity / New initiative on every row.
+// Accounts table (UX blue-glass redesign, accounts.html): seven fixed columns, 64px two-line rows, sorting on
+// four headers (each sorts one way, as in the design). Quick actions are Edit and New opportunity.
 
-/** Under the lifecycle pill: the account status when it isn't Approved, else engagement. */
+/** Header key -> list sort and its one direction. Last interaction: most recent first. */
+export const ACCOUNT_LIST_SORTS = {
+  name: { sort: "name", dir: "asc" },
+  open_pipeline: { sort: "open_pipeline", dir: "desc" },
+  customer_value: { sort: "customer_value", dir: "desc" },
+  last_interaction: { sort: "last_interaction", dir: "desc" },
+} as const satisfies Partial<Record<AccountSort, { sort: AccountSort; dir: "asc" | "desc" }>>;
+type ListSortKey = keyof typeof ACCOUNT_LIST_SORTS;
+
+const TAG = "inline-flex h-5 flex-none items-center rounded-badge px-[7px] text-2xs font-semibold tracking-[.01em] whitespace-nowrap";
+const LIFECYCLE_TAG: Record<LifecycleStatus, string> = {
+  Customer: "bg-success-soft text-success",
+  Prospect: "bg-status-prospect-bg text-status-prospect-fg",
+  Lead: "bg-status-lead-bg text-status-lead-fg",
+  Opportunity: "bg-status-opportunity-bg text-status-opportunity-fg",
+};
+
+/** Under the lifecycle tag: the account status when it isn't Approved, else engagement. */
 function statusNote(a: Account): string {
-  if (a.account_status === "Fresh") return "Fresh · not approved";
+  if (a.account_status === "Fresh") return "Fresh · not sent for approval";
+  if (a.account_status === "Pending Approval") return "Waiting for approval";
+  if (a.account_status === "Sent Back") return "Sent back for rework";
   if (a.account_status === "Inactive") return "Inactive";
   return a.engagement_status;
 }
@@ -25,111 +43,144 @@ function LastInteraction({ a }: { a: Account }) {
   if (!a.last_interaction_date) {
     return (
       <>
-        <span className="font-semibold text-ink-muted">Never</span>
-        <div className="text-xs text-ink-muted">No activities logged</div>
+        <div className="text-ink-muted">Never</div>
+        <div className="mt-0.5 text-xs text-ink-muted">No activities logged</div>
       </>
     );
   }
+  // Red follows the backend's quiet-account rule (attention reason), not a threshold of our own.
   const stale = a.attention_reasons.includes("no_recent_interaction");
   const days = a.days_since_interaction;
   return (
     <>
-      <span className={cn("font-semibold", stale ? "text-status-lost-fg" : "text-ink")}>
+      <div className={cn(stale ? "text-danger" : "text-ink-body")}>
         {days === 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`}
-      </span>
-      <div className="text-xs text-ink-muted">{formatDayMonYear(a.last_interaction_date)}</div>
+      </div>
+      <div className="mt-0.5 text-xs text-ink-muted">{formatDayMonYear(a.last_interaction_date)}</div>
     </>
   );
 }
 
 export function AccountsTable({
   accounts,
-  summary,
+  sort,
+  dir,
+  onSort,
   canSell,
-  onLogActivity,
-  onNewInitiative,
+  onEdit,
+  onNewOpportunity,
 }: {
   accounts: Account[];
-  summary: AccountSummary | undefined;
+  sort: AccountSort;
+  dir: "asc" | "desc";
+  onSort: (sort: AccountSort, dir: "asc" | "desc") => void;
   canSell: boolean;
-  onLogActivity: (a: Account) => void;
-  onNewInitiative: (a: Account) => void;
+  onEdit: (a: Account) => void;
+  onNewOpportunity: (a: Account) => void;
 }) {
+  const th = (label: string, key: ListSortKey, extra: { right?: boolean; tip?: string } = {}) => {
+    const s = ACCOUNT_LIST_SORTS[key];
+    return (
+      <SortTh
+        label={label}
+        active={sort === s.sort && dir === s.dir}
+        dir={s.dir}
+        onSort={() => onSort(s.sort, s.dir)}
+        right={extra.right}
+        tip={extra.tip}
+      />
+    );
+  };
+
   return (
-    <div className="overflow-x-auto rounded-lg border border-table-border bg-surface">
-      <table className="w-full min-w-[1040px] text-sm">
-        <thead>
-          <tr className="border-b border-table-head-border bg-table-head-bg text-left text-xs font-bold tracking-wide text-table-head-fg uppercase">
-            <th className="px-3 py-3 pl-4">Account</th>
-            <th className="px-3 py-3">Lifecycle</th>
-            <th className="px-3 py-3">Owner</th>
-            <th className="px-3 py-3 text-right">Open pipeline</th>
-            <th className="px-3 py-3 text-right">Customer value</th>
-            <th className="px-3 py-3">Last interaction</th>
-            <th className="px-3 py-3 pr-4 text-right">Quick actions</th>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[940px] table-fixed border-collapse text-sm">
+        <colgroup>
+          <col className="w-[30%]" />
+          <col className="w-[10%]" />
+          <col className="w-[16%]" />
+          <col className="w-[11%]" />
+          <col className="w-[11%]" />
+          <col className="w-[12%]" />
+          <col className="w-[10%]" />
+        </colgroup>
+        <thead className="border-b border-line">
+          <tr>
+            {th("Account", "name")}
+            <SortTh label="Lifecycle" />
+            <SortTh label="Owner" />
+            {th("Open pipeline", "open_pipeline", { right: true })}
+            {th("Customer value", "customer_value", {
+              right: true,
+              tip: "Confirmed orders only. A won deal whose order is still a draft is flagged on the row instead.",
+            })}
+            {th("Last interaction", "last_interaction")}
+            <SortTh label="Quick actions" right />
           </tr>
         </thead>
-        <tbody className="divide-y divide-table-divider">
+        <tbody>
           {accounts.map((a) => {
-            // Activities and initiatives only take Approved accounts (backend ACCOUNT_NOT_APPROVED).
+            // Activities and opportunities only take Approved accounts (backend ACCOUNT_NOT_APPROVED).
             const notApproved = a.account_status === "Approved" ? null : `${a.account_status} accounts can't be used until they are Approved`;
             return (
-              <tr key={a.id} className="align-top hover:bg-table-row-hover">
-                <td className="min-w-[260px] px-3 py-2.5 pl-4">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link href={`/accounts/${a.id}`} className="font-semibold text-ink hover:text-link hover:underline">{a.name}</Link>
-                    {a.is_strategic ? (
-                      <span className="rounded-full bg-status-opportunity-bg px-1.5 text-[11px] font-bold text-status-opportunity-fg">Strategic</span>
-                    ) : null}
+              <tr key={a.id} className="last:[&>td]:border-b-0 hover:[&>td]:bg-brand-wash/70">
+                <td className={cn(TD, "h-16 py-2.5")}>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Link href={`/accounts/${a.id}`} className="truncate font-medium text-ink hover:text-link hover:underline" title={a.name}>
+                      {a.name}
+                    </Link>
+                    {a.is_strategic ? <span className={cn(TAG, "bg-status-opportunity-bg text-status-opportunity-fg")}>Strategic</span> : null}
                   </div>
-                  <div className="text-xs text-ink-muted">
-                    <span className="font-mono text-[11px]">{a.code}</span>
-                    {" · "}
-                    {[a.account_type, a.vertical_name || "Vertical not set", a.geography_name].filter(Boolean).join(" · ")}
+                  <div className="mt-0.5 truncate text-xs text-ink-muted">
+                    {[a.code, a.account_type, a.vertical_name || "Vertical not set", a.geography_name].filter(Boolean).join(" · ")}
                   </div>
                   {a.attention_reasons.length ? (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {a.attention_reasons.map((r) => (
-                        <span
-                          key={r}
-                          className={cn(
-                            "rounded-full px-2 py-px text-xs font-semibold",
-                            r === "no_recent_interaction" ? "bg-status-lost-bg text-status-lost-fg" : "bg-warning-soft text-warning"
-                          )}
-                        >
-                          {attentionFlag(r, a)}
-                        </span>
-                      ))}
+                    <div className="mt-1 flex min-w-0 flex-wrap gap-1">
+                      {a.attention_reasons.map((r) => {
+                        const text = attentionFlag(r, a);
+                        return (
+                          <span key={r} title={text} className={cn(TAG, "max-w-full truncate bg-warning-soft text-warning")}>
+                            <span className="truncate">{text}</span>
+                          </span>
+                        );
+                      })}
                     </div>
                   ) : null}
                 </td>
-                <td className="px-3 py-2.5">
-                  <StatusBadge value={a.lifecycle_status} />
-                  <div className="mt-0.5 text-xs text-ink-muted">{statusNote(a)}</div>
+                <td className={cn(TD, "h-16 py-2.5")}>
+                  <span className={cn(TAG, LIFECYCLE_TAG[a.lifecycle_status])}>{a.lifecycle_status}</span>
+                  <div className="mt-0.5 truncate text-xs text-ink-muted">{statusNote(a)}</div>
                 </td>
-                <td className="px-3 py-2.5 whitespace-nowrap">{a.owner_name}</td>
-                <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{formatMoney(a.open_pipeline)}</td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(a.customer_value)}</td>
-                <td className="px-3 py-2.5 whitespace-nowrap tabular-nums"><LastInteraction a={a} /></td>
-                <td className="px-3 py-2.5 pr-4 text-right whitespace-nowrap">
-                  <div className="inline-flex gap-1">
+                <td className={cn(TD, "h-16 py-2.5")}>
+                  <Person name={a.owner_name} />
+                </td>
+                <td className={cn(TD, "h-16 py-2.5 text-right tabular-nums")}>
+                  <div className="font-semibold text-ink">{formatMoney(a.open_pipeline)}</div>
+                  {a.open_opportunity_count ? <div className="mt-0.5 text-xs text-ink-muted">{a.open_opportunity_count} open</div> : null}
+                </td>
+                <td className={cn(TD, "h-16 py-2.5 text-right tabular-nums text-ink-body")}>{formatMoney(a.customer_value)}</td>
+                <td className={cn(TD, "h-16 py-2.5 tabular-nums")}>
+                  <LastInteraction a={a} />
+                </td>
+                <td className={cn(TD, "h-16 py-2.5")}>
+                  <div className="flex justify-end gap-1.5">
                     <GatedButton
                       variant="outline"
-                      size="icon-sm"
-                      reason={notApproved}
-                      onClick={() => onLogActivity(a)}
-                      aria-label={`Log activity for ${a.name}`}
-                      title="Log activity"
+                      size="icon"
+                      reason={a.can_edit ? null : "Only the owner, their manager or sales leadership can edit this account"}
+                      onClick={() => onEdit(a)}
+                      aria-label={`Edit ${a.name}`}
+                      title="Edit account"
                     >
-                      <Pencil className="size-3.5" />
+                      <Pencil className="size-4" />
                     </GatedButton>
                     <GatedButton
                       variant="outline"
-                      size="icon-sm"
-                      reason={notApproved ?? (canSell ? null : "Only sales roles create Sales Initiatives")}
-                      onClick={() => onNewInitiative(a)}
-                      aria-label={`New initiative for ${a.name}`}
-                      title="New initiative"
+                      size="icon"
+                      reason={notApproved ?? (canSell ? null : "Only sales roles create Opportunities")}
+                      onClick={() => onNewOpportunity(a)}
+                      aria-label={`New opportunity for ${a.name}`}
+                      title="New opportunity"
                     >
                       <Plus className="size-4" />
                     </GatedButton>
@@ -139,16 +190,6 @@ export function AccountsTable({
             );
           })}
         </tbody>
-        {summary ? (
-          <tfoot>
-            <tr className="border-t-2 border-table-head-border bg-table-head-bg font-semibold">
-              <td className="px-3 py-2.5 pl-4" colSpan={3}>{summary.count} {summary.count === 1 ? "account" : "accounts"}</td>
-              <td className="px-3 py-2.5 text-right font-bold tabular-nums">{formatMoney(summary.open_pipeline)}</td>
-              <td className="px-3 py-2.5 text-right font-bold tabular-nums">{formatMoney(summary.customer_value)}</td>
-              <td colSpan={2} />
-            </tr>
-          </tfoot>
-        ) : null}
       </table>
     </div>
   );

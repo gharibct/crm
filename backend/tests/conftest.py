@@ -20,20 +20,26 @@ from app.crud.users import user_crud  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.accounts import Account, Contact  # noqa: E402
 from app.models.config import AppSettings, Currency, FinancialYear  # noqa: E402
+from app.models.access import (  # noqa: E402
+    CorporateTeam,
+    CorporateTeamMember,
+    SalesOrganization,
+    VisibilityProfile,
+)
 from app.models.sales_structure import (  # noqa: E402
     ClassificationValue,
     ClassificationValueLink,
     Geography,
     Region,
-    SalesTeam,
-    SalesTeamMember,
 )
+from app.models.users import User  # noqa: E402
 from app.schemas.enums import RoleCode  # noqa: E402
 from app.schemas.users import UserCreate  # noqa: E402
+from app.services.access import rebuild_effective_access  # noqa: E402
 from scripts.baseline import seed_baseline  # noqa: E402
 
-# (key, role) - one row per fixture user. seller2 / manager2 exist to prove scoping;
-# geohead is a salesperson who heads the Middle East geography.
+# (key, role) - one row per fixture user. seller2 / manager2 exist to prove scoping; geohead is a salesperson
+# reporting straight to the Sales Head (a peer branch of manager / manager2).
 _USERS = {
     "admin": RoleCode.ADMIN,
     "head": RoleCode.SALES_HEAD,
@@ -46,11 +52,16 @@ _USERS = {
     "finance": RoleCode.FINANCE,
 }
 
+# Sales User -> reporting manager (None = the Sales Head).
+_REPORTS_TO = {"head": None, "manager": "head", "seller": "manager", "manager2": "head", "seller2": "manager2",
+               "geohead": "head"}
+
 # classification code -> [(value code, name, parent value code)]
 _VALUES = {
     "SBU": [("DIGITAL", "Digital", None), ("INFRA", "Infrastructure", None)],
     "PRACTICE": [("AI", "AI & Data", None), ("CLOUD", "Cloud", None)],
-    "OFFERING": [("GENAI", "GenAI Assistant", "AI"), ("MIGRATION", "Cloud Migration", "CLOUD")],
+    "OFFERING": [("GENAI", "GenAI Assistant", None), ("MIGRATION", "Cloud Migration", None)],
+    "PRODUCT": [("MAXIMO", "IBM Maximo", None), ("SAPS4", "SAP S/4HANA", None)],
     "VERTICAL": [("BANKING", "Banking", None), ("ENERGY", "Energy", None)],
 }
 
@@ -59,15 +70,22 @@ _VALUES = {
 async def seeded_db():
     """Fresh schema + baseline config + a small sales world for every test.
 
-    Teams: team_a (manager; member seller), team_b (manager2; member seller2).
-    Geographies: ME (head geohead; regions UAE, Oman) and IN (region India South).
-    Classifications SBU (mandatory), Practice, Offering (filtered by Practice),
+    Sales Organization GLOBAL headed by head: manager -> head, seller -> manager, manager2 -> head,
+    seller2 -> manager2, geohead -> head. Corporate Users: admin (team EXEC, an all-data profile, read-only),
+    presales and finance (no team). Geographies: ME (regions UAE, Oman) and IN (region India South).
+    Classifications SBU (mandatory), Practice, Offering (independent of Practice),
     Vertical with two values each. Currencies USD and INR (1 INR = 0.012 USD). The
     current FY (Apr-Mar). Accounts: 'ABC Bank' (Approved, Banking, ME/UAE, owner
     seller, contact 'Asha Rao') and 'Fresh Co' (Fresh). Yields {key: id}."""
-    async with engine.begin() as conn:
+    async with engine.connect() as conn:
+        # users <-> sales_organizations reference each other (sales_org_id / head_user_id), so the previous test's
+        # rows block DROP TABLE in either order while SQLite enforces FKs. The pragma only applies outside a
+        # transaction, hence connect() + explicit commit.
+        await conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        await conn.commit()
+        await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
 
     ids: dict[str, object] = {}
     async with AsyncSessionLocal() as db:
@@ -97,25 +115,37 @@ async def seeded_db():
         ids["fy"] = fy.id
 
         now = datetime.now(UTC)
-        for key, name, head in (("geo:ME", "Middle East", "geohead"), ("geo:IN", "India", "head")):
-            geo = Geography(id=uuid4(), code=key[4:], name=name, head_id=ids[head], description=None, is_active=True,
+        for key, name in (("geo:ME", "Middle East"), ("geo:IN", "India")):
+            geo = Geography(id=uuid4(), code=key[4:], name=name, description=None, is_active=True,
                             created_by=None, updated_by=None, created_at=now, updated_at=now)
             db.add(geo)
             ids[key] = geo.id
         await db.flush()
         for key, name, geo in (("reg:UAE", "UAE", "geo:ME"), ("reg:OMAN", "Oman", "geo:ME"), ("reg:SOUTH", "India South", "geo:IN")):
-            region = Region(id=uuid4(), code=key[4:], name=name, geography_id=ids[geo], head_id=None, description=None,
+            region = Region(id=uuid4(), code=key[4:], name=name, geography_id=ids[geo], description=None,
                             is_active=True, created_by=None, updated_by=None, created_at=now, updated_at=now)
             db.add(region)
             ids[key] = region.id
-        for key, manager, members in (("team_a", "manager", ["seller"]), ("team_b", "manager2", ["seller2"])):
-            team = SalesTeam(id=uuid4(), code=key.upper(), name=key, manager_id=ids[manager], description=None,
-                             is_active=True, created_at=now, updated_at=now)
-            db.add(team)
-            await db.flush()
-            ids[key] = team.id
-            for member in members:
-                db.add(SalesTeamMember(id=uuid4(), team_id=team.id, user_id=ids[member]))
+        org = SalesOrganization(id=uuid4(), code="GLOBAL", name="Global Sales", head_user_id=ids["head"],
+                                is_active=True, created_at=now, updated_at=now)
+        db.add(org)
+        await db.flush()
+        ids["org"] = org.id
+        for key, boss in _REPORTS_TO.items():
+            user = await db.get(User, ids[key])
+            user.user_type, user.sales_org_id, user.reports_to_id = "SALES", org.id, ids[boss] if boss else None
+        for key in ("admin", "presales", "finance"):
+            (await db.get(User, ids[key])).user_type = "CORPORATE"
+        everything = VisibilityProfile(id=uuid4(), code="DV-ALL", name="Executive Management", hierarchy_visibility=False,
+                                       all_data=True, is_active=True, created_at=now, updated_at=now)
+        db.add(everything)
+        await db.flush()
+        exec_team = CorporateTeam(id=uuid4(), code="EXEC", name="Executive Management", visibility_profile_id=everything.id,
+                                  is_active=True, created_at=now, updated_at=now)
+        db.add(exec_team)
+        await db.flush()
+        db.add(CorporateTeamMember(id=uuid4(), team_id=exec_team.id, user_id=ids["admin"]))
+        ids["profile:all"], ids["team:exec"] = everything.id, exec_team.id
         for cls_code, values in _VALUES.items():
             for order, (code, name, parent) in enumerate(values, start=1):
                 value = ClassificationValue(id=uuid4(), classification_id=ids[f"cls:{cls_code}"], code=code, name=name,
@@ -127,7 +157,7 @@ async def seeded_db():
                     db.add(ClassificationValueLink(id=uuid4(), value_id=value.id, parent_value_id=ids[f"val:{parent}"]))
 
         for key, code, name, status_, vertical in (("account", "ACC-T-1", "ABC Bank", "Approved", "val:BANKING"),
-                                                   ("fresh_account", "ACC-T-2", "Fresh Co", "Fresh", None)):
+                                                   ("fresh_account", "ACC-T-2", "Fresh Co", "Pending Approval", None)):
             account = Account(
                 id=uuid4(), code=code, name=name, owner_id=ids["seller"], account_type_id=None, parent_account_id=None,
                 hq="Dubai", geography_id=ids["geo:ME"], region_id=ids["reg:UAE"],
@@ -135,6 +165,8 @@ async def seeded_db():
                 billing_address=None, description=None, is_strategic=False, account_status=status_,
                 lifecycle_status="Prospect", engagement_status="Active", last_interaction_date=None,
                 verified_customer_since=None, created_by=ids["seller"], created_at=now, updated_at=now,
+                # "Fresh Co" is a not-yet-approved account its creator has sent for approval (the Home queue shows it).
+                submitted_at=now if status_ == "Pending Approval" else None,
             )
             db.add(account)
             ids[key] = account.id
@@ -149,6 +181,7 @@ async def seeded_db():
         await db.flush()
         settings_row = await db.get(AppSettings, base.settings_id)
         settings_row.current_fy_id = fy.id
+        await rebuild_effective_access(db)
         await db.commit()
     return ids
 

@@ -4,7 +4,7 @@ from sqlalchemy import update
 
 from app.core.db import AsyncSessionLocal
 from app.models.engagement import Task
-from app.services.notification_scans import scan_initiatives_past_close, scan_tasks_due
+from app.services.notification_scans import scan_opportunities_past_close, scan_tasks_due
 from tests.helpers import create_opportunity, win
 
 
@@ -70,18 +70,18 @@ async def test_past_close_scan_notifies_owner_of_open_opportunities_only(seller,
     won = await create_opportunity(seller, seeded_db, name="won", expected_close_date=past)
     await win(seller, won["id"], seeded_db)
     async with AsyncSessionLocal() as db:
-        assert await scan_initiatives_past_close(db) == 1
-        assert await scan_initiatives_past_close(db) == 0
+        assert await scan_opportunities_past_close(db) == 1
+        assert await scan_opportunities_past_close(db) == 0
         await db.commit()
     types = [n["type"] for n in (await seller.get("/api/v1/notifications")).json()["items"]]
-    assert types == ["initiative_close_overdue"]
+    assert types == ["opportunity_close_overdue"]
 
 
 async def test_closed_won_notifies_team_manager_and_head(seller, manager, manager2, head, seeded_db):
     si = await create_opportunity(seller, seeded_db)
     await win(seller, si["id"], seeded_db)
     for c in (manager, head):
-        assert [n["type"] for n in (await c.get("/api/v1/notifications")).json()["items"]] == ["initiative_won"]
+        assert [n["type"] for n in (await c.get("/api/v1/notifications")).json()["items"]] == ["opportunity_won"]
     assert (await manager2.get("/api/v1/notifications")).json()["total"] == 0
 
 

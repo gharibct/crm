@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.enums import ContextType, TaskStatus
 
 
-class InitiativeNextStepIn(BaseModel):
-    """Optional update of the initiative's next step from the Log activity drawer. Both
+class NextStepIn(BaseModel):
+    """Optional update of the lead's / opportunity's next step from the Log activity drawer. Both
     values are written as given (an empty next step clears it)."""
 
     next_step: str | None = None
@@ -28,14 +28,15 @@ class ActivityCreate(BaseModel):
     purpose_id: UUID | None = None
     subject: str = Field(min_length=1, max_length=300)
     context_type: ContextType
-    account_id: UUID | None = None  # required for account context; derived for initiative context
-    initiative_id: UUID | None = None
+    account_id: UUID | None = None  # required for account context; derived for lead / opportunity context
+    lead_id: UUID | None = None  # with context lead
+    opportunity_id: UUID | None = None  # with context opportunity
     activity_at: datetime
     contact_ids: list[UUID] = []
     notes: str | None = None
     follow_up_required: bool = False
     # Log activity drawer extras, applied in the same transaction as the activity.
-    initiative_update: InitiativeNextStepIn | None = None
+    next_step_update: NextStepIn | None = None
     follow_up_task: FollowUpTaskIn | None = None
 
 
@@ -89,8 +90,9 @@ class ActivityRead(BaseModel):
     context_type: ContextType
     account_id: UUID
     account_name: str = ""
-    initiative_id: UUID | None = None
-    initiative_label: str = ""
+    lead_id: UUID | None = None
+    opportunity_id: UUID | None = None
+    record_label: str = ""  # "<code> · <name>" of the lead / opportunity
     activity_at: datetime
     owner_id: UUID
     owner_name: str = ""
@@ -99,6 +101,8 @@ class ActivityRead(BaseModel):
     follow_up_required: bool
     task_count: int = 0
     can_edit: bool = False
+    # Why it can't change at all: its opportunity is closed (decision 2026-12-03). None = not locked.
+    locked_reason: str | None = None
     editable_until: datetime | None = None
     created_by: UUID
     created_at: datetime
@@ -109,7 +113,8 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     description: str | None = None
     account_id: UUID | None = None
-    initiative_id: UUID | None = None
+    lead_id: UUID | None = None
+    opportunity_id: UUID | None = None
     source_activity_id: UUID | None = None
     parent_task_id: UUID | None = None
     assignee_id: UUID
@@ -142,8 +147,9 @@ class TaskRead(BaseModel):
     description: str | None = None
     account_id: UUID | None = None
     account_name: str = ""
-    initiative_id: UUID | None = None
-    initiative_label: str = ""
+    lead_id: UUID | None = None
+    opportunity_id: UUID | None = None
+    record_label: str = ""
     source_activity_id: UUID | None = None
     source_activity_label: str = ""
     parent_task_id: UUID | None = None
@@ -160,6 +166,8 @@ class TaskRead(BaseModel):
     days_overdue: int | None = None  # when overdue: whole days past the due date
     can_edit: bool = False  # all fields, reassignment, cancellation
     can_progress: bool = False  # status / remarks (the assignee)
+    # Why it can't change at all: its opportunity is closed (decision 2026-12-03). None = not locked.
+    locked_reason: str | None = None
     created_by: UUID
     created_at: datetime
     updated_by: UUID

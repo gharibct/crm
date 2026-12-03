@@ -12,14 +12,14 @@ import { useUrlFilter } from "@/hooks/use-url-filter";
 import { useReportCatalogue, type ReportInfo } from "@/lib/api/analytics";
 import { cn } from "@/lib/utils";
 
-// Reports catalogue, laid out like the Sales Initiatives list: one card per report group (count, click
+// Reports catalogue, laid out like the Opportunities list: one card per report group (count, click
 // to narrow), a search line, and the reports in a single bordered list under group headings. The
 // catalogue is a short fixed list, so search and grouping run in the browser.
 
 const DOTS = ["bg-group-prospect", "bg-group-lead", "bg-group-opportunity", "bg-brand", "bg-group-opportunity-l2"];
 
 /** What a report can be narrowed by besides the common dashboard filters. */
-const PARAM_LABELS: Record<string, string> = { main_status: "Main Status", state: "State", classification_id: "Classification" };
+const PARAM_LABELS: Record<string, string> = { lead_status: "Lead status", state: "State", classification_id: "Classification" };
 const paramLabel = (p: string) => PARAM_LABELS[p] ?? p.replace(/_id$/, "").replace(/_/g, " ");
 
 function matches(r: ReportInfo, term: string) {
@@ -65,11 +65,11 @@ export function ReportsView() {
                     on ? "border-2 border-brand shadow-[0_1px_0_var(--color-brand)]" : "border border-line hover:border-field-hover-border"
                   )}
                 >
-                  <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-ink">
                     <span aria-hidden className={cn("size-2 rounded-full", c.dot)} />
                     {c.label}
                   </span>
-                  <span className="text-[22px] leading-tight font-bold text-ink tabular-nums">{c.count}</span>
+                  <span className="text-xl leading-tight font-bold text-ink tabular-nums">{c.count}</span>
                   <span className="text-xs text-ink-muted">{c.count === 1 ? "report" : "reports"}</span>
                 </button>
               );
@@ -83,10 +83,10 @@ export function ReportsView() {
           {!shown.length ? (
             <EmptyState>No reports match.</EmptyState>
           ) : (
-            <section aria-label="Reports" className="overflow-hidden rounded-xl border border-line bg-surface">
+            <section aria-label="Reports" className="overflow-hidden rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">
               {groups.filter((g) => shown.some((r) => r.group === g)).map((g) => (
                 <div key={g}>
-                  <h2 className="border-b border-line-soft bg-surface-subtle px-4 py-2 text-[11px] font-semibold tracking-wide text-ink-muted uppercase">
+                  <h2 className="border-b border-line-soft bg-surface-subtle px-4 py-2 text-2xs font-semibold tracking-wide text-ink-muted uppercase">
                     {g} <span className="ml-1 tabular-nums opacity-75">{shown.filter((r) => r.group === g).length}</span>
                   </h2>
                   <ul>
@@ -96,12 +96,12 @@ export function ReportsView() {
                           <FileSpreadsheet className="size-5 shrink-0 text-brand" aria-hidden />
                           <span className="min-w-0 flex-1">
                             <span className="block font-semibold text-ink group-hover:underline">{r.title}</span>
-                            <span className="block text-[13px] text-ink-muted">{r.description}</span>
+                            <span className="block text-sm text-ink-muted">{r.description}</span>
                           </span>
                           {r.params.length ? (
                             <span className="hidden flex-wrap justify-end gap-1 md:flex" title="Report-specific filters">
                               {r.params.map((p) => (
-                                <span key={p} className="rounded-full bg-chip-bg px-2 py-px text-[11px] font-semibold text-chip-fg">{paramLabel(p)}</span>
+                                <span key={p} className="rounded-full bg-chip-bg px-2 py-px text-2xs font-semibold text-chip-fg">{paramLabel(p)}</span>
                               ))}
                             </span>
                           ) : null}

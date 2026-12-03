@@ -19,16 +19,16 @@ export default function LoginPage() {
         />
         <div className="relative w-full">
           <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-white/10 text-white">
+            <div className="flex size-11 items-center justify-center rounded-xl bg-surface/10 text-white">
               <LayoutGrid className="size-6" />
             </div>
             <span className="text-2xl font-bold text-white">{APP_NAME}</span>
           </div>
-          <h1 className="mt-10 text-[42px] leading-[1.2] font-bold tracking-tight text-white">{APP_TAGLINE}</h1>
+          <h1 className="mt-10 text-5xl leading-[1.2] font-bold tracking-tight text-white">{APP_TAGLINE}</h1>
         </div>
       </div>
 
-      <div className="flex flex-1 items-center justify-center overflow-y-auto bg-white px-6 py-12">
+      <div className="flex flex-1 items-center justify-center overflow-y-auto bg-surface px-6 py-12">
         <div className="w-full max-w-md">
           <LoginForm />
         </div>

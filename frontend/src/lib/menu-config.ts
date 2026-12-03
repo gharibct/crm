@@ -3,39 +3,55 @@ import {
   CalendarCheck,
   ClipboardList,
   Contact,
+  Eye,
   FileSpreadsheet,
   Gauge,
+  GitBranch,
+  Grid3x3,
+  Home,
   Layers,
+  Magnet,
   Network,
   Receipt,
   Settings,
+  ShieldCheck,
   Target,
   TrendingUp,
   Users,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 
-import type { RoleCode } from "@/lib/api/auth";
+import { HOME_ROUTE } from "@/lib/app-config";
 
-// Single source for sidebar entries. Add an entry here when you add a screen;
-// `roles` omitted means every signed-in role. The route guard on the backend is
-// the real authorization: hiding a menu entry is only a courtesy.
+// Single source for sidebar entries. Add an entry here when you add a screen. An entry shows when the user's role
+// has its `permission` (backend/app/core/permissions.py; roles are configured in Role Management), so the menu by role
+// is configuration, not code. The route guard on the backend is the real authorization: hiding an entry is a courtesy.
 export type MenuEntry = {
   id: string;
   label: string;
   href: string;
   icon: LucideIcon;
   group: string;
-  roles?: readonly RoleCode[];
+  permission: string;
 };
 
 export const MENU: readonly MenuEntry[] = [
+  {
+    id: "home",
+    label: "Home",
+    href: HOME_ROUTE,
+    icon: Home,
+    group: "Dashboards",
+    permission: "home.view",
+  },
   {
     id: "pipeline",
     label: "Pipeline & Forecast",
     href: "/dashboards/pipeline",
     icon: TrendingUp,
     group: "Dashboards",
+    permission: "pipeline.view",
   },
   {
     id: "performance",
@@ -43,13 +59,31 @@ export const MENU: readonly MenuEntry[] = [
     href: "/dashboards/performance",
     icon: Gauge,
     group: "Dashboards",
+    permission: "performance.view",
   },
   {
-    id: "initiatives",
-    label: "Sales Initiatives",
-    href: "/initiatives",
+    id: "funnel-matrix",
+    label: "Funnel & Performance Matrix",
+    href: "/dashboards/funnel-matrix",
+    icon: Grid3x3,
+    group: "Dashboards",
+    permission: "performance.view",
+  },
+  {
+    id: "leads",
+    label: "Leads",
+    href: "/leads",
+    icon: Magnet,
+    group: "Sales",
+    permission: "lead.view",
+  },
+  {
+    id: "opportunities",
+    label: "Opportunities",
+    href: "/opportunities",
     icon: Layers,
     group: "Sales",
+    permission: "opportunity.view",
   },
   {
     id: "activities",
@@ -57,6 +91,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/activities",
     icon: CalendarCheck,
     group: "Sales",
+    permission: "activity.view",
   },
   {
     id: "tasks",
@@ -64,6 +99,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/tasks",
     icon: ClipboardList,
     group: "Sales",
+    permission: "task.view",
   },
   {
     id: "accounts",
@@ -71,6 +107,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/accounts",
     icon: Building2,
     group: "Customers",
+    permission: "account.view",
   },
   {
     id: "contacts",
@@ -78,6 +115,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/contacts",
     icon: Contact,
     group: "Customers",
+    permission: "contact.view",
   },
   {
     id: "orders",
@@ -85,6 +123,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/orders",
     icon: Receipt,
     group: "Customers",
+    permission: "order.view",
   },
   {
     id: "targets",
@@ -92,6 +131,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/targets",
     icon: Target,
     group: "Plan & report",
+    permission: "target.view",
   },
   {
     id: "reports",
@@ -99,6 +139,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/reports",
     icon: FileSpreadsheet,
     group: "Plan & report",
+    permission: "report.view",
   },
   {
     id: "structure",
@@ -106,6 +147,7 @@ export const MENU: readonly MenuEntry[] = [
     href: "/sales-structure",
     icon: Network,
     group: "Setup",
+    permission: "sales_structure.view",
   },
   {
     id: "admin",
@@ -113,32 +155,64 @@ export const MENU: readonly MenuEntry[] = [
     href: "/admin",
     icon: Settings,
     group: "Setup",
-    roles: ["ADMIN"],
+    permission: "admin.config",
   },
   {
     id: "users",
-    label: "Users",
+    label: "User Management",
     href: "/users",
     icon: Users,
-    group: "Setup",
-    roles: ["ADMIN"],
+    group: "Administration",
+    permission: "admin.users",
+  },
+  {
+    id: "roles",
+    label: "Role Management",
+    href: "/roles",
+    icon: ShieldCheck,
+    group: "Administration",
+    permission: "admin.roles",
+  },
+  {
+    id: "sales-organizations",
+    label: "Sales Organization",
+    href: "/sales-organizations",
+    icon: GitBranch,
+    group: "Administration",
+    permission: "admin.sales_org",
+  },
+  {
+    id: "corporate-teams",
+    label: "Corporate Teams",
+    href: "/corporate-teams",
+    icon: UsersRound,
+    group: "Administration",
+    permission: "admin.corporate_teams",
+  },
+  {
+    id: "visibility-profiles",
+    label: "Data Visibility Profiles",
+    href: "/visibility-profiles",
+    icon: Eye,
+    group: "Administration",
+    permission: "admin.visibility_profiles",
   },
 ];
 
-// Groups whose entries show their icon in the sidebar; the others are plain indented links.
-export const ICON_GROUPS: ReadonlySet<string> = new Set(["Dashboards"]);
+export function menuFor(permissions: readonly string[]): MenuEntry[] {
+  return MENU.filter((entry) => permissions.includes(entry.permission));
+}
 
-export function menuForRole(role: RoleCode | undefined): MenuEntry[] {
-  if (!role) return [];
-  return MENU.filter((entry) => !entry.roles || entry.roles.includes(role));
+/** Landing page after sign-in: the app home when the menu has it, else the first entry. */
+export function homeRouteFor(permissions: readonly string[]): string {
+  const menu = menuFor(permissions);
+  return menu.some((e) => e.href === HOME_ROUTE) ? HOME_ROUTE : (menu[0]?.href ?? HOME_ROUTE);
 }
 
 /** Entries grouped in declaration order, for the sidebar's section headings. */
-export function groupedMenuForRole(
-  role: RoleCode | undefined,
-): { group: string; entries: MenuEntry[] }[] {
+export function groupedMenuFor(permissions: readonly string[]): { group: string; entries: MenuEntry[] }[] {
   const groups: { group: string; entries: MenuEntry[] }[] = [];
-  for (const entry of menuForRole(role)) {
+  for (const entry of menuFor(permissions)) {
     const last = groups[groups.length - 1];
     if (last && last.group === entry.group) last.entries.push(entry);
     else groups.push({ group: entry.group, entries: [entry] });

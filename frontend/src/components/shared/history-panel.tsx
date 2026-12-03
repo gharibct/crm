@@ -37,19 +37,19 @@ export function HistoryPanel({ entityType, entityId, admin = false }: { entityTy
   return (
     <ol className="space-y-3">
       {rows.map((h) => (
-        <li key={h.id} className="rounded-lg border border-line bg-white p-3 text-sm">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <li key={h.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
             <History className="size-3.5" />
-            <span className="font-semibold text-slate-700">{h.action.split(".").pop()?.replaceAll("_", " ")}</span>
+            <span className="font-semibold text-ink-body">{h.action.split(".").pop()?.replaceAll("_", " ")}</span>
             <span>by {h.user_name}</span>
             <span>· {formatDayMonYear(h.created_at)} {new Date(h.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
           </div>
           {Object.keys(h.changes).length ? (
             <ul className="mt-2 space-y-1">
               {Object.entries(h.changes).map(([field, [before, after]]) => (
-                <li key={field} className="text-slate-700">
+                <li key={field} className="text-ink-body">
                   <span className="font-medium">{label(field)}:</span>{" "}
-                  <span className="text-slate-500 line-through">{show(before)}</span> → <span>{show(after)}</span>
+                  <span className="text-ink-muted line-through">{show(before)}</span> → <span>{show(after)}</span>
                 </li>
               ))}
             </ul>
@@ -57,7 +57,7 @@ export function HistoryPanel({ entityType, entityId, admin = false }: { entityTy
           {Object.entries(h.details)
             .filter(([, v]) => v !== null && v !== undefined && v !== "")
             .map(([k, v]) => (
-              <p key={k} className="mt-1 text-xs text-slate-500">
+              <p key={k} className="mt-1 text-xs text-ink-muted">
                 {label(k)}: {show(v)}
               </p>
             ))}

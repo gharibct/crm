@@ -10,18 +10,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 from app.models.mixins import UUIDPrimaryKey
-from app.models.types import CommaSeparatedList
 
 
 class AppSettings(Base, UUIDPrimaryKey):
-    """Single-row table. Role lists hold RoleCode values."""
+    """Single-row table."""
 
     __tablename__ = "app_settings"
 
     company_name: Mapped[str]
     current_fy_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("financial_years.id"))
-    probability_override_roles: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)
-    planning_roles: Mapped[list[str]] = mapped_column(CommaSeparatedList, nullable=True)
     # An Account with no qualifying interaction for this long (and no open order) is Dormant.
     engagement_inactivity_months: Mapped[int]
     # "Need attention": an Approved account with no qualifying interaction for more than this (review A1).
@@ -62,11 +59,11 @@ class SubStage(Base, UUIDPrimaryKey):
     stage_type: Mapped[str]  # schemas.enums.StageType
     funnel_code: Mapped[str | None]  # schemas.enums.FunnelCode, Opportunity sub-stages only
     color: Mapped[str]
-    # Mandatory from this sub-stage onwards (services/initiatives.required_fields).
+    # Mandatory from this sub-stage onwards (services/opportunities.required_fields).
     close_date_required: Mapped[bool]
     business_category_required: Mapped[bool]
     line_items_required: Mapped[bool]
-    # The ACTIVITY_PURPOSE suggested when logging an activity on an initiative in this
+    # The ACTIVITY_PURPOSE suggested when logging an activity on a lead / opportunity in this
     # sub-stage. A suggestion only: any purpose may be chosen.
     activity_purpose_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lookup_values.id"))
     is_active: Mapped[bool]

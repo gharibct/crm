@@ -1,15 +1,14 @@
 import type { FunnelCode, MainStatus, StageType } from "@/lib/api/config";
 import { cn } from "@/lib/utils";
 
-// Status labels for Sales Initiatives (redesign 2026-11): one pill per Main Status,
+// Status labels for Opportunities (redesign 2026-11): one pill per Main Status,
 // recoloured green / orange once the record is closed won / lost, plus sub-stage and
 // funnel-code pills. Every list, card and detail header uses these so the same stage
 // always looks the same.
 
-const PILL = "inline-flex items-center rounded-full px-2 py-px text-[11px] font-semibold whitespace-nowrap";
+const PILL = "inline-flex h-5 items-center rounded-sm px-[7px] text-2xs font-semibold tracking-[.01em] whitespace-nowrap";
 
 const MAIN_TONE: Record<MainStatus, string> = {
-  Prospect: "bg-status-prospect-bg text-status-prospect-fg",
   Lead: "bg-status-lead-bg text-status-lead-fg",
   Opportunity: "bg-status-opportunity-bg text-status-opportunity-fg",
 };
@@ -51,7 +50,7 @@ export function SubStageBadge({
 /** Funnel code (L3 / L2 / L1 / L0 / L0-X / Lost). Nothing for Prospect and Lead stages. */
 export function FunnelCodeBadge({ code, className }: { code: FunnelCode | null | undefined; className?: string }) {
   if (!code) return null;
-  const tone = code === "L0" || code === "L0-X" ? WON : code === "Lost" ? LOST : "bg-status-prospect-bg text-status-prospect-fg";
+  const tone = code === "L0" || code === "L0-X" ? WON : code === "Lost" ? LOST : "rounded-pill bg-ice text-forecast-commit"; // redesign `.code`
   return (
     <span title="Funnel code" className={cn(PILL, "tabular-nums", tone, className)}>
       {code}

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import AsyncSessionLocal
 from app.models.engagement import Task
-from app.models.initiative import SalesInitiative
+from app.models.opportunity import Opportunity
 from app.schemas.enums import TaskStatus
 from app.services import notifications as notify_svc
 from app.services.accounts import pipeline_conditions, recalc_all_engagement, refresh_all_last_interaction
@@ -59,16 +59,16 @@ async def scan_tasks_due(db: AsyncSession, today: date | None = None) -> int:
     return created
 
 
-async def scan_initiatives_past_close(db: AsyncSession, today: date | None = None) -> int:
+async def scan_opportunities_past_close(db: AsyncSession, today: date | None = None) -> int:
     """Open, active Opportunities whose expected close date has passed -> remind the
     owner to update the date or the stage, once per close date."""
     today = today or date.today()
     rows = (
         await db.execute(
-            select(SalesInitiative).where(
+            select(Opportunity).where(
                 *pipeline_conditions(),
-                SalesInitiative.expected_close_date.is_not(None),
-                SalesInitiative.expected_close_date < today,
+                Opportunity.expected_close_date.is_not(None),
+                Opportunity.expected_close_date < today,
             )
         )
     ).scalars().all()
@@ -78,11 +78,11 @@ async def scan_initiatives_past_close(db: AsyncSession, today: date | None = Non
         notification = await notify_svc.notify(
             db,
             recipient_id=si.owner_id,
-            type="initiative_close_overdue",
+            type="opportunity_close_overdue",
             title=f"{si.code} is past its expected close date",
             body=f"{si.name} (expected {si.expected_close_date.isoformat()})",
-            link=f"/initiatives/{si.id}",
-            entity_type="initiative",
+            link=f"/opportunities/{si.id}",
+            entity_type="opportunity",
             entity_id=si.id,
             dedupe_key=f"si-close:{si.id}:{si.expected_close_date.isoformat()}",
         )
@@ -95,7 +95,7 @@ async def run_all_scans() -> dict[str, int]:
     async with AsyncSessionLocal() as db:
         result = {
             "tasks_due": await scan_tasks_due(db),
-            "initiatives_past_close": await scan_initiatives_past_close(db),
+            "opportunities_past_close": await scan_opportunities_past_close(db),
             # Planned activities count once their date has passed (before engagement uses them).
             "last_interaction_changed": await refresh_all_last_interaction(db),
             # Engagement (Active / Dormant) also changes with the passage of time alone.

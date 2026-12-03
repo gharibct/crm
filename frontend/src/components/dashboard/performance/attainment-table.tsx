@@ -1,188 +1,137 @@
-import { EmptyState } from "@/components/forms/empty-state";
+import type * as React from "react";
+
 import type { AttainmentRow } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { Panel } from "../shared/parts";
+import { Card, Legend, Person, ROW, SoWhat, SortTh, TD, pct } from "@/components/shared/glass-kit";
 
-export type AttainmentBy = "teams" | "people";
-
-const TH = "px-3 py-2.5 font-bold";
-
-/** Bookings against each team's (or salesperson's) own target; a team's target rolls up its members'
- *  salesperson targets. A row is "on pace" when its attainment is at least the page's pace (expected by
- *  today ÷ target, so uneven quarterly targets count), else the share of the period elapsed. Selecting a
- *  row filters the page by it. */
+/** Zone 3: bookings against each salesperson's own target (targets are never added together). Salespeople only:
+ *  the By reporting manager tab was removed (user decision 2026-12-02). Sorted by attainment; a row opens its
+ *  closed deals. */
 export function AttainmentTable({
-  by,
-  onBy,
-  teams,
   people,
-  pace,
-  periodLabel,
   selected,
   onPick,
+  empty,
 }: {
-  by: AttainmentBy;
-  onBy: (by: AttainmentBy) => void;
-  teams: AttainmentRow[];
   people: AttainmentRow[];
-  /** Share of the target expected by today, 0–1. */
-  pace: number;
-  periodLabel: string;
-  selected: string | undefined;
-  onPick: (key: string) => void;
+  selected: string | null;
+  onPick: (row: AttainmentRow) => void;
+  empty: React.ReactNode;
 }) {
-  const rows = by === "teams" ? teams : people;
-  const scale = Math.max(
-    1,
-    ...rows.map((r) => (r.target ? r.booked / r.target : 0)),
-  );
+  const att = (u: AttainmentRow) => (u.target ? (u.booked / u.target) * 100 : null);
+  const units = [...people].sort((a, b) => (att(b) ?? -1) - (att(a) ?? -1));
+  const scale = Math.max(100, ...units.map((u) => att(u) ?? 0)) * 1.05;
+  const top = units.find((u) => att(u) != null);
 
   return (
-    <Panel
-      aria-label="Attainment"
-      title={
-        by === "teams" ? "Attainment by team" : "Attainment by salesperson"
+    <Card
+      aria-labelledby="who-h"
+      className="col-span-full px-0 pb-4 sm:px-0"
+      title={<span id="who-h" className="px-5 sm:px-6">Attainment</span>}
+      subtitle={
+        <span className="block px-5 sm:px-6">
+          Bookings against each salesperson&apos;s own target · targets are not added together ·
+          select a row to see its deals
+        </span>
       }
-      subtitle={`Bookings against each ${by === "teams" ? "team" : "salesperson"}'s own target · ${periodLabel} · select a row to filter`}
-      actions={
-        <div
-          role="tablist"
-          className="flex overflow-hidden rounded-lg border border-line"
-        >
-          {(
-            [
-              ["teams", "Teams"],
-              ["people", "Salespeople"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={by === key}
-              onClick={() => onBy(key)}
-              className={cn(
-                "h-8 px-3.5 text-[13px]",
-                by === key
-                  ? "bg-brand font-semibold text-white"
-                  : "bg-surface text-slate-700 hover:bg-table-row-hover",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      aside={
+        <span className="pr-5 sm:pr-6">
+          <Legend items={[["bg-forecast-won", "Met target"], ["bg-perf-below", "Below target"], ["tick", "100%"]]} />
+        </span>
       }
     >
-      {!rows.length ? (
-        <EmptyState>
-          No closed opportunities or targets in this period.
-        </EmptyState>
-      ) : (
-        <div className="-mx-5 -mb-5 overflow-x-auto sm:-mx-6">
-          <table className="w-full min-w-[860px] border-collapse text-[13px]">
-            <thead>
-              <tr className="border-b border-table-head-border bg-table-head-bg text-left text-[11px] tracking-wide text-table-head-fg uppercase">
-                <th className={cn(TH, "pl-6")}>
-                  {by === "teams" ? "Sales team" : "Salesperson"}
-                </th>
-                <th className={cn(TH, "text-right")}>Target</th>
-                <th className={cn(TH, "text-right")}>Booked</th>
-                <th className={cn(TH, "w-[32%]")}>Attainment</th>
-                <th className={cn(TH, "text-right")}>Won / lost</th>
-                <th className={cn(TH, "text-right")}>Win rate</th>
-                <th className={cn(TH, "pr-6 text-right")}>Avg deal</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const ratio = r.target ? r.booked / r.target : null;
-                const fill =
-                  ratio === null
-                    ? ""
-                    : ratio >= 1
-                      ? "bg-perf-met"
-                      : ratio >= pace
-                        ? "bg-perf-progress"
-                        : "bg-perf-below";
-                const tone =
-                  ratio === null
-                    ? "text-ink-muted"
-                    : ratio >= 1
-                      ? "text-success"
-                      : ratio >= pace
-                        ? "text-brand"
-                        : "text-danger";
-                const pickable = Boolean(r.key);
-                return (
-                  <tr
-                    key={r.key || "none"}
-                    onClick={pickable ? () => onPick(r.key) : undefined}
-                    aria-selected={selected === r.key}
-                    className={cn(
-                      "border-t border-table-divider text-ink",
-                      pickable && "cursor-pointer hover:bg-table-row-hover",
-                      selected === r.key && "bg-table-row-hover",
-                    )}
-                  >
-                    <td className="py-2.5 pr-3 pl-6">
-                      <div className="font-semibold">{r.label}</div>
-                      {r.sub ? (
-                        <div className="text-xs text-ink-muted">{r.sub}</div>
-                      ) : null}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-ink-muted tabular-nums">
-                      {r.target === null ? "No target" : formatMoney(r.target)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                      {formatMoney(r.booked)}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {ratio === null ? (
-                        <span className="text-xs text-ink-muted">N/A</span>
-                      ) : (
+      {units.length ? (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] table-fixed border-collapse text-sm">
+              <colgroup>
+                <col className="w-[24%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[24%]" />
+                <col className="w-[10%]" />
+                <col className="w-[8%]" />
+                <col className="w-[10%]" />
+                <col className="w-[4%]" />
+              </colgroup>
+              <thead className="border-b border-line">
+                <tr>
+                  <SortTh label="Salesperson" />
+                  <SortTh label="Target" right />
+                  <SortTh label="Booked" right />
+                  <SortTh label="Attainment" />
+                  <SortTh label="Won / lost" right />
+                  <SortTh label="Win rate" right />
+                  <SortTh label="Avg deal" right />
+                  <th className="first:pl-6 last:pr-6" />
+                </tr>
+              </thead>
+              <tbody>
+                {units.map((u) => {
+                  const a = att(u);
+                  const on = selected === `person:${u.key}`;
+                  const pick = () => u.key && onPick(u);
+                  return (
+                    <tr
+                      key={u.key || "none"}
+                      tabIndex={0}
+                      onClick={pick}
+                      onKeyDown={(e) => e.key === "Enter" && pick()}
+                      className={cn(ROW, on && "[&>td]:bg-info-soft")}
+                    >
+                      <td className={TD}>
+                        <Person name={u.label} sub={u.sub} />
+                      </td>
+                      <td className={cn(TD, "text-right tabular-nums")}>{formatMoney(u.target)}</td>
+                      <td className={cn(TD, "text-right font-semibold text-ink tabular-nums")}>{formatMoney(u.booked)}</td>
+                      <td className={TD}>
                         <div className="flex items-center gap-3">
-                          <div className="relative h-2.5 flex-1 rounded-full bg-bar-track">
-                            <div
-                              className={cn("h-full rounded-full", fill)}
-                              style={{ width: `${(ratio / scale) * 100}%` }}
-                            />
-                            <div
-                              aria-hidden
-                              className="absolute -top-1 -bottom-1 w-0.5 bg-ink"
-                              style={{ left: `${(1 / scale) * 100}%` }}
-                            />
-                          </div>
+                          <span
+                            title={a == null ? "No target" : `${Math.round(a)}% of ${formatMoney(u.target)}`}
+                            className="relative h-3 flex-1 rounded-xs bg-bar-track"
+                          >
+                            {u.booked ? (
+                              <i
+                                className={cn("absolute inset-y-0 left-0 rounded-xs", a != null && a < 100 ? "bg-perf-below" : "bg-forecast-won")}
+                                style={{ width: `${Math.min(((a ?? 0) / scale) * 100, 100).toFixed(1)}%` }}
+                              />
+                            ) : null}
+                            <span aria-hidden className="absolute -top-1 -bottom-1 w-0 border-l-2 border-ink" style={{ left: `${((100 / scale) * 100).toFixed(1)}%` }} />
+                          </span>
                           <span
                             className={cn(
-                              "w-11 text-right font-bold tabular-nums",
-                              tone,
+                              "w-11 text-right text-sm font-semibold tabular-nums",
+                              a == null ? "font-normal text-ink-muted" : a >= 100 ? "text-success-strong" : "text-ink",
                             )}
                           >
-                            {Math.round(ratio * 100)}%
+                            {a == null ? "N/A" : `${Math.round(a)}%`}
                           </span>
                         </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.won} / {r.lost}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.win_rate === null
-                        ? "N/A"
-                        : `${Math.round(r.win_rate)}%`}
-                    </td>
-                    <td className="py-2.5 pr-6 pl-3 text-right tabular-nums">
-                      {formatMoney(r.avg_deal)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      </td>
+                      <td className={cn(TD, "text-right tabular-nums")}>
+                        {u.won} / {u.lost}
+                      </td>
+                      <td className={cn(TD, "text-right tabular-nums")}>{u.won + u.lost ? `${pct(u.won, u.won + u.lost)}%` : "N/A"}</td>
+                      <td className={cn(TD, "text-right tabular-nums")}>{u.avg_deal == null ? "N/A" : formatMoney(u.avg_deal)}</td>
+                      <td className={TD} />
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {top ? (
+            <div className="px-5 sm:px-6">
+              <SoWhat>
+                <b>{top.label}</b> leads at {Math.round(att(top) ?? 0)}% of target.
+              </SoWhat>
+            </div>
+          ) : null}
+        </>
+      ) : (
+        empty
       )}
-    </Panel>
+    </Card>
   );
 }

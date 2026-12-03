@@ -4,10 +4,10 @@ import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
 
 // Mirrors backend/app/schemas/engagement.py: Sales Activities (primary context
-// Account or Sales Initiative) and Tasks.
+// Account, Lead or Opportunity) and Tasks.
 
-export type ContextType = "account" | "initiative";
-export const CONTEXT_LABELS: Record<ContextType, string> = { account: "Account", initiative: "Sales Initiative" };
+export type ContextType = "account" | "lead" | "opportunity";
+export const CONTEXT_LABELS: Record<ContextType, string> = { account: "Account", lead: "Lead", opportunity: "Opportunity" };
 
 export type Activity = {
   id: string;
@@ -20,8 +20,10 @@ export type Activity = {
   context_type: ContextType;
   account_id: string;
   account_name: string;
-  initiative_id: string | null;
-  initiative_label: string;
+  lead_id: string | null;
+  opportunity_id: string | null;
+  /** "<code> · <name>" of the lead / opportunity. */
+  record_label: string;
   activity_at: string;
   owner_id: string;
   owner_name: string;
@@ -30,6 +32,8 @@ export type Activity = {
   follow_up_required: boolean;
   task_count: number;
   can_edit: boolean;
+  /** Why it can't change at all: its opportunity is closed (decision 2026-12-03). */
+  locked_reason: string | null;
   editable_until: string | null;
   created_at: string;
 };
@@ -40,13 +44,14 @@ export type ActivityPayload = {
   subject: string;
   context_type: ContextType;
   account_id?: string | null;
-  initiative_id?: string | null;
+  lead_id?: string | null;
+  opportunity_id?: string | null;
   activity_at: string;
   contact_ids: string[];
   notes?: string | null;
   follow_up_required: boolean;
-  /** Log activity drawer: also update the initiative's next step (same transaction). */
-  initiative_update?: { next_step: string | null; next_follow_up_date: string | null } | null;
+  /** Log activity drawer: also update the lead's / opportunity's next step (same transaction). */
+  next_step_update?: { next_step: string | null; next_follow_up_date: string | null } | null;
   /** Log activity drawer: also create one follow-up task (same transaction). */
   follow_up_task?: { title: string; assignee_id: string; due_date: string; description?: string | null } | null;
 };
@@ -61,8 +66,10 @@ export type Task = {
   description: string | null;
   account_id: string | null;
   account_name: string;
-  initiative_id: string | null;
-  initiative_label: string;
+  lead_id: string | null;
+  opportunity_id: string | null;
+  /** "<code> · <name>" of the lead / opportunity. */
+  record_label: string;
   source_activity_id: string | null;
   source_activity_label: string;
   parent_task_id: string | null;
@@ -81,6 +88,8 @@ export type Task = {
   days_overdue: number | null;
   can_edit: boolean;
   can_progress: boolean;
+  /** Why it can't change at all: its opportunity is closed (decision 2026-12-03). */
+  locked_reason: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -89,7 +98,8 @@ export type TaskPayload = {
   title: string;
   description?: string | null;
   account_id?: string | null;
-  initiative_id?: string | null;
+  lead_id?: string | null;
+  opportunity_id?: string | null;
   source_activity_id?: string | null;
   parent_task_id?: string | null;
   assignee_id: string;
@@ -101,6 +111,8 @@ export type TaskPayload = {
 // Mirrors schemas.enums.TaskView. The Tasks page tiles use mine / given / team_overdue / week / all.
 export type TaskView = "mine" | "mine_open" | "assigned" | "given" | "open" | "overdue" | "team_overdue" | "week" | "done" | "all" | "";
 export type TaskListState = "open" | "closed";
+/** Tasks page table headers (backend schemas.enums.TaskSort): open tasks first, then this column. */
+export type TaskSort = "due" | "title" | "assignee" | "status";
 
 function useInvalidating<V, R>(fn: (v: V) => Promise<R>) {
   const queryClient = useQueryClient();
@@ -142,7 +154,7 @@ export function useActivityFeed(f: UrlFilter, pageSize: number) {
 
 // Mirrors schemas.enums.ActivityWho / ActivityPeriod.
 export type ActivityWho = "mine" | "team" | "all";
-export const ACTIVITY_WHO_LABELS: Record<ActivityWho, string> = { mine: "Mine", team: "My teams", all: "Everyone" };
+export const ACTIVITY_WHO_LABELS: Record<ActivityWho, string> = { mine: "Mine", team: "My team", all: "Everyone" };
 export type ActivityPeriod = "last_60" | "this_week" | "this_month" | "this_quarter" | "custom" | "all";
 export const ACTIVITY_PERIOD_LABELS: Record<ActivityPeriod, string> = {
   last_60: "Last 60 days",
@@ -251,3 +263,8 @@ export const useCreateTask = () => useInvalidating((p: TaskPayload) => api.post<
 export const useUpdateTask = () =>
   useInvalidating(({ id, ...p }: { id: string } & Partial<TaskPayload>) => api.patch<Task>(`/tasks/${id}`, p));
 export const useDeleteTask = () => useInvalidating((id: string) => api.delete<void>(`/tasks/${id}`));
+
+/** Link to an activity's / task's lead or opportunity (null for account-level rows). */
+export function recordHref(r: { lead_id: string | null; opportunity_id: string | null }): string | null {
+  return r.lead_id ? `/leads/${r.lead_id}` : r.opportunity_id ? `/opportunities/${r.opportunity_id}` : null;
+}

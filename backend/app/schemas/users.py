@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from app.schemas.enums import RoleCode
+from app.schemas.enums import UserType
 
 # Minimum local-password length for AUTH_TYPE=password (Admin set-password and
 # the set_password script both enforce it).
@@ -13,9 +13,10 @@ PASSWORD_MIN_LENGTH = 8
 class RoleRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
-    code: RoleCode
+    code: str  # stable key; roles are configuration (Role Management)
     name: str
     description: str | None = None
+    is_active: bool = True
 
 
 class UserBase(BaseModel):
@@ -25,6 +26,11 @@ class UserBase(BaseModel):
     email: str
     role_id: UUID
     is_active: bool = True
+    # Data visibility classification (docs/user-access-data-visibility.md, section 2). None = not yet classified.
+    user_type: UserType | None = None
+    sales_org_id: UUID | None = None
+    reports_to_id: UUID | None = None
+    visibility_profile_id: UUID | None = None
 
 
 class UserCreate(UserBase):
@@ -37,6 +43,11 @@ class UserUpdate(BaseModel):
     email: str | None = None
     role_id: UUID | None = None
     is_active: bool | None = None
+    # Explicit nulls clear these (e.g. a Corporate User has no organization).
+    user_type: UserType | None = None
+    sales_org_id: UUID | None = None
+    reports_to_id: UUID | None = None
+    visibility_profile_id: UUID | None = None
 
 
 class UserRead(UserBase):
@@ -72,8 +83,12 @@ class PasswordChange(BaseModel):
 
 
 class UserSessionRead(UserRead):
-    """Login/me response: UserRead plus the nested role, so the frontend can
-    route and gate the UI right after login. Add per-user scope ids here (e.g.
-    team_ids) when the domain needs them."""
+    """Login/me response: UserRead plus the nested role and its permissions, so the frontend can build the menu
+    and gate actions right after login (the backend still checks every request), and the caller's place in the
+    hierarchy (Home layout, "My team" filters)."""
 
     role: RoleRead
+    permissions: list[str] = []
+    is_org_head: bool = False
+    has_reportees: bool = False
+    whole_org: bool = False  # sees a whole organization (its Sales Head or an all-data grant)

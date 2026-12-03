@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { FilterToolbar, MoreFilterField, SelectFilter, type FilterChip } from "@/components/forms/filter-toolbar";
+import { FilterToolbar, MoreFilterField, pillFilterClass, SelectFilter, type FilterChip } from "@/components/forms/filter-toolbar";
 import { ResourcePicker } from "@/components/forms/resource-picker";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { UrlFilter } from "@/hooks/use-url-filter";
@@ -10,17 +10,18 @@ import { currentFy, useConfig } from "@/lib/api/config";
 import { activeClassifications, classificationValueName, useSalesStructure } from "@/lib/api/sales-structure";
 import { useUsersByIds } from "@/lib/api/users";
 
-const SELLERS = ["SALESPERSON", "SALES_MANAGER", "SALES_HEAD"] as const;
 
-/** The common filters of every report: period (FY + quarter), salesperson and sales team on the line;
+/** The common filters of every report: period (FY + quarter), salesperson and reporting manager on the line;
  *  geography, region and one value per classification under "More filters"; every active filter as a
- *  removable chip (like the Sales Initiatives list). `leading` / `extra` / `extraChips` let the report
+ *  removable chip (like the Opportunities list). `leading` / `extra` / `extraChips` let the report
  *  add its own search and filters to the same toolbar. */
 export function DashFilterBar({
   filter,
   onChange,
   showPeriod = true,
   showReset = true,
+  showMore = true,
+  showManager = true,
   leading,
   extra,
   extraChips = [],
@@ -30,13 +31,17 @@ export function DashFilterBar({
   showPeriod?: boolean;
   // Off when the host screen has its own Reset covering these filters.
   showReset?: boolean;
+  // Off when the report has no use for geography / region / classification filters.
+  showMore?: boolean;
+  // Off when the report has no use for the reporting-manager filter.
+  showManager?: boolean;
   leading?: React.ReactNode;
   extra?: React.ReactNode;
   extraChips?: FilterChip[];
 }) {
   const cfg = useConfig().data;
   const structure = useSalesStructure().data;
-  const owners = useUsersByIds([filter.owner_id]);
+  const owners = useUsersByIds([filter.owner_id, filter.manager_id]);
   const fyId = filter.fy_id || currentFy(cfg)?.id || "";
   const classes = activeClassifications(structure);
   const chosen = Object.fromEntries((filter.cls ?? "").split(",").filter(Boolean).map((p) => p.split(":") as [string, string]));
@@ -53,7 +58,7 @@ export function DashFilterBar({
   const chips: FilterChip[] = [
     filter.quarter && { key: "quarter", label: `Quarter: Q${filter.quarter}`, onRemove: () => set({ quarter: "" }) },
     filter.owner_id && { key: "owner_id", label: `Salesperson: ${owners.data?.find((u) => u.id === filter.owner_id)?.full_name ?? "selected"}`, onRemove: () => set({ owner_id: "" }) },
-    filter.sales_team_id && { key: "sales_team_id", label: `Team: ${nameOf(structure?.teams, filter.sales_team_id)}`, onRemove: () => set({ sales_team_id: "" }) },
+    filter.manager_id && { key: "manager_id", label: `Reporting to: ${owners.data?.find((u) => u.id === filter.manager_id)?.full_name ?? "selected"}`, onRemove: () => set({ manager_id: "" }) },
     filter.geography_id && { key: "geography_id", label: `Geography: ${nameOf(structure?.geographies, filter.geography_id)}`, onRemove: () => set({ geography_id: "", region_id: "" }) },
     filter.region_id && { key: "region_id", label: `Region: ${nameOf(structure?.regions, filter.region_id)}`, onRemove: () => set({ region_id: "" }) },
     ...Object.entries(chosen).map(([clsId, valueId]) => ({
@@ -70,11 +75,12 @@ export function DashFilterBar({
       active={showReset && chips.length > 0}
       onReset={() => onChange({})}
       chips={chips}
-      moreCount={2 + classes.length}
+      moreCount={showMore ? [filter.geography_id, filter.region_id].filter(Boolean).length + Object.keys(chosen).length : 0}
       more={
+        showMore ? (
         <>
           <MoreFilterField label="Geography" htmlFor="f-geo">
-            <NativeSelect id="f-geo" className="h-9 text-sm" value={filter.geography_id ?? ""} onChange={(e) => set({ geography_id: e.target.value, region_id: "" })}>
+            <NativeSelect id="f-geo" className="h-10 text-sm" value={filter.geography_id ?? ""} onChange={(e) => set({ geography_id: e.target.value, region_id: "" })}>
               <option value="">Geography [All]</option>
               {(structure?.geographies ?? []).map((g) => (
                 <option key={g.id} value={g.id}>{g.name}</option>
@@ -82,7 +88,7 @@ export function DashFilterBar({
             </NativeSelect>
           </MoreFilterField>
           <MoreFilterField label="Region" htmlFor="f-region">
-            <NativeSelect id="f-region" className="h-9 text-sm" value={filter.region_id ?? ""} onChange={(e) => set({ region_id: e.target.value })}>
+            <NativeSelect id="f-region" className="h-10 text-sm" value={filter.region_id ?? ""} onChange={(e) => set({ region_id: e.target.value })}>
               <option value="">Region [All]</option>
               {regions.map((r) => (
                 <option key={r.id} value={r.id}>{r.name}</option>
@@ -91,7 +97,7 @@ export function DashFilterBar({
           </MoreFilterField>
           {classes.map((c) => (
             <MoreFilterField key={c.id} label={c.name} htmlFor={`f-cls-${c.id}`}>
-              <NativeSelect id={`f-cls-${c.id}`} className="h-9 text-sm" value={chosen[c.id] ?? ""} onChange={(e) => setCls(c.id, e.target.value)}>
+              <NativeSelect id={`f-cls-${c.id}`} className="h-10 text-sm" value={chosen[c.id] ?? ""} onChange={(e) => setCls(c.id, e.target.value)}>
                 <option value="">{c.name} [All]</option>
                 {c.values.map((v) => (
                   <option key={v.id} value={v.id}>{v.name}</option>
@@ -100,6 +106,7 @@ export function DashFilterBar({
             </MoreFilterField>
           ))}
         </>
+        ) : undefined
       }
     >
       {leading}
@@ -119,14 +126,13 @@ export function DashFilterBar({
         </>
       ) : null}
       <div className="w-52">
-        <ResourcePicker className="h-9 text-sm" value={filter.owner_id || null} onChange={(id) => set({ owner_id: id ?? "" })} roleCodes={SELLERS} placeholder="Salesperson [All]" activeOnly={false} />
+        <ResourcePicker className={pillFilterClass(!!filter.owner_id)} value={filter.owner_id || null} onChange={(id) => set({ owner_id: id ?? "" })} permission="opportunity.create" placeholder="Salesperson [All]" />
       </div>
-      <SelectFilter aria-label="Sales team" value={filter.sales_team_id ?? ""} onChange={(e) => set({ sales_team_id: e.target.value })}>
-        <option value="">Sales team [All]</option>
-        {(structure?.teams ?? []).map((t) => (
-          <option key={t.id} value={t.id}>{t.name}</option>
-        ))}
-      </SelectFilter>
+      {showManager ? (
+        <div className="w-52">
+          <ResourcePicker className={pillFilterClass(!!filter.manager_id)} value={filter.manager_id || null} onChange={(id) => set({ manager_id: id ?? "" })} userType="SALES" placeholder="Reporting manager [All]" />
+        </div>
+      ) : null}
       {extra}
     </FilterToolbar>
   );

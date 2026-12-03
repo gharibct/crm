@@ -1,22 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDown, ArrowUp, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Search } from "lucide-react";
 
-import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
-import { MultiSelectChecklist } from "@/components/forms/multi-select-checklist";
-import { Card, LoadingState, PageShell, ScreenState, Tabs } from "@/components/shared/page-shell";
+import { FormDrawer, useDrawerSave, useRequired } from "@/components/forms/form-drawer";
+import { Field } from "@/components/forms/form-primitives";
+import { Section } from "@/components/forms/form-section";
+import { PagedGrid } from "@/components/forms/paged-grid";
+import { StatusBadge } from "@/components/forms/status-badge";
+import { ListDetail } from "@/components/shared/list-detail";
+import { PillTabs } from "@/components/shared/glass-kit";
+import { Card, LoadingState, PageShell, ScreenState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ROLE_CODES, type RoleCode } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import {
   LOOKUP_CATEGORIES,
   LOOKUP_LABELS,
   MAIN_STATUSES,
+  lookupLabel,
   lookupsOf,
   stagesOf,
   useConfig,
@@ -31,17 +36,26 @@ import {
   useUpdateSettings,
   useUpdateSubStage,
   type ConfigBundle,
+  type Currency,
+  type FinancialYear,
   type FunnelCode,
+  type Lookup,
+  type LookupCategory,
   type MainStatus,
   type SubStage,
 } from "@/lib/api/config";
 import { formatDayMonYear } from "@/lib/format-date";
-import { ROLE_LABELS } from "@/lib/role-labels";
+import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
-import { EditableList } from "./lookup-list";
 
+/** Administration & Configuration, laid out like Sales Classifications (decision 2026-11-23): list + detail
+ *  where there are several groups (sub-stages by Main Status, configurable lists by category), read-only
+ *  paginated grids that never scroll, and every add / edit in a right drawer. Designed by dev
+ *  (docs/UI_REDESIGN.md). */
 type Tab = "stages" | "lists" | "years" | "settings";
 const OPEN_FUNNEL_CODES: FunnelCode[] = ["L3", "L2", "L1"];
+// The filter toolbar inside a card (search + status + add): 65px, passed to PagedGrid as `extra`.
+const TOOLBAR_PX = 65;
 
 export function AdminView() {
   const config = useConfig();
@@ -65,14 +79,16 @@ export function AdminView() {
       title="Administration & Configuration"
       subtitle="Changes apply immediately to forms, filters and reports. Values are deactivated, never deleted, so history is kept. Geographies, regions, teams and classifications live under Sales Structure."
     >
-      <Tabs<Tab>
+      <PillTabs<Tab>
+        label="Configuration areas"
+        className="mb-4"
         tabs={[
-          { id: "stages", label: "Sub-Stages & probabilities" },
-          { id: "lists", label: "Configurable lists" },
-          { id: "years", label: "Financial years" },
-          { id: "settings", label: "Currencies & settings" },
+          { key: "stages", label: "Sub-Stages & probabilities", count: cfg.sub_stages.length },
+          { key: "lists", label: "Configurable lists", count: LOOKUP_CATEGORIES.length },
+          { key: "years", label: "Financial years", count: cfg.financial_years.length },
+          { key: "settings", label: "Currencies & settings" },
         ]}
-        active={tab}
+        value={tab}
         onChange={setTab}
       />
       {tab === "stages" ? <Stages cfg={cfg} /> : null}
@@ -83,43 +99,111 @@ export function AdminView() {
   );
 }
 
+// --- Shared bits -------------------------------------------------------------------
+
 function useRun() {
   const banner = usePageBanner();
   return (p: Promise<unknown>, ok: string) =>
     p.then(
       () => banner.showSuccess(ok),
-      (err) => banner.showError(err instanceof ApiError ? err.message : "Could not save the change.")
+      (err) => banner.showError(err instanceof ApiError ? err.message : "Could not save the change."),
     );
 }
 
-/** Sub-Stages of the three fixed Main Statuses: name, sequence, default probability,
- *  funnel code (Opportunity), active, and fields mandatory from that sub-stage on. */
-function Stages({ cfg }: { cfg: ConfigBundle }) {
+function EditButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <div className="space-y-6">
-      {MAIN_STATUSES.map((status) => (
-        <StageGroup key={status} cfg={cfg} status={status} />
-      ))}
+    <Button variant="ghost" size="icon" aria-label={`Edit ${label}`} onClick={onClick}>
+      <Pencil className="size-4" />
+    </Button>
+  );
+}
+
+const statusCell = (active: boolean) => <StatusBadge value={active ? "Active" : "Inactive"} />;
+const nameCell = (name: string, active: boolean, title?: string | null) => (
+  <span className={cn("block truncate", active ? "text-ink" : "text-ink-muted")} title={title ?? undefined}>
+    {name}
+  </span>
+);
+
+function SearchStatusToolbar({
+  search,
+  onSearch,
+  placeholder,
+  status,
+  onStatus,
+  addLabel,
+  onAdd,
+}: {
+  search: string;
+  onSearch: (v: string) => void;
+  placeholder: string;
+  status: "" | "active" | "inactive";
+  onStatus: (v: "" | "active" | "inactive") => void;
+  addLabel: string;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-line-soft px-5 py-3">
+      <label className="relative flex h-10 min-w-48 flex-1 items-center">
+        <Search className="pointer-events-none absolute left-3 size-4 text-ink-muted" aria-hidden />
+        <Input type="search" aria-label={placeholder} placeholder={placeholder} className="pl-9" value={search} onChange={(e) => onSearch(e.target.value)} />
+      </label>
+      <NativeSelect aria-label="Status" wrapperClassName="w-36" value={status} onChange={(e) => onStatus(e.target.value as "" | "active" | "inactive")}>
+        <option value="">Status [All]</option>
+        <option value="active">Active</option>
+        <option value="inactive">Inactive</option>
+      </NativeSelect>
+      <Button onClick={onAdd}>
+        <Plus className="size-4" /> {addLabel}
+      </Button>
     </div>
   );
 }
+
+function ActiveField({ checked, onChange, disabled, hint }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; hint?: string }) {
+  return (
+    <Field label="Status" hint={hint}>
+      <label className="flex h-11 items-center gap-2 text-sm">
+        <Checkbox checked={checked} disabled={disabled} onCheckedChange={(v) => onChange(v === true)} /> Active
+      </label>
+    </Field>
+  );
+}
+
+// --- Sub-stages ----------------------------------------------------------------------
 
 const MANDATORY_FLAGS = [
   ["close_date_required", "Expected close date"],
   ["business_category_required", "Business category"],
   ["line_items_required", "Line items"],
 ] as const;
+const TERMINAL = new Set(["Closed Won", "Closed Lost"]);
 
-function StageGroup({ cfg, status }: { cfg: ConfigBundle; status: MainStatus }) {
-  const update = useUpdateSubStage();
-  const create = useCreateSubStage();
+/** Sub-Stages of the Lead and Opportunity modules: name, sequence, default probability, funnel code
+ *  (Opportunity), active, fields mandatory from that sub-stage on, and the suggested activity purpose. */
+function Stages({ cfg }: { cfg: ConfigBundle }) {
+  const [status, setStatus] = React.useState<MainStatus>("Lead");
+  return (
+    <ListDetail
+      label="Modules"
+      selectedId={status}
+      onSelect={(id) => setStatus(id as MainStatus)}
+      items={MAIN_STATUSES.map((s) => {
+        const all = stagesOf(cfg, s, { includeInactive: true });
+        return { id: s, label: s, meta: `${all.filter((x) => x.is_active).length} active`, count: all.length };
+      })}
+    >
+      <StageDetail key={status} cfg={cfg} status={status} />
+    </ListDetail>
+  );
+}
+
+function StageDetail({ cfg, status }: { cfg: ConfigBundle; status: MainStatus }) {
   const reorder = useReorderSubStages();
   const run = useRun();
+  const [editing, setEditing] = React.useState<SubStage | "new" | null>(null);
   const stages = stagesOf(cfg, status, { includeInactive: true });
   const openIds = stages.filter((s) => s.stage_type === "open").map((s) => s.id);
-  const [name, setName] = React.useState("");
-  const [probability, setProbability] = React.useState("10");
-  const [funnel, setFunnel] = React.useState<FunnelCode>("L3");
   const opp = status === "Opportunity";
   const move = (id: string, dir: -1 | 1) => {
     const ids = [...openIds];
@@ -129,351 +213,551 @@ function StageGroup({ cfg, status }: { cfg: ConfigBundle; status: MainStatus }) 
     [ids[i], ids[j]] = [ids[j], ids[i]];
     run(reorder.mutateAsync(ids), "Order saved.");
   };
-  const patch = (s: SubStage, p: Partial<SubStage>, ok = "Saved.") => run(update.mutateAsync({ id: s.id, ...p }), ok);
 
   return (
     <Card
       title={`${status} sub-stages`}
-      subtitle={opp ? "Closed Won / Closed Lost are terminal. Funnel codes: L3 early, L2 proposal, L1 negotiation / contract; L0 / L0-X won, Lost." : undefined}
+      subtitle={
+        opp
+          ? "Closed Won / Closed Lost are terminal. Funnel codes: L3 early, L2 proposal, L1 negotiation / contract; L0 / L0-X won, Lost."
+          : "Default probabilities apply on the next stage change."
+      }
+      actions={
+        <Button size="sm" onClick={() => setEditing("new")}>
+          <Plus className="size-3.5" /> Add sub-stage
+        </Button>
+      }
+      bodyClassName="p-0"
     >
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left uppercase [&_th]:px-3">
-            <tr>
-              <th className="py-2">Order</th>
-              <th>Sub-Stage</th>
-              <th>Default probability</th>
-              {opp ? <th>Funnel code</th> : null}
-              {opp ? <th>Mandatory from here</th> : null}
-              <th title="Pre-selected when someone logs an activity on an initiative in this sub-stage">Suggested activity purpose</th>
-              <th>Active</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {stages.map((s) => (
-              <tr key={s.id}>
-                <td className="py-2">
-                  {s.stage_type === "open" ? (
-                    <span className="flex">
-                      <button type="button" aria-label="Move up" onClick={() => move(s.id, -1)} className="text-slate-400 hover:text-slate-700">
-                        <ArrowUp className="size-3.5" />
-                      </button>
-                      <button type="button" aria-label="Move down" onClick={() => move(s.id, 1)} className="text-slate-400 hover:text-slate-700">
-                        <ArrowDown className="size-3.5" />
-                      </button>
-                    </span>
-                  ) : (
-                    <span className="text-xs text-slate-400">terminal</span>
-                  )}
-                </td>
-                <td>
-                  <Input
-                    aria-label="Name"
-                    className="h-9 w-60"
-                    defaultValue={s.name}
-                    onBlur={(e) => e.target.value.trim() && e.target.value !== s.name && patch(s, { name: e.target.value.trim() }, "Renamed.")}
-                  />
-                </td>
-                <td>
-                  <Input
-                    aria-label="Probability"
-                    type="number"
-                    min={0}
-                    max={100}
-                    className="h-9 w-24"
-                    defaultValue={s.probability}
-                    onBlur={(e) => Number(e.target.value) !== s.probability && patch(s, { probability: Number(e.target.value) }, "Default probability saved; it applies on the next stage change.")}
-                  />
-                </td>
-                {opp ? (
-                  <td>
-                    {s.stage_type === "open" ? (
-                      <NativeSelect aria-label="Funnel code" wrapperClassName="w-24" value={s.funnel_code ?? ""} onChange={(e) => patch(s, { funnel_code: e.target.value as FunnelCode })}>
-                        {OPEN_FUNNEL_CODES.map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </NativeSelect>
-                    ) : (
-                      <span className="font-semibold">{s.funnel_code}</span>
-                    )}
-                  </td>
-                ) : null}
-                {opp ? (
-                  <td className="text-xs">
-                    {s.stage_type !== "lost" ? (
-                      <div className="flex flex-col gap-1">
-                        {MANDATORY_FLAGS.map(([key, label]) => (
-                          <label key={key} className="flex items-center gap-1.5">
-                            <Checkbox checked={s[key]} onCheckedChange={(v) => patch(s, { [key]: v === true })} /> {label}
-                          </label>
-                        ))}
-                      </div>
-                    ) : null}
-                  </td>
-                ) : null}
-                <td>
-                  {s.stage_type !== "lost" ? (
-                    <NativeSelect
-                      aria-label="Suggested activity purpose"
-                      wrapperClassName="w-52"
-                      value={s.activity_purpose_id ?? ""}
-                      onChange={(e) => patch(s, { activity_purpose_id: e.target.value || null }, "Suggested purpose saved.")}
-                    >
-                      <option value="">None</option>
-                      {lookupsOf(cfg, "ACTIVITY_PURPOSE", true).filter((l) => l.is_active || l.id === s.activity_purpose_id).map((l) => (
-                        <option key={l.id} value={l.id}>{l.label}</option>
-                      ))}
-                    </NativeSelect>
-                  ) : null}
-                </td>
-                <td>
-                  <Checkbox aria-label="Active" checked={s.is_active} disabled={s.name === "Closed Won" || s.name === "Closed Lost"} onCheckedChange={(v) => patch(s, { is_active: v === true })} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <form
-        className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!name.trim()) return;
-          run(create.mutateAsync({ main_status: status, name: name.trim(), probability: Number(probability), funnel_code: opp ? funnel : null }).then(() => setName("")), "Sub-stage added.");
-        }}
-      >
-        <Field label="New sub-stage" htmlFor={`new-${status}`}>
-          <Input id={`new-${status}`} className="h-9 w-56" value={name} onChange={(e) => setName(e.target.value)} />
+      <PagedGrid
+        rows={stages}
+        rowKey={(s) => s.id}
+        empty="No sub-stages yet."
+        minWidth={opp ? "min-w-[920px]" : "min-w-[640px]"}
+        columns={[
+          {
+            key: "order",
+            header: "Order",
+            width: "w-20",
+            cell: (s) => {
+              if (s.stage_type !== "open") return <span className="text-xs text-ink-muted">terminal</span>;
+              const i = openIds.indexOf(s.id);
+              return (
+                <span className="flex items-center gap-0.5">
+                  <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${s.name} up`} disabled={i === 0 || reorder.isPending} onClick={() => move(s.id, -1)}>
+                    <ArrowUp className="size-3.5" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${s.name} down`} disabled={i === openIds.length - 1 || reorder.isPending} onClick={() => move(s.id, 1)}>
+                    <ArrowDown className="size-3.5" />
+                  </Button>
+                </span>
+              );
+            },
+          },
+          { key: "name", header: "Sub-Stage", cell: (s) => nameCell(s.name, s.is_active, s.description) },
+          { key: "prob", header: "Default probability", width: "w-36", className: "tabular-nums", cell: (s) => `${s.probability}%` },
+          ...(opp
+            ? [
+                { key: "funnel", header: "Funnel code", width: "w-28", className: "font-semibold", cell: (s: SubStage) => s.funnel_code ?? "—" },
+                {
+                  key: "mandatory",
+                  header: "Mandatory from here",
+                  width: "w-56",
+                  cell: (s: SubStage) => {
+                    const on = MANDATORY_FLAGS.filter(([k]) => s[k]).map(([, l]) => l);
+                    return <span className="block truncate text-ink-muted" title={on.join(", ")}>{on.join(", ") || "—"}</span>;
+                  },
+                },
+              ]
+            : []),
+          {
+            key: "purpose",
+            header: "Suggested activity purpose",
+            width: "w-52",
+            cell: (s) => <span className="block truncate text-ink-muted">{s.activity_purpose_id ? lookupLabel(cfg, s.activity_purpose_id) : "—"}</span>,
+          },
+          { key: "status", header: "Status", width: "w-28", cell: (s) => statusCell(s.is_active) },
+          { key: "actions", header: "Actions", width: "w-20", align: "right", cell: (s) => <EditButton label={s.name} onClick={() => setEditing(s)} /> },
+        ]}
+      />
+      {editing ? <StageDrawer cfg={cfg} status={status} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
+    </Card>
+  );
+}
+
+function StageDrawer({ cfg, status, row, onClose }: { cfg: ConfigBundle; status: MainStatus; row: SubStage | null; onClose: () => void }) {
+  const create = useCreateSubStage();
+  const update = useUpdateSubStage();
+  const callbacks = useDrawerSave();
+  const { errors, check } = useRequired();
+  const opp = status === "Opportunity";
+  const type = row?.stage_type ?? "open";
+  const [d, setD] = React.useState({
+    name: row?.name ?? "",
+    description: row?.description ?? "",
+    probability: String(row?.probability ?? 10),
+    funnel_code: (row?.funnel_code ?? "L3") as FunnelCode,
+    close_date_required: row?.close_date_required ?? false,
+    business_category_required: row?.business_category_required ?? false,
+    line_items_required: row?.line_items_required ?? false,
+    activity_purpose_id: row?.activity_purpose_id ?? "",
+    is_active: row?.is_active ?? true,
+  });
+  const purposes = lookupsOf(cfg, "ACTIVITY_PURPOSE", true).filter((l) => l.is_active || l.id === row?.activity_purpose_id);
+  const submit = () => {
+    const p = Number(d.probability);
+    const ok = check({
+      "stage-name": d.name.trim() ? undefined : "Enter a name.",
+      "stage-prob": d.probability !== "" && Number.isInteger(p) && p >= 0 && p <= 100 ? undefined : "Enter a whole number from 0 to 100.",
+    });
+    if (!ok) return;
+    const flags = opp && type !== "lost" ? { close_date_required: d.close_date_required, business_category_required: d.business_category_required, line_items_required: d.line_items_required } : {};
+    const base = { name: d.name.trim(), description: d.description.trim() || null, probability: p, ...flags };
+    const funnel = opp && type === "open" ? { funnel_code: d.funnel_code } : {};
+    if (row) {
+      update.mutate(
+        { id: row.id, ...base, ...funnel, ...(type !== "lost" ? { activity_purpose_id: d.activity_purpose_id || null } : {}), ...(TERMINAL.has(row.name) ? {} : { is_active: d.is_active }) },
+        callbacks(onClose, "Sub-stage saved. A new default probability applies on the next stage change."),
+      );
+    } else {
+      create.mutate({ main_status: status, ...base, funnel_code: opp ? d.funnel_code : null }, callbacks(onClose, "Sub-stage added."));
+    }
+  };
+  return (
+    <FormDrawer
+      title={row ? `Edit ${row.name}` : `New ${status} sub-stage`}
+      description={row ? undefined : "New sub-stages are open stages, added at the end of the sequence; reorder them from the grid."}
+      onClose={onClose}
+      pending={create.isPending || update.isPending}
+      onSubmit={submit}
+    >
+      <Section title="Sub-stage">
+        <Field label="Name" htmlFor="stage-name" required error={errors["stage-name"]}>
+          <Input id="stage-name" className="h-11" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
         </Field>
-        <Field label="Probability" htmlFor={`prob-${status}`}>
-          <Input id={`prob-${status}`} type="number" min={0} max={100} className="h-9 w-24" value={probability} onChange={(e) => setProbability(e.target.value)} />
+        <Field label="Default probability (%)" htmlFor="stage-prob" required error={errors["stage-prob"]}>
+          <Input id="stage-prob" type="number" min={0} max={100} className="h-11" value={d.probability} onChange={(e) => setD({ ...d, probability: e.target.value })} />
         </Field>
-        {opp ? (
-          <Field label="Funnel code" htmlFor={`fun-${status}`}>
-            <NativeSelect id={`fun-${status}`} wrapperClassName="w-24" value={funnel} onChange={(e) => setFunnel(e.target.value as FunnelCode)}>
+        {opp && type === "open" ? (
+          <Field label="Funnel code" htmlFor="stage-funnel">
+            <NativeSelect id="stage-funnel" value={d.funnel_code} onChange={(e) => setD({ ...d, funnel_code: e.target.value as FunnelCode })}>
               {OPEN_FUNNEL_CODES.map((c) => (
-                <option key={c} value={c}>{c}</option>
+                <option key={c} value={c}>
+                  {c}
+                </option>
               ))}
             </NativeSelect>
           </Field>
         ) : null}
-        <Button type="submit" size="sm" className="h-9" disabled={!name.trim()}>
-          <Plus className="size-3.5" /> Add
-        </Button>
-      </form>
-    </Card>
+        {row ? (
+          <ActiveField
+            checked={d.is_active}
+            onChange={(v) => setD({ ...d, is_active: v })}
+            disabled={TERMINAL.has(row.name)}
+            hint={TERMINAL.has(row.name) ? "Closed Won and Closed Lost are always active." : undefined}
+          />
+        ) : null}
+        {row && type !== "lost" ? (
+          <Field label="Suggested activity purpose" htmlFor="stage-purpose" hint="Pre-selected when someone logs an activity on an opportunity in this sub-stage.">
+            <NativeSelect id="stage-purpose" value={d.activity_purpose_id} onChange={(e) => setD({ ...d, activity_purpose_id: e.target.value })}>
+              <option value="">None</option>
+              {purposes.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
+        <Field label="Description" htmlFor="stage-desc" className="col-span-2">
+          <Input id="stage-desc" className="h-11" value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} />
+        </Field>
+        {opp && type !== "lost" ? (
+          <Field label="Mandatory from this sub-stage on" className="col-span-2">
+            <div className="flex flex-col gap-2 text-sm">
+              {MANDATORY_FLAGS.map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2">
+                  <Checkbox checked={d[key]} onCheckedChange={(v) => setD({ ...d, [key]: v === true })} /> {label}
+                </label>
+              ))}
+            </div>
+          </Field>
+        ) : null}
+      </Section>
+    </FormDrawer>
   );
 }
+
+// --- Configurable lists ----------------------------------------------------------------
+
+const LIST_NOTES: Partial<Record<LookupCategory, string>> = {
+  ACTIVITY_TYPE: "Interaction types update an account's Last Interaction Date (internal meetings do not).",
+  CONTACT_ROLE: "An Approved account with no Active contact in a key role is flagged on Contacts.",
+};
+// The yes/no flag a category carries, shown as a grid column and a drawer checkbox.
+const LIST_FLAG: Partial<Record<LookupCategory, { key: "is_interaction" | "is_key_role"; header: string; label: string }>> = {
+  ACTIVITY_TYPE: { key: "is_interaction", header: "Interaction", label: "Counts as a customer interaction" },
+  CONTACT_ROLE: { key: "is_key_role", header: "Key role", label: "Key role" },
+};
 
 function Lists({ cfg }: { cfg: ConfigBundle }) {
-  const create = useCreateLookup();
-  const update = useUpdateLookup();
-  const run = useRun();
+  const [category, setCategory] = React.useState<LookupCategory>(LOOKUP_CATEGORIES[0]);
   return (
-    <div className="grid gap-6 xl:grid-cols-2">
-      {LOOKUP_CATEGORIES.map((category) => (
-        <Card key={category} title={LOOKUP_LABELS[category]} subtitle={category === "ACTIVITY_TYPE" ? "Interaction types update an account's Last Interaction Date (internal meetings do not)." : undefined}>
-          <EditableList
-            rows={lookupsOf(cfg, category, true)}
-            onRename={(r, label) => update.mutateAsync({ id: r.id, label })}
-            onToggle={(r, active) => update.mutateAsync({ id: r.id, is_active: active })}
-            onAdd={(label) => create.mutateAsync({ category, label, is_interaction: category === "ACTIVITY_TYPE" })}
-          />
-          {category === "CONTACT_ROLE" ? (
-            <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-100 pt-3 text-xs">
-              {lookupsOf(cfg, category, true).map((l) => (
-                <label key={l.id} className="flex items-center gap-1.5">
-                  <Checkbox checked={l.is_key_role} onCheckedChange={(v) => run(update.mutateAsync({ id: l.id, is_key_role: v === true }), "Saved.")} />
-                  {l.label} is a key role
-                </label>
-              ))}
-              <p className="w-full text-slate-500">An Approved account with no Active contact in a key role is flagged on Contacts.</p>
-            </div>
-          ) : null}
-          {category === "ACTIVITY_TYPE" ? (
-            <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-100 pt-3 text-xs">
-              {lookupsOf(cfg, category, true).map((l) => (
-                <label key={l.id} className="flex items-center gap-1.5">
-                  <Checkbox checked={l.is_interaction} onCheckedChange={(v) => run(update.mutateAsync({ id: l.id, is_interaction: v === true }), "Saved.")} />
-                  {l.label} counts as interaction
-                </label>
-              ))}
-            </div>
-          ) : null}
-        </Card>
-      ))}
-    </div>
+    <ListDetail
+      label="Configurable lists"
+      selectedId={category}
+      onSelect={(id) => setCategory(id as LookupCategory)}
+      items={LOOKUP_CATEGORIES.map((c) => {
+        const rows = lookupsOf(cfg, c, true);
+        return { id: c, label: LOOKUP_LABELS[c], meta: `${rows.filter((r) => r.is_active).length} active`, count: rows.length };
+      })}
+    >
+      <ListDetailCard key={category} cfg={cfg} category={category} />
+    </ListDetail>
   );
 }
 
-function Settings({ cfg }: { cfg: ConfigBundle }) {
-  const save = useUpdateSettings();
-  const createCurrency = useCreateCurrency();
-  const updateCurrency = useUpdateCurrency();
-  const run = useRun();
-  const s = cfg.settings;
-  const [company, setCompany] = React.useState(s.company_name);
-  const [months, setMonths] = React.useState(String(s.engagement_inactivity_months));
-  const [staleDays, setStaleDays] = React.useState(String(s.account_stale_days));
-  const [overrideRoles, setOverrideRoles] = React.useState<string[]>(s.probability_override_roles);
-  const [planningRoles, setPlanningRoles] = React.useState<string[]>(s.planning_roles);
-  const [code, setCode] = React.useState("");
-  const [symbol, setSymbol] = React.useState("");
-  const [rate, setRate] = React.useState("");
-  const roleOptions = ROLE_CODES.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
+function ListDetailCard({ cfg, category }: { cfg: ConfigBundle; category: LookupCategory }) {
+  const [search, setSearch] = React.useState("");
+  const [status, setStatus] = React.useState<"" | "active" | "inactive">("");
+  const [editing, setEditing] = React.useState<Lookup | "new" | null>(null);
+  const all = lookupsOf(cfg, category, true);
+  const flag = LIST_FLAG[category];
+  const term = search.trim().toLowerCase();
+  const rows = all.filter((l) => (!term || l.label.toLowerCase().includes(term)) && (!status || (status === "active") === l.is_active));
+  const label = LOOKUP_LABELS[category];
 
   return (
-    <div className="grid gap-6 xl:grid-cols-2">
-      <Card title="Application settings">
-        <div className="space-y-4">
-          <Field label="Company name" htmlFor="set-company">
-            <Input id="set-company" className="h-11" value={company} onChange={(e) => setCompany(e.target.value)} />
-          </Field>
-          <Field label="Inactivity threshold (months)" htmlFor="set-months" hint="No qualifying interaction and no open order for this long makes an account Dormant.">
-            <Input id="set-months" type="number" min={1} max={60} className="h-11 w-32" value={months} onChange={(e) => setMonths(e.target.value)} />
-          </Field>
-          <Field label="Account stale after (days)" htmlFor="set-stale" hint="An Approved account with no customer interaction for longer than this needs attention on Accounts.">
-            <Input id="set-stale" type="number" min={1} max={365} className="h-11 w-32" value={staleDays} onChange={(e) => setStaleDays(e.target.value)} />
-          </Field>
-          <Field label="Roles allowed to override the default probability" hint="A justification is always mandatory.">
-            <MultiSelectChecklist options={roleOptions} value={overrideRoles} onChange={setOverrideRoles} emptyLabel="" />
-          </Field>
-          <Field label="Planning roles (create and revise targets)" hint="Sales Managers are limited to their own teams and team members.">
-            <MultiSelectChecklist options={roleOptions} value={planningRoles} onChange={setPlanningRoles} emptyLabel="" />
-          </Field>
-          <Button
-            disabled={save.isPending || !company.trim() || !(Number(months) >= 1)}
-            onClick={() =>
-              run(
-                save.mutateAsync({
-                  company_name: company.trim(),
-                  engagement_inactivity_months: Number(months),
-                  account_stale_days: Number(staleDays),
-                  probability_override_roles: overrideRoles as RoleCode[],
-                  planning_roles: planningRoles as RoleCode[],
-                }),
-                "Settings saved."
-              )
-            }
-          >
-            {save.isPending ? <ButtonSpinner /> : null} Save settings
-          </Button>
-        </div>
-      </Card>
-      <Card title="Currencies & exchange rates" subtitle={`All dashboard, report, target and Customer Value figures are in ${s.reporting_currency}. Rate = USD per 1 unit.`}>
-        <div className="space-y-2">
-          {cfg.currencies.map((c) => (
-            <div key={c.id} className="flex items-center gap-2">
-              <span className="w-14 font-semibold">{c.code}</span>
-              <Input aria-label="Symbol" className="h-9 w-20" defaultValue={c.symbol} onBlur={(e) => e.target.value && e.target.value !== c.symbol && run(updateCurrency.mutateAsync({ id: c.id, symbol: e.target.value }), "Saved.")} />
-              <Input
-                aria-label="Rate to USD"
-                type="number"
-                step="any"
-                min={0}
-                className="h-9 flex-1"
-                defaultValue={c.rate_to_usd}
-                disabled={c.code === s.reporting_currency}
-                onBlur={(e) => Number(e.target.value) > 0 && Number(e.target.value) !== c.rate_to_usd && run(updateCurrency.mutateAsync({ id: c.id, rate_to_usd: Number(e.target.value) }), "Rate saved.")}
-              />
-              <label className="flex items-center gap-1.5 text-xs">
-                <Checkbox checked={c.is_active} disabled={c.code === s.reporting_currency} onCheckedChange={(v) => run(updateCurrency.mutateAsync({ id: c.id, is_active: v === true }), "Saved.")} /> Active
-              </label>
-            </div>
-          ))}
-        </div>
-        <form
-          className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (code.trim().length !== 3 || !symbol || !(Number(rate) > 0)) return;
-            run(createCurrency.mutateAsync({ code: code.trim(), symbol, rate_to_usd: Number(rate) }).then(() => (setCode(""), setSymbol(""), setRate(""))), "Currency added.");
-          }}
-        >
-          <Field label="Code" htmlFor="cur-code">
-            <Input id="cur-code" className="h-9 w-20" maxLength={3} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
-          </Field>
-          <Field label="Symbol" htmlFor="cur-symbol">
-            <Input id="cur-symbol" className="h-9 w-20" value={symbol} onChange={(e) => setSymbol(e.target.value)} />
-          </Field>
-          <Field label="USD per unit" htmlFor="cur-rate">
-            <Input id="cur-rate" type="number" step="any" className="h-9 w-32" value={rate} onChange={(e) => setRate(e.target.value)} />
-          </Field>
-          <Button type="submit" size="sm" className="h-9" disabled={code.trim().length !== 3 || !symbol || !(Number(rate) > 0)}>
-            <Plus className="size-3.5" /> Add
-          </Button>
-        </form>
-      </Card>
-    </div>
-  );
-}
-
-function Years({ cfg }: { cfg: ConfigBundle }) {
-  const create = useCreateFinancialYear();
-  const update = useUpdateFinancialYear();
-  const settings = useUpdateSettings();
-  const run = useRun();
-  const [label, setLabel] = React.useState("");
-  const [start, setStart] = React.useState("");
-  const [end, setEnd] = React.useState("");
-  return (
-    <Card title="Financial years" subtitle="Quarters are four consecutive three-month periods from the start date.">
-      <div className="overflow-x-auto rounded-lg border border-table-border">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-table-head-border bg-table-head-bg text-left text-xs font-bold tracking-wide text-table-head-fg uppercase">
-              <th className="px-3 py-2">Label</th>
-              <th className="px-3 py-2">Start</th>
-              <th className="px-3 py-2">End</th>
-              <th className="px-3 py-2">Active</th>
-              <th className="px-3 py-2">Current</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-table-divider">
-            {cfg.financial_years.map((f) => (
-              <tr key={f.id} className="bg-white">
-                <td className="px-3 py-2 font-semibold">{f.label}</td>
-                <td className="px-3 py-2">{formatDayMonYear(f.start_date)}</td>
-                <td className="px-3 py-2">{formatDayMonYear(f.end_date)}</td>
-                <td className="px-3 py-2">
-                  <Checkbox aria-label="Active" checked={f.is_active} onCheckedChange={(v) => run(update.mutateAsync({ id: f.id, is_active: v === true }), "Saved.")} />
-                </td>
-                <td className="px-3 py-2">
-                  {cfg.settings.current_fy_id === f.id ? (
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Current</span>
-                  ) : (
-                    <button type="button" className="text-xs font-semibold text-link hover:underline" onClick={() => run(settings.mutateAsync({ current_fy_id: f.id }), `${f.label} set as current.`)}>
-                      Set current
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <form
-        className="mt-4 flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!label.trim() || !start || !end) return;
-          run(create.mutateAsync({ label: label.trim(), start_date: start, end_date: end }).then(() => (setLabel(""), setStart(""), setEnd(""))), "Financial year added.");
-        }}
-      >
-        <Field label="Label" htmlFor="fy-label">
-          <Input id="fy-label" className="h-9 w-32" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="FY28-29" />
-        </Field>
-        <Field label="Start" htmlFor="fy-start">
-          <Input id="fy-start" type="date" className="h-9" value={start} onChange={(e) => setStart(e.target.value)} />
-        </Field>
-        <Field label="End" htmlFor="fy-end">
-          <Input id="fy-end" type="date" className="h-9" value={end} onChange={(e) => setEnd(e.target.value)} />
-        </Field>
-        <Button type="submit" size="sm" className="h-9" disabled={!label.trim() || !start || !end}>
-          <Plus className="size-3.5" /> Add year
-        </Button>
-      </form>
+    <Card
+      title={label}
+      subtitle={[LIST_NOTES[category], `${all.filter((l) => l.is_active).length} active of ${all.length}`].filter(Boolean).join(" · ")}
+      bodyClassName="p-0"
+    >
+      <SearchStatusToolbar
+        search={search}
+        onSearch={setSearch}
+        placeholder={`Search ${all.length} values`}
+        status={status}
+        onStatus={setStatus}
+        addLabel="Add value"
+        onAdd={() => setEditing("new")}
+      />
+      <PagedGrid
+        rows={rows}
+        rowKey={(l) => l.id}
+        empty={all.length ? "No values match." : "No values yet."}
+        extra={TOOLBAR_PX}
+        resetKey={`${term}|${status}`}
+        minWidth="min-w-[520px]"
+        columns={[
+          { key: "label", header: "Label", cell: (l) => nameCell(l.label, l.is_active, l.description) },
+          ...(flag ? [{ key: "flag", header: flag.header, width: "w-32", cell: (l: Lookup) => (l[flag.key] ? "Yes" : "No") }] : []),
+          { key: "status", header: "Status", width: "w-28", cell: (l) => statusCell(l.is_active) },
+          { key: "actions", header: "Actions", width: "w-20", align: "right", cell: (l) => <EditButton label={l.label} onClick={() => setEditing(l)} /> },
+        ]}
+      />
+      {editing ? <LookupDrawer category={category} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
     </Card>
   );
 }
 
+function LookupDrawer({ category, row, onClose }: { category: LookupCategory; row: Lookup | null; onClose: () => void }) {
+  const create = useCreateLookup();
+  const update = useUpdateLookup();
+  const callbacks = useDrawerSave();
+  const { errors, check } = useRequired();
+  const flag = LIST_FLAG[category];
+  const [d, setD] = React.useState({
+    label: row?.label ?? "",
+    description: row?.description ?? "",
+    is_active: row?.is_active ?? true,
+    // New activity types count as interactions unless unticked (the previous add box did the same).
+    flag: row ? (flag ? row[flag.key] : false) : category === "ACTIVITY_TYPE",
+  });
+  const submit = () => {
+    if (!check({ "lookup-label": d.label.trim() ? undefined : "Enter a label." })) return;
+    const body = { label: d.label.trim(), description: d.description.trim() || null, ...(flag ? { [flag.key]: d.flag } : {}) };
+    if (row) update.mutate({ id: row.id, ...body, is_active: d.is_active }, callbacks(onClose, "Saved. Existing records show the new label."));
+    else create.mutate({ category, ...body }, callbacks(onClose, `Added “${body.label}”.`));
+  };
+  return (
+    <FormDrawer
+      title={row ? `Edit ${row.label}` : `New ${LOOKUP_LABELS[category].toLowerCase()} value`}
+      description={LIST_NOTES[category] ?? "Values are deactivated, never deleted, so history is kept."}
+      onClose={onClose}
+      pending={create.isPending || update.isPending}
+      onSubmit={submit}
+    >
+      <Section title="Value">
+        <Field label="Label" htmlFor="lookup-label" required error={errors["lookup-label"]}>
+          <Input id="lookup-label" className="h-11" value={d.label} onChange={(e) => setD({ ...d, label: e.target.value })} />
+        </Field>
+        {row ? <ActiveField checked={d.is_active} onChange={(v) => setD({ ...d, is_active: v })} /> : null}
+        {flag ? (
+          <Field label={flag.header}>
+            <label className="flex h-11 items-center gap-2 text-sm">
+              <Checkbox checked={d.flag} onCheckedChange={(v) => setD({ ...d, flag: v === true })} /> {flag.label}
+            </label>
+          </Field>
+        ) : null}
+        <Field label="Description" htmlFor="lookup-desc" className="col-span-2">
+          <Input id="lookup-desc" className="h-11" value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} />
+        </Field>
+      </Section>
+    </FormDrawer>
+  );
+}
+
+// --- Financial years -------------------------------------------------------------------
+
+function Years({ cfg }: { cfg: ConfigBundle }) {
+  const settings = useUpdateSettings();
+  const run = useRun();
+  const [editing, setEditing] = React.useState<FinancialYear | "new" | null>(null);
+  return (
+    <Card
+      title="Financial years"
+      subtitle="Quarters are four consecutive three-month periods from the start date. The current year drives dashboards and targets."
+      actions={
+        <Button size="sm" onClick={() => setEditing("new")}>
+          <Plus className="size-3.5" /> Add financial year
+        </Button>
+      }
+      bodyClassName="p-0"
+    >
+      <PagedGrid
+        rows={cfg.financial_years}
+        rowKey={(f) => f.id}
+        empty="No financial years yet."
+        columns={[
+          { key: "label", header: "Label", cell: (f) => <span className="font-semibold">{nameCell(f.label, f.is_active)}</span> },
+          { key: "start", header: "Start", width: "w-36", cell: (f) => formatDayMonYear(f.start_date) },
+          { key: "end", header: "End", width: "w-36", cell: (f) => formatDayMonYear(f.end_date) },
+          { key: "status", header: "Status", width: "w-28", cell: (f) => statusCell(f.is_active) },
+          {
+            key: "current",
+            header: "Current",
+            width: "w-32",
+            cell: (f) =>
+              cfg.settings.current_fy_id === f.id ? (
+                <StatusBadge value="Current" />
+              ) : (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto px-0"
+                  disabled={settings.isPending}
+                  onClick={() => run(settings.mutateAsync({ current_fy_id: f.id }), `${f.label} set as current.`)}
+                >
+                  Set current
+                </Button>
+              ),
+          },
+          { key: "actions", header: "Actions", width: "w-20", align: "right", cell: (f) => <EditButton label={f.label} onClick={() => setEditing(f)} /> },
+        ]}
+      />
+      {editing ? <YearDrawer row={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
+    </Card>
+  );
+}
+
+function YearDrawer({ row, onClose }: { row: FinancialYear | null; onClose: () => void }) {
+  const create = useCreateFinancialYear();
+  const update = useUpdateFinancialYear();
+  const callbacks = useDrawerSave();
+  const { errors, check } = useRequired();
+  const [d, setD] = React.useState({ label: row?.label ?? "", start_date: row?.start_date ?? "", end_date: row?.end_date ?? "", is_active: row?.is_active ?? true });
+  const submit = () => {
+    const ok = check({
+      "fy-label": d.label.trim() ? undefined : "Enter a label.",
+      "fy-start": d.start_date ? undefined : "Choose the start date.",
+      "fy-end": !d.end_date ? "Choose the end date." : d.start_date && d.end_date <= d.start_date ? "The end date must be after the start date." : undefined,
+    });
+    if (!ok) return;
+    const body = { label: d.label.trim(), start_date: d.start_date, end_date: d.end_date };
+    if (row) update.mutate({ id: row.id, ...body, is_active: d.is_active }, callbacks(onClose, "Financial year saved."));
+    else create.mutate(body, callbacks(onClose, "Financial year added."));
+  };
+  return (
+    <FormDrawer
+      title={row ? `Edit ${row.label}` : "New financial year"}
+      description="Quarters are four consecutive three-month periods from the start date."
+      onClose={onClose}
+      pending={create.isPending || update.isPending}
+      onSubmit={submit}
+    >
+      <Section title="Financial year">
+        <Field label="Label" htmlFor="fy-label" required error={errors["fy-label"]}>
+          <Input id="fy-label" className="h-11" placeholder="FY28-29" value={d.label} onChange={(e) => setD({ ...d, label: e.target.value })} />
+        </Field>
+        {row ? <ActiveField checked={d.is_active} onChange={(v) => setD({ ...d, is_active: v })} /> : <div />}
+        <Field label="Start" htmlFor="fy-start" required error={errors["fy-start"]}>
+          <Input id="fy-start" type="date" className="h-11" value={d.start_date} onChange={(e) => setD({ ...d, start_date: e.target.value })} />
+        </Field>
+        <Field label="End" htmlFor="fy-end" required error={errors["fy-end"]}>
+          <Input id="fy-end" type="date" className="h-11" value={d.end_date} onChange={(e) => setD({ ...d, end_date: e.target.value })} />
+        </Field>
+      </Section>
+    </FormDrawer>
+  );
+}
+
+// --- Currencies & settings ---------------------------------------------------------------
+
+function Settings({ cfg }: { cfg: ConfigBundle }) {
+  const [editingSettings, setEditingSettings] = React.useState(false);
+  const [editing, setEditing] = React.useState<Currency | "new" | null>(null);
+  const s = cfg.settings;
+  const rows: [string, string, string?][] = [
+    ["Company name", s.company_name],
+    ["Reporting currency", s.reporting_currency],
+    ["Inactivity threshold", `${s.engagement_inactivity_months} months`, "No qualifying interaction and no open order for this long makes an account Dormant."],
+    ["Account stale after", `${s.account_stale_days} days`, "An Approved account with no customer interaction for longer than this needs attention."],
+  ];
+  return (
+    <div className="grid items-start gap-6 xl:grid-cols-2">
+      <Card
+        title="Application settings"
+        actions={
+          <Button variant="outline" size="sm" onClick={() => setEditingSettings(true)}>
+            <Pencil className="size-3.5" /> Edit
+          </Button>
+        }
+      >
+        <dl className="divide-y divide-line-soft text-sm">
+          {rows.map(([label, value, hint]) => (
+            <div key={label} className="grid gap-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[14rem_minmax(0,1fr)]">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd>
+                <span className="font-medium text-ink">{value}</span>
+                {hint ? <span className="block text-xs text-ink-muted">{hint}</span> : null}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
+      <Card
+        title="Currencies & exchange rates"
+        subtitle={`All dashboard, report, target and Customer Value figures are in ${s.reporting_currency}. Rate = USD per 1 unit.`}
+        actions={
+          <Button size="sm" onClick={() => setEditing("new")}>
+            <Plus className="size-3.5" /> Add currency
+          </Button>
+        }
+        bodyClassName="p-0"
+      >
+        <PagedGrid
+          rows={cfg.currencies}
+          rowKey={(c) => c.id}
+          empty="No currencies yet."
+          minWidth="min-w-[480px]"
+          columns={[
+            { key: "code", header: "Code", width: "w-24", className: "font-semibold", cell: (c) => nameCell(c.code, c.is_active) },
+            { key: "symbol", header: "Symbol", width: "w-24", cell: (c) => c.symbol },
+            { key: "rate", header: "USD per unit", className: "tabular-nums", cell: (c) => c.rate_to_usd },
+            { key: "status", header: "Status", width: "w-28", cell: (c) => statusCell(c.is_active) },
+            { key: "actions", header: "Actions", width: "w-20", align: "right", cell: (c) => <EditButton label={c.code} onClick={() => setEditing(c)} /> },
+          ]}
+        />
+      </Card>
+      {editingSettings ? <SettingsDrawer cfg={cfg} onClose={() => setEditingSettings(false)} /> : null}
+      {editing ? <CurrencyDrawer reporting={s.reporting_currency} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
+    </div>
+  );
+}
+
+function SettingsDrawer({ cfg, onClose }: { cfg: ConfigBundle; onClose: () => void }) {
+  const save = useUpdateSettings();
+  const callbacks = useDrawerSave();
+  const { errors, check } = useRequired();
+  const s = cfg.settings;
+  const [d, setD] = React.useState({
+    company_name: s.company_name,
+    months: String(s.engagement_inactivity_months),
+    stale: String(s.account_stale_days),
+  });
+  const inRange = (v: string, max: number) => (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= max ? undefined : `Enter a whole number from 1 to ${max}.`);
+  const submit = () => {
+    const ok = check({
+      "set-company": d.company_name.trim() ? undefined : "Enter the company name.",
+      "set-months": inRange(d.months, 60),
+      "set-stale": inRange(d.stale, 365),
+    });
+    if (!ok) return;
+    save.mutate(
+      {
+        company_name: d.company_name.trim(),
+        engagement_inactivity_months: Number(d.months),
+        account_stale_days: Number(d.stale),
+      },
+      callbacks(onClose, "Settings saved."),
+    );
+  };
+  return (
+    <FormDrawer title="Application settings" description="Changes apply immediately across CRM." onClose={onClose} pending={save.isPending} onSubmit={submit}>
+      <Section title="General">
+        <Field label="Company name" htmlFor="set-company" required error={errors["set-company"]} className="col-span-2">
+          <Input id="set-company" className="h-11" value={d.company_name} onChange={(e) => setD({ ...d, company_name: e.target.value })} />
+        </Field>
+        <Field label="Inactivity threshold (months)" htmlFor="set-months" required error={errors["set-months"]} hint="No qualifying interaction and no open order for this long makes an account Dormant.">
+          <Input id="set-months" type="number" min={1} max={60} className="h-11" value={d.months} onChange={(e) => setD({ ...d, months: e.target.value })} />
+        </Field>
+        <Field label="Account stale after (days)" htmlFor="set-stale" required error={errors["set-stale"]} hint="An Approved account with no customer interaction for longer than this needs attention.">
+          <Input id="set-stale" type="number" min={1} max={365} className="h-11" value={d.stale} onChange={(e) => setD({ ...d, stale: e.target.value })} />
+        </Field>
+      </Section>
+    </FormDrawer>
+  );
+}
+
+function CurrencyDrawer({ reporting, row, onClose }: { reporting: string; row: Currency | null; onClose: () => void }) {
+  const create = useCreateCurrency();
+  const update = useUpdateCurrency();
+  const callbacks = useDrawerSave();
+  const { errors, check } = useRequired();
+  const isReporting = row?.code === reporting;
+  const [d, setD] = React.useState({ code: row?.code ?? "", symbol: row?.symbol ?? "", rate: row ? String(row.rate_to_usd) : "", is_active: row?.is_active ?? true });
+  const submit = () => {
+    const ok = check({
+      "cur-code": row || /^[A-Z]{3}$/.test(d.code.trim()) ? undefined : "Enter the three-letter ISO code.",
+      "cur-symbol": d.symbol ? undefined : "Enter a symbol.",
+      "cur-rate": Number(d.rate) > 0 ? undefined : "Enter a rate above 0.",
+    });
+    if (!ok) return;
+    if (row)
+      update.mutate(
+        { id: row.id, symbol: d.symbol, ...(isReporting ? {} : { rate_to_usd: Number(d.rate), is_active: d.is_active }) },
+        callbacks(onClose, "Currency saved."),
+      );
+    else create.mutate({ code: d.code.trim(), symbol: d.symbol, rate_to_usd: Number(d.rate) }, callbacks(onClose, "Currency added."));
+  };
+  return (
+    <FormDrawer
+      title={row ? `Edit ${row.code}` : "New currency"}
+      description={`Rate = USD per 1 unit. Figures are reported in ${reporting}.`}
+      onClose={onClose}
+      pending={create.isPending || update.isPending}
+      onSubmit={submit}
+    >
+      <Section title="Currency">
+        <Field label="Code" htmlFor="cur-code" required={!row} error={errors["cur-code"]} hint={row ? "The code cannot be changed." : undefined}>
+          <Input id="cur-code" className="h-11" maxLength={3} disabled={!!row} value={d.code} onChange={(e) => setD({ ...d, code: e.target.value.toUpperCase() })} />
+        </Field>
+        <Field label="Symbol" htmlFor="cur-symbol" required error={errors["cur-symbol"]}>
+          <Input id="cur-symbol" className="h-11" maxLength={8} value={d.symbol} onChange={(e) => setD({ ...d, symbol: e.target.value })} />
+        </Field>
+        <Field label="USD per unit" htmlFor="cur-rate" required error={errors["cur-rate"]} hint={isReporting ? "The reporting currency is fixed at 1." : undefined}>
+          <Input id="cur-rate" type="number" step="any" min={0} className="h-11" disabled={isReporting} value={d.rate} onChange={(e) => setD({ ...d, rate: e.target.value })} />
+        </Field>
+        {row ? (
+          <ActiveField
+            checked={d.is_active}
+            onChange={(v) => setD({ ...d, is_active: v })}
+            disabled={isReporting}
+            hint={isReporting ? "The reporting currency is always active." : undefined}
+          />
+        ) : null}
+      </Section>
+    </FormDrawer>
+  );
+}

@@ -8,7 +8,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import build_scope, get_current_user
 from app.core.config import settings
 from app.core.db import get_db
 from app.core.security import hash_password, verify_password
@@ -48,9 +48,14 @@ def _set_session_cookie(response: Response, user_id: UUID) -> None:
 
 async def _build_session_read(db: AsyncSession, user: User) -> UserSessionRead:
     role = await db.get(Role, user.role_id)
+    scope = await build_scope(db, user)
     return UserSessionRead(
         **UserRead.model_validate(user).model_dump(),
         role=RoleRead.model_validate(role),
+        permissions=sorted(scope.permissions),
+        is_org_head=scope.is_org_head,
+        has_reportees=scope.has_reportees,
+        whole_org=scope.whole_org,
     )
 
 

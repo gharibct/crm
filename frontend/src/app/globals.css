@@ -57,20 +57,14 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Redesign base text (crm.css body): text without its own size class is 14px, as in the prototype. */
+    font-size: var(--text-sm);
+    line-height: var(--leading-body);
   }
   html {
     @apply font-sans;
   }
 }
-/* Toasts: vertically centred on screen instead of pinned to the top edge. */
-[data-sonner-toaster][data-y-position="top"] {
-  top: 45% !important;
-}
-[data-sonner-toast] [data-icon] svg {
-  width: 22px;
-  height: 22px;
-}
-
 /* Every table header row (single source: no per-table classes, new tables pick it up automatically).
    Darker blue-grey band, dark slate 11px / 600 uppercase text, a 2px slate rule under it and a 2px white
    separator between columns. Both lines are inset box-shadows rather than borders: a border stays behind
@@ -86,7 +80,7 @@ thead th {
   top: 0;
   z-index: 1;
   background-color: var(--color-table-header-bg);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   box-shadow: inset 0 -2px 0 var(--color-table-header-border);
@@ -110,4 +104,52 @@ thead th:not(:last-child) {
    brand-coloured bar (about 4.5:1 against the header). Only rows that opt in to a hover background. */
 tbody tr[class*="hover:bg-"]:hover > :first-child {
   box-shadow: inset 3px 0 0 var(--color-brand);
+}
+
+/* Native select, redesign look. The closed control is styled by ui/native-select.tsx; the open list is
+   drawn by the browser, so it is styled here with `appearance: base-select` (Chrome / Edge 135+).
+   Browsers without it keep the operating system's list. */
+@supports (appearance: base-select) {
+  select[data-slot="native-select"],
+  select[data-slot="native-select"]::picker(select) {
+    appearance: base-select;
+  }
+  select[data-slot="native-select"]::picker-icon {
+    display: none;
+  }
+  /* base-select lays the closed box out as a flex row starting at the top: centre the chosen value vertically
+     (it sat high in 40px controls, e.g. Work as) */
+  select[data-slot="native-select"] {
+    display: flex;
+    align-items: center;
+    padding-block: 0;
+    line-height: normal;
+  }
+  select[data-slot="native-select"]::picker(select) {
+    margin-top: 4px;
+    padding: 4px;
+    border: 1px solid var(--color-glass-line);
+    border-radius: var(--radius-card);
+    background: var(--color-glass-card);
+    backdrop-filter: blur(var(--blur-card));
+    box-shadow: var(--shadow-pop);
+  }
+  select[data-slot="native-select"] option {
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    color: var(--color-ink-body);
+  }
+  select[data-slot="native-select"] option:hover,
+  select[data-slot="native-select"] option:focus-visible {
+    background: var(--color-brand-wash);
+  }
+  select[data-slot="native-select"] option:checked {
+    background: var(--color-brand-soft);
+    color: var(--color-brand);
+    font-weight: 600;
+  }
+  select[data-slot="native-select"] option::checkmark {
+    color: var(--color-brand);
+  }
 }

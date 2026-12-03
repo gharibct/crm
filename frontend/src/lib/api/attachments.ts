@@ -52,7 +52,9 @@ export function useDeleteAttachment(entityType: string, entityId: string) {
 
 // A plain <a href> can't send the session/API-key headers, so fetch a Blob and
 // open it in a new tab (types the browser can render) or save it.
-export async function openAttachment(attachment: Attachment): Promise<void> {
+export async function openAttachment(
+  attachment: Pick<Attachment, "id" | "entity_type" | "entity_id" | "file_name">
+): Promise<void> {
   const blob = await api.getBlob(`${basePath(attachment.entity_type, attachment.entity_id)}/${attachment.id}`);
   const url = URL.createObjectURL(blob);
   if (/\.(pdf|png|jpe?g|txt)$/i.test(attachment.file_name)) {

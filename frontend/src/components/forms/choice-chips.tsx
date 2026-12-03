@@ -49,7 +49,7 @@ export function ChoiceChips<T extends string>(props: Single<T> | Multiple<T>) {
             className={cn(
               "inline-flex items-center gap-1.5 border text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60",
               size === "tile" ? "h-11 rounded-lg px-3" : "h-8 rounded-full px-3",
-              on ? "border-brand bg-brand text-white" : "border-field-border bg-field-bg text-slate-700 hover:border-brand-border hover:bg-brand-wash"
+              on ? "border-brand bg-brand text-white" : "border-field-border bg-field-bg text-ink-body hover:border-brand-border hover:bg-brand-wash"
             )}
           >
             {Icon ? <Icon className="size-4" /> : props.multiple ? on ? <Check className="size-3.5" /> : <Plus className="size-3.5" /> : null}

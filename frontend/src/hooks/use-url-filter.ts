@@ -52,3 +52,12 @@ export function hrefWith(path: string, f: UrlFilter): string {
   const s = p.toString();
   return s ? `${path}?${s}` : path;
 }
+
+/** The explicit "[All]" choice for a filter that has a launch default (e.g. Engagement = Active): an empty value
+ *  would fall back to the default, so "All" is kept in the URL as this value and never sent to the API. */
+export const FILTER_ALL = "all";
+
+/** The URL filter as the API takes it: `FILTER_ALL` on any of `keys` means no condition. */
+export function withoutAll(f: UrlFilter, keys: readonly string[]): UrlFilter {
+  return Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v === FILTER_ALL && keys.includes(k) ? "" : v]));
+}

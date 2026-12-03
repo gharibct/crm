@@ -12,8 +12,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import Notification
-from app.models.users import Role, User
-from app.schemas.enums import RoleCode
 
 
 async def _dedupe_exists(db: AsyncSession, recipient_id: UUID, dedupe_key: str) -> bool:
@@ -78,17 +76,6 @@ async def notify_many(db: AsyncSession, recipient_ids: list[UUID | None], **kwar
         if created is not None:
             out.append(created)
     return out
-
-
-async def users_in_role(db: AsyncSession, role_code: RoleCode) -> list[UUID]:
-    """Active users holding a role: the basic recipient resolver. Add scoped
-    resolvers (e.g. 'the manager of this team') beside it as the domain grows."""
-    role_id = (await db.execute(select(Role.id).where(Role.code == role_code))).scalar_one_or_none()
-    if role_id is None:
-        return []
-    return list(
-        (await db.execute(select(User.id).where(User.role_id == role_id, User.is_active.is_(True)))).scalars().all()
-    )
 
 
 async def unread_count(db: AsyncSession, recipient_id: UUID) -> int:

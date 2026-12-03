@@ -5,35 +5,33 @@ import * as React from "react";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { ButtonSpinner, Field, Segmented } from "@/components/forms/form-primitives";
 import { Section } from "@/components/forms/form-section";
-import { InitiativeCombo } from "@/components/forms/initiative-combo";
+import { OpportunityCombo } from "@/components/forms/opportunity-combo";
 import { ResourcePicker } from "@/components/forms/resource-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { HISTORICAL_ORDER_ROLES } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import { todayIso, useConfig } from "@/lib/api/config";
 import { useCreateOrder, type OrderStatus, type OrderType } from "@/lib/api/orders";
 import { usePageBanner } from "@/stores/page-banner";
-import { useRole } from "@/stores/session";
+import { useCan } from "@/stores/session";
 import type { OrderPreset } from "./order-form-drawer";
 
 // Registers a new order. From the register's header it is always a Historical order (decision
-// 2026-11-04, review item 32); a Current order is registered from its Closed Won initiative or
-// account, where `preset` carries the initiative.
+// 2026-11-04, review item 32); a Current order is registered from its Closed Won opportunity or
+// account, where `preset` carries the opportunity.
 
 export function OrderRegisterForm({ preset, onClose }: { preset?: OrderPreset; onClose: () => void }) {
   const cfg = useConfig().data;
-  const role = useRole();
   const banner = usePageBanner();
   const create = useCreateOrder();
-  const canHistorical = !!role && HISTORICAL_ORDER_ROLES.includes(role);
+  const canHistorical = useCan("order.view_all");
   const fixedType = preset?.order_type;
   const [type, setType] = React.useState<OrderType>(fixedType ?? "Current");
   const [d, setD] = React.useState({
-    initiative_id: preset?.initiative_id ?? null,
+    opportunity_id: preset?.opportunity_id ?? null,
     account_id: preset?.account_id ?? null,
     customer_reference: "",
     order_date: "",
@@ -50,13 +48,13 @@ export function OrderRegisterForm({ preset, onClose }: { preset?: OrderPreset; o
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!historical && !d.initiative_id) return banner.showError("Select the Closed Won Sales Initiative.");
+    if (!historical && !d.opportunity_id) return banner.showError("Select the Closed Won Opportunity.");
     if (historical && !d.account_id) return banner.showError("Historical orders need an account.");
     if (d.order_value === "" || Number(d.order_value) < 0) return banner.showError("Enter the order value.");
     if (futureDate) return banner.showError("The order date can't be in the future.");
     create.mutate(
       {
-        order_type: type, initiative_id: d.initiative_id, account_id: historical ? d.account_id : null,
+        order_type: type, opportunity_id: d.opportunity_id, account_id: historical ? d.account_id : null,
         customer_reference: d.customer_reference || null, order_date: d.order_date || null, order_value: Number(d.order_value),
         currency: d.currency || null, expected_completion_date: d.expected_completion_date || null, salesperson_id: d.salesperson_id,
         remarks: d.remarks || null, status: historical ? d.status : "Draft",
@@ -73,7 +71,7 @@ export function OrderRegisterForm({ preset, onClose }: { preset?: OrderPreset; o
       <SheetHeader>
         <SheetTitle>{fixedType === "Historical" ? "Register historical order" : "Register customer order"}</SheetTitle>
         <SheetDescription>
-          {historical ? "Past business from before CRMpulse. It counts in customer value once Open or Completed." : "A new order hangs off a Closed Won initiative and starts as a Draft until the PO is confirmed."}
+          {historical ? "Past business from before CRMpulse. It counts in customer value once Open or Completed." : "A new order hangs off a Closed Won opportunity and starts as a Draft until the PO is confirmed."}
         </SheetDescription>
       </SheetHeader>
       <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
@@ -84,13 +82,13 @@ export function OrderRegisterForm({ preset, onClose }: { preset?: OrderPreset; o
                 options={[{ value: "Current", label: "Current (Closed Won)" }, ...(canHistorical ? [{ value: "Historical" as const, label: "Historical" }] : [])]}
                 value={type}
                 onChange={setType}
-                disabled={!!preset?.initiative_id}
+                disabled={!!preset?.opportunity_id}
               />
             </Field>
           ) : null}
           {!historical ? (
-            <Field label="Closed Won Sales Initiative" required className="col-span-2">
-              <InitiativeCombo value={d.initiative_id} onChange={(id) => set({ initiative_id: id })} state="won" disabled={!!preset?.initiative_id} initialLabel={preset?.initiative_label} />
+            <Field label="Closed Won Opportunity" required className="col-span-2">
+              <OpportunityCombo value={d.opportunity_id} onChange={(id) => set({ opportunity_id: id })} state="won" disabled={!!preset?.opportunity_id} initialLabel={preset?.opportunity_label} />
             </Field>
           ) : (
             <>
@@ -104,14 +102,14 @@ export function OrderRegisterForm({ preset, onClose }: { preset?: OrderPreset; o
                   <option value="Draft">Draft</option>
                 </NativeSelect>
               </Field>
-              <Field label="Linked Sales Initiative (optional)" className="col-span-2">
-                <InitiativeCombo value={d.initiative_id} onChange={(id) => set({ initiative_id: id })} accountId={d.account_id} />
+              <Field label="Linked Opportunity (optional)" className="col-span-2">
+                <OpportunityCombo value={d.opportunity_id} onChange={(id) => set({ opportunity_id: id })} accountId={d.account_id} />
               </Field>
             </>
           )}
         </Section>
 
-        <Section title="Customer PO / contract" note="The order value is the actual PO value; it never changes the initiative's booking value.">
+        <Section title="Customer PO / contract" note="The order value is the actual PO value; it never changes the opportunity's booking value.">
           <Field label="Customer PO / Contract Reference" htmlFor="ord-ref">
             <Input id="ord-ref" className="h-11" value={d.customer_reference} onChange={(e) => set({ customer_reference: e.target.value })} />
           </Field>
@@ -124,7 +122,7 @@ export function OrderRegisterForm({ preset, onClose }: { preset?: OrderPreset; o
             </Field>
             <Field label="Currency" htmlFor="ord-cur">
               <NativeSelect id="ord-cur" value={d.currency} onChange={(e) => set({ currency: e.target.value })}>
-                <option value="">{historical ? "USD" : "From initiative"}</option>
+                <option value="">{historical ? "USD" : "From opportunity"}</option>
                 {(cfg?.currencies ?? []).filter((c) => c.is_active).map((c) => (
                   <option key={c.code} value={c.code}>{c.code}</option>
                 ))}
@@ -134,7 +132,7 @@ export function OrderRegisterForm({ preset, onClose }: { preset?: OrderPreset; o
           <Field label="Expected completion date" htmlFor="ord-exp">
             <Input id="ord-exp" type="date" className="h-11" value={d.expected_completion_date} onChange={(e) => set({ expected_completion_date: e.target.value })} />
           </Field>
-          <Field label="Responsible salesperson" hint={!historical ? "Defaults to the initiative owner." : undefined}>
+          <Field label="Responsible salesperson" hint={!historical ? "Defaults to the opportunity owner." : undefined}>
             <ResourcePicker value={d.salesperson_id} onChange={(id) => set({ salesperson_id: id })} />
           </Field>
           <Field label="Description / remarks" htmlFor="ord-remarks" className="col-span-2">

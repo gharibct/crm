@@ -1,11 +1,11 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// "2026-09-18" -> "18-Sep-2026". Formatted by hand from the ISO date (or the
+// "2026-09-18" -> "18 Sep 2026". Formatted by hand from the ISO date (or the
 // date part of an ISO timestamp) so it doesn't depend on the browser locale,
 // or shift a day by parsing a date-only string as UTC.
 export function formatDayMonYear(iso: string): string {
   const [year, month, day] = iso.slice(0, 10).split("-");
-  return `${day}-${MONTHS[Number(month) - 1] ?? month}-${year}`;
+  return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month} ${year}`;
 }
 
 // Date-time values (activities) are shown in the viewer's local time, unlike the
@@ -21,7 +21,7 @@ export function formatDayMon(iso: string): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
-/** "6-Nov-2026 · 10:00 AM" in local time. */
+/** "6 Nov 2026 · 10:00 AM" in local time. */
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -53,4 +53,19 @@ export function formatWeekdayDayMon(iso: string): string {
   const [y, m, day] = iso.slice(0, 10).split("-").map(Number);
   const d = new Date(y, m - 1, day);
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+const WEEKDAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "2026-12-03" -> "Thursday". */
+export function formatWeekday(iso: string): string {
+  const [y, m, day] = iso.slice(0, 10).split("-").map(Number);
+  return WEEKDAYS_LONG[new Date(y, m - 1, day).getDay()];
+}
+
+/** "2026-12-03" -> "Thursday, 3 December 2026" (Home header). */
+export function formatLongDate(iso: string): string {
+  const [y, m, day] = iso.slice(0, 10).split("-").map(Number);
+  return `${formatWeekday(iso)}, ${day} ${MONTHS_LONG[m - 1]} ${y}`;
 }

@@ -23,9 +23,9 @@ function Item({ label, children }: { label: string; children: React.ReactNode })
 
 export function ReportDetails({ info, result, filtersApplied }: { info?: ReportInfo; result: ReportResult | undefined; filtersApplied: number }) {
   return (
-    <section aria-label="Report details" className="mb-4 rounded-xl border border-line bg-surface px-5 py-4">
-      <h2 className="text-[15px] font-semibold text-ink">Report details</h2>
-      <p className="mt-1 text-[13px] text-ink-body">{result?.description ?? info?.description}</p>
+    <section aria-label="Report details" className="mb-4 rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)] px-5 py-4">
+      <h2 className="text-md font-semibold text-ink">Report details</h2>
+      <p className="mt-1 text-sm text-ink-body">{result?.description ?? info?.description}</p>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm md:grid-cols-4">
         <Item label="Group">{info?.group ?? "—"}</Item>
         <Item label="Period">{result?.period_label ?? "—"}</Item>

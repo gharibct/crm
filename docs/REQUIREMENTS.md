@@ -9,36 +9,92 @@ against our quarterly targets?**
 
 ## Roles
 
-| Code | Label | Can do |
-|---|---|---|
-| `ADMIN` | Administrator | Everything; the only role that changes configuration, sales structure and users; deletes records |
-| `SALES_HEAD` | Sales Head | Sees every record; plans any target; assigns records to anyone; historical orders |
-| `SALES_MANAGER` | Sales Manager | Sees their teams' initiatives; plans for their teams / members; assigns; Account Status |
-| `SALESPERSON` | Salesperson | Owns accounts and Sales Initiatives |
-| `PRESALES`, `DELIVERY`, `LEGAL` | (same) | Contribute to initiatives; work on assigned tasks; log activities |
-| `FINANCE` | Finance | As above, plus maintains customer orders and registers historical orders |
+*Decision 2026-11-28 (docs/user-access-data-visibility.md):* roles are **configuration** and decide **functional
+access only**: the menu entries, screens and actions a user has. Which records a user sees is decided separately
+(see Visibility). The Administrator creates and edits roles in **Role Management**, ticking permissions per screen
+(catalog: `backend/app/core/permissions.py`; stored in `role_permissions`). The backend checks a permission on every
+request (`deps.require_permission`, `Scope.can`); the menu and buttons follow the same permissions sent with the
+session. A role administrator cannot remove Role Management from their own role or deactivate it.
 
-"Selling roles" (create accounts, contacts, initiatives) = Administrator, Sales Head, Sales Manager, Salesperson.
-"Assigning roles" (reassign owners, change Account Status, Strategic / verified-customer flags) = Administrator,
-Sales Head, Sales Manager. Labels live in `backend/app/core/labels.py` and `frontend/src/lib/role-labels.ts`.
+The eight seeded roles keep today's functional access (`DEFAULT_ROLE_PERMISSIONS`):
+
+| Code | Seeded label | Functional access |
+|---|---|---|
+| `ADMIN` | Administrator | Every permission (configuration, users, roles, access administration, deletes) |
+| `SALES_HEAD` | Country head | Selling, reassigning, account approval, any target, all customer orders, edit any account |
+| `SALES_MANAGER` | Sales Heads | Selling, reassigning, account approval, targets of their reportees, orders |
+| `SALESPERSON` | Sales Manager | Selling (accounts, contacts, leads, opportunities); their own orders |
+| `PRESALES`, `DELIVERY`, `LEGAL` | (same) | Read leads / opportunities they can see; activities, tasks, contacts |
+| `FINANCE` | Finance | As above, plus dashboards, reports and all customer orders |
+
+Role names come from `roles.name` (editable); `core/labels.py` only seeds them.
+
+*Inactive users (decision 2026-11-23):* every people picker, list filters included, offers **active users only**.
+An inactive user still shows wherever they are recorded (owner, assignee, history, the Users screen with an
+"Inactive" badge), and a filter already set to them (e.g. from a link) still shows their name. Records keep an
+inactive owner until someone reassigns them; only a new assignment must be to an active user.
+
+### Menu by role (*decision 2026-11-11*, new-UI redesign; permissions since 2026-11-28)
+
+The sidebar (`frontend/src/lib/menu-config.ts`) shows an entry when the user's role has that screen's `.view`
+permission. Hiding an entry is a courtesy; the backend guards and row-level scope stay the real authorization
+(targets and sales structure remain readable through the API as shared reference data). The seeded roles' menus
+match the table below.
+
+| Menu | Admin | Sales Head | Sales Manager | Salesperson | Presales / Delivery / Legal | Finance |
+|---|---|---|---|---|---|---|
+| Dashboards, Reports | Yes | Yes | Yes | Yes | No | Yes |
+| Leads, Opportunities, Activities, Tasks | Yes | Yes | Yes | Yes | Yes | Yes |
+| Accounts, Contacts | Yes | Yes | Yes | Yes | Yes (read) | Yes (read) |
+| Customer Orders | Yes | Yes | Yes | Yes (their own) | No | Yes |
+| Sales Targets | Yes | Yes | Yes | No | No | No |
+| Sales Structure | Yes | Yes (read) | No | No | No | No |
+| Administration (configuration, users, roles, sales organizations, corporate teams, profiles) | Yes | No | No | No | No | No |
+
+Notifications stay on the header bell for everyone. After sign-in a user lands on the app home when their menu has
+it, else on their first menu entry.
+
+*Built 2026-11-16:* a **Home** landing page (`/home`, permission `home.view`); see "Home page" below. Its layout follows
+the user's place in the reporting hierarchy: whole organization (Sales Head or an all-data grant), manager (has
+reportees) or own work.
 
 ## Visibility (row-level scope)
 
-*Decision A2 (confirmed):*
+*Decision 2026-11-28 (docs/user-access-data-visibility.md; replaces decision A2).* A user's access to a record needs
+both the role permission **and** visibility of the record. No role sees everything by itself: an Administrator
+without a grant administers the application without sales data.
 
-- **Administrator, Sales Head**: everything.
-- **Everyone**: Sales Initiatives they own or contribute to (contributors read-only), plus every initiative in a
-  **geography or region they head** (read-only unless they may edit it for another reason).
-- **Sales Manager**: also initiatives owned by members of the teams they manage and initiatives attributed to
-  those teams; they may edit those.
-- **Accounts, contacts, sales structure, targets, configuration**: shared reference data, readable by everyone.
-- **Activities**: account-level activities are visible to everyone; initiative activities follow the initiative;
-  plus anything the caller logged. **Tasks**: assignee, assigner, creator (and a manager's team).
-  **Orders**: Administrator, Sales Head, Finance see all; others see orders of initiatives they can see or where
-  they (or their team) are the salesperson.
-- Out-of-scope ids return **404**, never 403.
-- Dashboards and reports are computed over the caller's scope. **Target achievement** is computed over all
-  initiatives (a target is a management figure everyone reads the same way).
+- **User types.** *Sales Users* belong to one **Sales Organization** and (except its Sales Head) report to one
+  manager in it. *Corporate Users* have no organization or manager; they get visibility only from **Corporate
+  Teams**. A user not yet classified sees only records they own. Users are placed in, moved within and removed from
+  an organization's hierarchy (with their Data Visibility Profile) on the Sales Organization screen or in User
+  Management; a removed user becomes unclassified. The Sales Head and users with reportees can't be removed.
+- **Sales Users** see records owned by themselves and by all their direct and indirect reportees, never their
+  managers', peers' or other branches'. Records in their own branch are editable (with the role permission).
+- **Data Visibility Profiles** add read-only visibility of records carrying selected Service Offerings / Products
+  ("What We Sell" values: an opportunity line's offering or product, a lead's or opportunity's header values) or of
+  all sales data, or all values of a classification ("All products" / "All service offerings", values added later
+  included). A profile assigned to a Sales User applies to them **and every manager above them**, within their
+  Sales Organization; never to their reportees or peers.
+- **Full sales access** is a role permission: `lead.edit_all` / `opportunity.edit_all` see and edit every lead /
+  opportunity whatever the owner (`opportunity.edit_all` also gives company-level dashboard figures). The
+  Administrator role has both by default (decision 2026-11-29).
+- **Corporate Teams** carry a profile; every active member gets it, combined across teams, in any organization.
+  Corporate visibility is read-only.
+- Sales Teams, geography / region Heads and opportunity contributors no longer grant visibility (retired).
+- **Accounts, contacts, sales structure, targets, configuration**: shared reference data, readable by everyone; the
+  leads and opportunities shown on an account or contact follow the rules above. An account is edited by its
+  owner's reporting branch or a role with `account.edit_all`.
+- **Activities** (interim, until their own visibility phase): account-level activities are visible to everyone;
+  lead / opportunity activities follow that record; plus the caller's branch's and anything the caller logged.
+  **Tasks** (interim): assignee, assigner or creator in the caller's branch. **Orders**: `order.view_all` sees all;
+  others see orders of opportunities they can see or where someone in their branch is the salesperson.
+- Effective visibility is flattened into `access_visible_owners`, `access_value_grants`,
+  `access_classification_grants` and `access_all_data`,
+  rebuilt in the same transaction as every change to users, organizations, profiles or teams (removal is immediate).
+- Out-of-scope ids return **404**, never 403. A record reachable through several rules is returned once.
+- Dashboards and reports are computed over the caller's visibility. **Target achievement** is computed over all
+  opportunities (a target is a management figure everyone reads the same way).
 
 ## Currency
 
@@ -51,15 +107,32 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - Fields per the DOCX: name, owner, Account Type (list), parent account (no cycles), HQ, geography, region (must
   belong to the geography), vertical (VERTICAL classification value), phone, website, account currency, billing
   address, description, Strategic flag, attachments. Codes `ACC-<year>-NNNN`.
-- **Account Status** (manual): new accounts are **Fresh**; only assigning roles change it (Fresh / Approved /
-  Inactive), audited with remarks. Only **Approved** accounts are selectable in Sales Initiatives, Activities and
+- **Account Status and approval workflow** (*decision 2026-11-24, replaces approval by Change status*):
+  - New accounts are **Fresh**: the creator is still preparing them, and approvers don't see them as "to approve".
+  - **Send for approval** (anyone who can edit the account: the owner, their manager, sales leadership):
+    Fresh / Sent Back -> **Pending Approval** (`POST /accounts/{id}/submit`). Sales Managers and the Sales Head are
+    notified (one notification per submission). While pending, only an assigning role can edit the account
+    (`422 ACCOUNT_LOCKED` for others).
+  - **Approve** / **Send back** (any assigning role: Sales Manager, Sales Head, Administrator), only on a Pending
+    Approval account (`422 ACCOUNT_STATUS_INVALID` otherwise): Approve -> **Approved** (remark optional); Send back
+    -> **Sent Back** with a required remark (`422 REMARKS_REQUIRED`), stored as `review_remarks` and shown to the
+    creator, who changes the account and sends it again. The creator and owner are notified of either decision.
+    There is no final "Reject": Send back is the reject.
+  - **Make inactive** / **Reactivate** (assigning roles, on the account page's bottom action bar; decision
+    2026-11-24, replaces Change status in the ⋯ menu) switch Approved <-> Inactive, with an optional reason
+    (`POST /accounts/{id}/status`, which refuses any other change).
+  - Every step is audited (`account.submit`, `account.approve`, `account.send_back`, `account.status`) with its
+    remark. On the read-only account page the steps are buttons on a bottom action bar: Send for approval for sales
+    roles; Make inactive (or Reactivate on an Inactive account), Send back and Approve for assigning roles; each is
+    disabled with the reason when the status doesn't allow it.
+  Only **Approved** accounts are selectable in Sales Initiatives, Activities and
   other transactions (`422 ACCOUNT_NOT_APPROVED`). Inactive accounts stay readable; their initiatives cannot
   progress (`422 ACCOUNT_INACTIVE`) and no new contacts can be added.
-- **Lifecycle Status** (derived, stored, never written by the API): Customer if any Closed Won initiative or a
-  verified historical customer date; else Opportunity if any open Opportunity (on hold counts as open); else Lead
-  if any open, non-discontinued Lead; else Prospect. Recalculated on initiative create, transition, disposition,
-  account change, deletion and when the verified date changes. Customer is permanent (closed initiatives cannot
-  reopen or move).
+- **Lifecycle Status** (derived, stored, never written by the API): Customer if any Closed Won opportunity or a
+  verified historical customer date; else Opportunity if any open opportunity (on hold does not count); else Lead
+  if any open lead (not converted / disqualified); else Prospect. Recalculated on lead / opportunity create,
+  transition, hold, resume, disqualify, Convert, account change, deletion and when the verified date changes.
+  Customer is permanent (closed opportunities cannot reopen or move).
 - **Engagement Status** (derived): Active if there is an **Open** order, or the Last Interaction Date (else the
   creation date) is within the inactivity threshold (Settings, default 6 months); Dormant otherwise. Inactive
   accounts are always Dormant. Recalculated on qualifying activity changes, order changes, Account Status changes
@@ -82,9 +155,11 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
     outside every configured financial year, the label is worked out from the April–March year ("FY23-24" for
     1 Jun 2023), never a calendar year ("CY2023"). Rows run oldest year first (by the year's start date, not
     its label).
-- **Need attention** (*decision 2026-11-04, review A1*): a server-side filter (`attention=true`) and a count. An
+- **Need attention** (*decision 2026-11-04, review A1; card, count and `attention` filter removed 2026-11-30, user
+  decision: little use, and the count was the slowest query on the list*): shown only as per-row flags. An
   account needs attention when **any** of these holds:
-  - it is **Fresh** (waiting for approval);
+  - it is **Pending Approval** (sent and waiting) or **Sent Back** (needs rework); a Fresh account doesn't count
+    until its creator sends it;
   - it has a **Closed Won** initiative whose current orders are all still **Draft** (no Open or Completed order);
   - it is **Approved** and has had **no qualifying interaction** (else its creation date) for more than **N days**.
     N is a new Setting, "Account stale after (days)", default **60**.
@@ -92,19 +167,32 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   The same N drives the "67 days ago" highlight on the list and the detail page's Log activity nudge. It is
   separate from the 6-month Dormant threshold, which drives Engagement Status. Inactive accounts never need
   attention. Each account in the API carries its `attention_reasons` and `days_since_interaction`.
-- **List summary** (*decision 2026-11-04, review A2*): group cards All, Customers, Prospects, Strategic and Need
-  attention (counts from the server, with the other filters applied), plus a totals row of open pipeline and
+- **List summary** (*decision 2026-11-04, review A2*): group cards All, Customers, Prospects and Strategic
+  (counts from the server, with the other filters applied), plus a totals row of open pipeline and
   Customer Value (USD) for exactly the filtered list.
+- **List sorting**: click a column header (Account, Lifecycle, Owner, Open pipeline, Customer value, Last interaction)
+  to sort the whole filtered list, not just the page; click again to reverse. Default is Account name A-Z; the two
+  money columns start high-to-low. Empty values sort last. Kept in the URL (`sort`, `dir`) with the filters and
+  done server-side (`GET /accounts?sort=&dir=`); the cards and totals ignore it.
   - *List rows (review items 1-6):* one Lifecycle pill; under it the Account Status only when it isn't Approved
-    ("Fresh · not approved", "Inactive"), else the Engagement Status. One flag per attention reason ("Waiting for
-    approval", "Won deal with a draft order · confirm the PO", "No interaction for N days"). Last interaction shows
+    ("Fresh · not sent for approval", "Waiting for approval", "Sent back for rework", "Inactive"), else the
+    Engagement Status. One flag per attention reason ("Waiting for approval", "Sent back for rework", "Won deal with a draft order · confirm the PO", "No interaction for N days"). Last interaction shows
     "N days ago" with the date below ("Never" when nothing is logged), highlighted when stale. A blank vertical
     reads "Vertical not set". Quick actions per row: Log activity (the shared activity drawer, account context)
     and New initiative; both are disabled with the reason for accounts that aren't Approved.
   - *Filters:* search, Owner and Geography on the row; Account Status, Lifecycle, Engagement and Region under
-    "More filters"; every active filter (including the cards' Strategic / Need attention) shows as a removable chip.
-- **Who sets Strategic / Customer since and approves accounts** (*review A5, confirmed unchanged*): the
-  assigning roles (Sales Manager, Sales Head, Administrator). Screens word it from the role labels.
+    "More filters"; every active filter (including the cards' Strategic) shows as a removable chip.
+- **Who sets Strategic and approves accounts** (*review A5, confirmed unchanged*): the assigning roles (Sales
+  Manager, Sales Head, Administrator). Screens word it from the role labels.
+- **Customer since (legacy)** (*decision 2026-11-24*): the verified historical customer date is **loaded by scripts**
+  straight into the database for migrated customers. It is not accepted by the API (create / update ignore it) and
+  not shown on screen; it still makes the account a Customer and is its "customer since" date.
+- **Editing an approved account** (*decision 2026-11-24*): while Fresh or Sent Back the creator edits every field.
+  Once Approved (or Inactive), name, parent account, geography, region, account type and vertical are changed only
+  by an assigning role (`403` otherwise; the edit page shows them locked with the reason): they are the identity the
+  approver checked, and they drive visibility (Geography / Region Heads) and reporting. The owner keeps HQ, phone,
+  website, billing address, currency and description. Owner and Strategic stay assigning-role only. While Pending
+  Approval only an assigning role edits (`ACCOUNT_LOCKED`).
 - **Region defaults** (*review A4*): **not approved**. Regions get no default currency or dialling code; the
   account form doesn't fill them in, and phone numbers aren't checked against the region.
 - **Duplicate detection** before creation: similar normalized name (legal suffixes ignored), same website domain
@@ -113,31 +201,39 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   - *While typing (decision 2026-11-04, review item 13):* the add / edit drawer searches `GET /accounts/duplicates`
     on the debounced name (3+ characters; on edit only once the name changes) and lists similar accounts with
     lifecycle · owner · HQ, linking to them. The 409 check on save still applies (it also matches website / phone).
-- **Add / edit drawer** (*decision 2026-11-04, review items 14-17, `design-ideas/customers/AccountForm.dc.html`*):
-  sections Organisation (name, account type as segmented buttons, vertical, parent), Location (geography, region
+- **Add / edit page** (*decision 2026-11-04, review items 14-17, `design-ideas/customers/AccountForm.dc.html`;
+  full page instead of a drawer since 2026-11-24, `/accounts/new` and `/accounts/[id]/edit`, laid out like the Sales
+  Initiative New page*): numbered sections Organisation (name, account type as segmented buttons, vertical, parent), Location (geography, region
   filtered by geography and disabled until one is chosen, HQ, currency), Contact details, Ownership, and "Set by
-  <assigning roles>" (Strategic, Customer since), read-only for other roles (A5; wording from the role labels).
+  <assigning roles>" (Strategic; read-only for other roles, A5; wording from the role labels), then
+  Notes & documents.
   The subtitle explains the approval path: new accounts start Fresh and an assigning role approves them. Currency
   and phone are entered by hand (A4 stays not approved).
 - **Ownership transfer** needs an assigning role; previous owners stay in the audit history.
-- **Deletion** (Administrator) is refused while initiatives, activities, orders, contacts, tasks or subsidiaries
+- **Deletion** (Administrator, API only: not offered on screen since 2026-11-24) is refused while initiatives, activities, orders, contacts, tasks or subsidiaries
   exist (`409 ACCOUNT_IN_USE`).
 - **Account 360°**: details, derived figures and key dates, initiatives, contacts, consolidated activity timeline
   (account and its initiatives), tasks, orders, audit, attachments.
   - *Detail page (decision 2026-11-04, review items 7-11, `design-ideas/customers/AccountDetail.dc.html`):*
     - Header: one Lifecycle pill, a "Status · Engagement" pill, Strategic. Actions: Edit; a Log activity split
       button (configured activity types, plus Task); **New initiative** as the primary action; a ⋯ menu with
-      Change status, Change history (the audit trail, in a drawer; no Audit tab), Copy link and Delete
-      (Administrator, behind a confirmation). Unavailable actions stay visible, disabled, with the reason.
+      Change history only (the audit trail, in a drawer; no Audit tab). Change status, Copy link and Delete were
+      taken out of the menu (decision 2026-11-24): Make inactive / Reactivate are on the bottom action bar.
+      Unavailable actions stay visible, disabled, with the reason.
     - Nudge banner (Approved accounts) when the interaction is stale (the list's Need attention rule) or a deal
       was won after the last interaction, naming the won initiative, with a Log activity button.
     - KPI tiles: Customer value, Open pipeline (open count, weighted), Open orders, Won in the current FY.
-    - Tabs: Overview, Initiatives, Contacts, Activities, Tasks, Orders, Attachments. Overview = people (active
+    - Tabs: Overview, Initiatives, Contacts, Activities, Tasks, Orders, Attachments. Initiatives, Activities and
+      Orders are hidden until the account is approved (Fresh / Pending Approval / Sent Back can't have any;
+      decision 2026-11-24); Tasks stay, since tasks don't need approval; Inactive accounts keep every tab.
+      Overview (*decision 2026-11-24*) = the account's details as read-only cards mirroring the edit page's sections (Organisation, Location, Contact
+      details, Ownership with engagement and last interaction, Set by <assigning roles>, Notes), then people (active
       contacts with their account-level role) and key-role coverage (each key Contact Role covered by an Active
-      contact, else a "+ role" shortcut to Add contact), the latest initiatives and orders with "View all".
+      contact, else a "+ role" shortcut to Add contact). Initiatives and orders aren't previewed: they have their
+      own tabs and their totals are in the summary strip.
     - Right column: a highlighted "Record something now" card (one button per activity type and Add task; logging
-      needs an Approved account, tasks don't), account details with the last interaction, and order value by
-      financial year (bars; the current FY highlighted; first / last order date).
+      needs an Approved account, tasks don't) and order value by financial year (bars; the current FY highlighted;
+      first / last order date). The account details moved to Overview.
 
 ## Contact Management
 
@@ -145,7 +241,14 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   `CON-<year>-NNNN`. Business email unique when provided (`409 EMAIL_TAKEN`); same name in the account or same
   mobile triggers `409 POSSIBLE_DUPLICATE` until confirmed.
 - **Contact Status** Active / Inactive, audited; reactivation allowed. Selectable in new transactions only when
-  Active **and** the account is Approved.
+  Active **and** the account is Approved. *(Decision 2026-11-24:)* changed only through
+  `POST /contacts/{id}/status` `{status, remarks}` (the record's bottom bar: Mark inactive / Reactivate, optional
+  reason kept in the history); PATCH no longer takes `status`. Contact Status (the person) and Account Status (their
+  account) are always labelled as such on screen.
+- **Who edits contacts** (*decision 2026-11-24*): whoever can edit the contact's account (its owner, their manager,
+  sales leadership) creates, edits and changes the status of its contacts (`403` otherwise; `ContactRead.can_edit`
+  drives the screens). Unlike the account's own details, contacts stay editable while the account waits for
+  approval.
 - *Decision A5:* an optional **account-level role** (Contact Role list); initiative roles are separate.
   Several contacts may hold the same role.
 - **Key roles and coverage** (*decision 2026-11-04, review A6*): Contact Roles get a **key role** flag
@@ -156,32 +259,51 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - **Department** (*decision 2026-11-04, review C1*): a fixed Administrator list (`DEPARTMENT`; seeded IT,
   Business, Finance, Procurement, Operations, Other) instead of free text. Existing text is mapped to the
   matching value; anything else becomes Other, with the original kept in the contact's remarks.
-  *(Decision 2026-11-04, review item 22, supersedes "no warning":)* the drawer and the preview panel show a
-  non-blocking warning when the title points at another department (e.g. CFO or Chief Risk Officer under IT →
+  *(Decision 2026-11-04, review item 22, supersedes "no warning":)* the contact form and the record's Overview
+  show a non-blocking warning when the title points at another department (e.g. CFO or Chief Risk Officer under IT →
   Finance; Procurement titles → Procurement; CIO / CTO / CISO / Security → IT). The rules live in
   `components/accounts/contact-hints.ts` and match the department's label.
 - **Email domain** (*decision 2026-11-04, review C2*): a non-blocking warning when the business email's domain
   differs from the account website's domain. Uniqueness (`409 EMAIL_TAKEN`) is unchanged.
-- **Contacts register** (*decision 2026-11-04, review items 18-20, `design-ideas/customers/Contacts.dc.html`*):
-  - Filters: search (name, code, email, designation **and account name**), Role (account-level), Status; the
-    "no active decision maker" banner (key-role gap, count from `GET /contacts/coverage`) with "Show only these".
-  - **By account / List** switch (`?view=list`; By account is the default). By account sends
+- **Contacts register** (*decision 2026-11-04, review items 18-20, `design-ideas/customers/Contacts.dc.html`;
+  reworked 2026-11-24 to match the Accounts search page*):
+  - Filters, all on one row: search (name, code, email, designation **and account name**), **Account lifecycle**,
+    **Account status**, **Account engagement** (the contact's account: `lifecycle_status`, `account_status`,
+    `engagement_status` on `GET /contacts`), **Contact status**, Role (account-level). Opens on Account engagement
+    = Active, the rest All; the four status filters always show as "Showing:" bubbles ("All" included), Role,
+    search and the tile filters when set; Reset returns to the launch filters. The By account / List switch sits
+    at the right end of the "Showing:" line.
+  - **KPI tiles** (*decision 2026-11-24*, like the Accounts tiles, replacing the "no active decision maker"
+    banner): All contacts, Key-role holders (`key_role=true`), No role yet (`no_role=true`) and No decision maker
+    (`coverage_gap=true`, with "People at N accounts without one"). Counts from `GET /contacts/summary`, which
+    applies every other filter but not the tiles' own.
+  - **By account / List** switch (**By account is the default**, `?view=list` for the List: a table with Contact,
+    Account (with the account's status when not Approved), Role, Email / phone, Contact status and an Edit quick
+    action; rows fit the window). In By account each account row shows its **contact count** under the current
+    filters (`account_group_count`, sent with `group_by_account`, true even when a page splits the account's
+    people; "N on this page" then says how many are shown). The account row is tinted so it reads as the group's
+    heading; each person has an Edit quick action, as in the List (decision 2026-11-24; no collapse). By account
+    sends
     `group_by_account=true` so the page is ordered by account name, and each account header shows its **role
     coverage**: every key role is a ✓ chip when an Active contact holds it, else a dashed "Needs a …" chip.
     `ContactRead` carries `account_covered_roles` (labels held by Active contacts) and `account_has_key_contact`.
-    A page boundary can split one account's people across two pages.
-  - **Preview panel** for the selected row (first row by default): Email (mailto), Log call, Log meeting (the
-    shared activity drawer, account context with the contact ticked; disabled with the reason for Inactive
-    contacts or accounts that aren't Approved), details, advisory warnings (title / department, email domain,
-    inactive key-role holder), the account's latest initiatives, the person's last three interactions, Edit and
-    "Open full profile".
-- **Add / edit drawer** (*review items 23-28, `design-ideas/customers/ContactForm.dc.html`*): Account first
+    A page boundary can split one account's people across two pages; By account pages 5 people at a time.
+  - No preview panel (removed 2026-11-24): a row opens the contact record.
+- **Contact record** (*decision 2026-11-24, like the account record*): header with Email / Call / Edit and a ⋯
+  menu with Change history; tabs **Overview** (the form's sections read-only, with the data-quality notes),
+  **Interactions**, **Sales initiatives**, **Attachments**, no side panel. Interactions and Sales initiatives are
+  hidden while the account isn't approved (none can exist). Bottom bar: Contact status vs Account status, and Mark
+  inactive / Reactivate.
+- **Add / edit page** (*review items 23-28, `design-ideas/customers/ContactForm.dc.html`; full page since
+  2026-11-24, `/contacts/new` and `/contacts/[id]/edit`, laid out like the account page; the drawer remains only
+  for the quick-add inside the activity drawer*): Account first
   (pre-filled and locked when opened from an account, initiative or activity) with the people already there;
   Person (department chips + title warning); How to reach them (email checked for uniqueness as you type and
   against the account website's domain; blocks saving only when another contact owns the address); **role cards**
   with the role's description, a "Key" tag and "Already: …" for Active holders at that account; **Save & add
-  another** (create only; keeps the account, clears the rest) beside "Add contact"; an **Active** checkbox in edit
-  mode ("untick when they leave; history stays"). Dialling code: because region defaults stay not approved (A4),
+  another** (create only; keeps the account, clears the rest) beside "Add contact". After Add contact the new
+  contact opens in edit mode. `/contacts/new?account=…&from=account` (the account record's Add contact) fixes the
+  account and sends Back / Cancel to that account. Dialling code: because region defaults stay not approved (A4),
   the code shown before Mobile / Office phone is read from the **account's own phone number** (`+966 …`); an
   account without an international number shows no prefix and asks for the country code.
 - **Initiatives on the contact page** (*decision 2026-11-04, review C3*): the initiatives the contact is linked to,
@@ -190,15 +312,169 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - Interaction history = activities that reference the contact; references survive later contact changes.
 - Deletion (Administrator) refused once referenced by an initiative or activity.
 
-## Sales Management: the Sales Initiative
+## Sales Management: Leads and Opportunities
 
-- One entity; **Main Status** Prospect / Lead / Opportunity (fixed, ordered). Code `SI-<year>-NNNN`.
+*Decision 2026-11-27 (user):* the unified Sales Initiative is split into two modules with their own tables,
+services, endpoints and screens, **Leads** (`/leads`, `services/leads.py`) and **Opportunities**
+(`/opportunities`, `services/opportunities.py`); rules both share live once in `services/sales_common.py`.
+- **Prospect is folded into Leads**: the seeded Prospect sub-stages are the first Lead stages. `sub_stages.main_status`
+  now only says which module a stage belongs to (`Lead` | `Opportunity`).
+- **Codes**: `LD-<year>-NNNN` and `OP-<year>-NNNN`. Records migrated from Sales Initiatives got new codes and keep the
+  old `SI-…` code as a searchable `legacy_code`; old `/initiatives/<id>` links redirect to the right module.
+- **A Lead carries**: account, owner, team, geography / region, lead type / source, business category,
+  classifications (SBU mandatory), contacts with roles, BANT, next step / follow-up, activities, tasks and
+  attachments. **No line items** (decision 2026-11-27): its value is the **indicative** provisional value and **never
+  counts in pipeline, forecast or bookings**. No probability, close date, hold or contributors.
+- **Lead stages**: moved freely within the Lead sub-stages (forward or back, back-dating allowed, never in the
+  future or before the previous change), each change in the lead's stage history.
+- **A Lead ends** by **Convert** or **Disqualify** (Unqualified / Not Interested, with remarks). Both are terminal and
+  read-only (`422 LEAD_CONVERTED` / `LEAD_DISQUALIFIED`); history is kept.
+- **Convert** (`POST /leads/{id}/convert`) creates a **new, linked Opportunity** at a chosen open Opportunity
+  sub-stage, pre-filled from the lead (account, owner, team, geography / region, lead type / source, business
+  category, currency, BANT, description, next step, header classifications and contacts with roles) with **its
+  first line** given in the Convert dialog: Product or Services, the Product / Service Offering and a value (default
+  the lead's provisional value); its SBU defaults to the lead's SBU. The opportunity qualification rule applies
+  (Need + a value, `422 QUALIFICATION_REQUIRED`), plus the chosen stage's
+  mandatory fields. Lead and opportunity link both ways (`converted_opportunity_id`, `lead_id`); the lead's
+  activities stay on the lead. An Opportunity never moves back to a Lead: a dead deal is closed as Closed Lost.
+- **Lists**: Leads show Open / Converted / Disqualified / All cards; Opportunities show Open / On hold / Won / Lost /
+  All. A **Lead funnel** (each Lead stage → Converted, conversion = converted ÷ (converted + disqualified)) and an
+  **Opportunity funnel** (L3 → L2 → L1 → Won) replace the single funnel; reports have a Lead Register and an
+  Opportunity Register instead of the Initiative Register.
+- **Activities and tasks** have the context Account, Lead or Opportunity.
+- **Salesforce data** (decision 2026-11-27): Closed Lost opportunities are imported as Closed Lost with the
+  Salesforce loss reason; Hold opportunities are imported **on hold** at their last open stage with the Salesforce
+  hold reason. The Salesforce loss / hold reasons were added to the Loss Reason and Hold Reason lists as they are
+  (only typos fixed). Runbook: docs/SPLIT_LEADS_OPPORTUNITIES.md.
+
+### Dropped lines and per-line outcome on Closed Won (decision 2026-12-02)
+
+*Decision 2026-12-02 (user):* the lines of one opportunity rarely close together, so a line can be dropped and
+Closed Won settles every line.
+- **Drop a line** (open opportunities only; `opportunity.edit`, same lock rules as the lines): a line that did not
+  materialise is marked **Dropped** with a mandatory reason (Loss Reason list) and optional remarks. `POST
+  /opportunities/{id}/line-items/{line}/drop` and `/restore` (restore is possible while the opportunity is open).
+  A dropped line stays visible (struck through, with why) but **never counts**: not in the Estimated Value (the sum of
+  the **active** lines), SBU / offering roll-ups, line filters, bookings, targets, reports, data-visibility grants, or
+  the Revenue / Sale Items totals. The last active line cannot be dropped (`422 LINE_LAST_ACTIVE`): to drop everything,
+  close as Closed Lost. Editing the lines (Edit page / `PUT line-items`) never edits or deletes a dropped line.
+- **Closed Won with several lines** asks what happened to each active line (`line_dispositions` on the transition):
+  **Won** (default; booked), **Dropped** (reason required) or **Still in hunt**. At least one line must be Won
+  (`422 LINE_DISPOSITION_INVALID`; otherwise close as Closed Lost). Lines still in hunt move, with their revenue rows
+  and sale items, to a **new open opportunity** (`carry_over`: name, starting stage, default the stage the source was
+  in) with the source's header, classifications, contributors and contacts. It is a Split origin: it shares the history
+  recorded before the close and its own first row says it was carried over. All of it is one transaction, before the
+  Draft order is created, so the **booking value and the Draft order are those of the Won lines only**.
+  Dispositions apply only to Closed Won; with one line, or none to settle, the close works as before.
+- Audit: `opportunity.line_drop`, `line_restore`; the transition records the disposition counts and the new record.
+  Database: `db/add_opportunity_line_status.sql` (hand to the release owner).
+
+### Opportunity line items: what is sold (decision 2026-11-27)
+
+*Decision 2026-11-27 (user):* what is sold moves from the opportunity header to its **line items**, because one
+opportunity often sells several things (Salesforce: 17,400 lines on 13,429 opportunities, 2,270 of them with 2+).
+- **A line**: **SBU** (required), **Type** Product | Services, then the **Service Offering** (Services) or the
+  **Product** (Product, a new Sales Classification), description, quantity × unit price or a line value, Revenue
+  Stream (list, now with the Salesforce streams), ARR and remarks. The old line Category is retired (Type replaces
+  it). Values of SBU / Service Offerings / Product are **line-level classifications**
+  (`services/reference.LINE_CLASSIFICATIONS`): the opportunity header no longer has them (the API ignores them there),
+  Vertical and any other classification stay on the header, and **Practice is retired** (inactive).
+- **At least one line** from creation (`422 QUALIFICATION_REQUIRED`, `missing: ["line_items"]` for an empty list).
+  The **Estimated Value is the sum of the lines**; there is no provisional value on an opportunity any more.
+  Replacing the lines keeps a line (and its revenue schedule) sent with its `id`.
+- *Superseded 2026-11-29:* the per-line revenue schedule became the opportunity's **Revenue tab** (below); quantity ×
+  unit price, revenue stream, ARR and remarks are no longer entered on a line (Salesforce values are kept).
+- **Split** moves whole lines, with their revenue rows and sale items; at least one active line moves and one stays.
+
+### Opportunity line items, Sale Items and Revenue (decision 2026-11-29)
+
+*Decision 2026-11-29 (user):*
+- **A line** is **Type** (Product | Service; stored `Product` / `Services`), **SBU**, the **Service Offering** or
+  **Product**, **Description** and **Value**. The **total of the lines is the Estimated Value**. Lines are a table
+  with *Add* and *Edit* (a popup) on both the New page and the record's Line items tab.
+  *Superseded 2026-12-01 (user):* there is **no Line items tab**. The record's Overview shows the lines read-only;
+  they are added, edited and removed on the **Edit page** (same table and popup as New) and saved with Save changes,
+  in the same transaction as the other fields (`PATCH /opportunities/{id}` with `line_items`, audited as a change).
+- **New opportunity sections:** 1 Where is it today, 2 Account & ownership, **3 Value & forecast, 4 What are we
+  selling**, 5 Next step, 6 Qualification (BANT), 7 Classification, geography & notes.
+- **L3 (early identification: Opportunity Identification, Client Meeting / Scope Discussion, Solution
+  Development):** only the essentials are required: name, Approved account, owner, stage and what is sold with a
+  value (plus mandatory header classifications). The **Need is not required at L3** (it is from L2, and Convert
+  still needs it: the lead's qualification rule); the Qualification (BANT) card is hidden unless something is
+  recorded (a "record it now" link opens it); the probability stays the stage default (an override made earlier can
+  still be reset). API: `services/opportunities.check_stage_requirements` (`require_need` for Convert).
+- **Sale Items tab** (`GET/POST /opportunities/{id}/sale-items`, `PUT/DELETE …/sale-items/{row}`): what is
+  actually delivered as per the order, **from L1 (Commit) onwards** (`422 SALE_ITEMS_NOT_YET` before): Opportunity
+  line (**All** or a line), **Item type** (list *Sale item types*, `SALES_ITEM_CATEGORY`: Hardware, Software
+  Licenses, Professional Services, Support, Subscriptions, Other), Quantity and Price (optional), **Value**
+  (mandatory), Remarks. The total is compared with the estimated value (shown, not blocked).
+- **Revenue tab** (`GET/POST /opportunities/{id}/revenue`, `PUT/DELETE …/revenue/{row}`): the revenue projection.
+  Opportunity line (**All** or a line), **Revenue description**, **Revenue type** (the Revenue streams list),
+  **Year** (financial year) and **Quarter or Month** of that year (stored as the period's end date), **Value**,
+  **Status** (Projected | Confirmed | Recognized), Remarks. Rows are listed by period. Their total **always equals**
+  the estimated value (see "Revenue = value" below).
+  - **One system generated row** (*decision 2026-12-03*, replacing the earlier rows added per new line and per
+    gap, which piled up and confused users): every open and Closed Won opportunity has exactly **one** system row:
+    line **All**, type **System Generated** (a reserved Revenue streams value: it can't be picked on a row or a
+    line, renamed or deactivated, `422 REVENUE_TYPE_RESERVED`), description "System generated revenue record",
+    status **Projected**, **Quarter** of the expected close date (followed while open). It is **always shown**
+    (first in the tab, also at 0) and **can't be edited or removed** (edit disabled, `422 REVENUE_SYSTEM_ROW`). Its
+    value is always **the estimated value - the rows people entered** (counted rows: All rows + rows of active
+    lines). Users work only on the rows they add.
+  - **Revenue = value** (*decision 2026-12-03*; all critical reports are built on revenue rows): the counted rows
+    always add up to the estimated value on open and Closed Won opportunities. Closed Lost revenue is locked
+    history. `services/opportunity_delivery.reconcile_revenue` / `balance_revenue`:
+    - **A person adds, edits or deletes a row**: their rows stay as entered and the system row takes up the
+      difference. Rows above the value (`422 REVENUE_EXCEEDS_VALUE`, "reduce another row first") or a line's own
+      rows above the line's value (`422 REVENUE_EXCEEDS_LINE`) are refused.
+    - **New line, or a line / the value goes up**: only the system row grows; no rows are added.
+    - **A line or the value goes down**: people's rows are left as entered while they still fit; a line's own rows
+      above its new value are scaled down to it, then the All rows down to what the lines leave. The system row
+      takes the rest (0 at least). **Recognized** rows are booked and never moved.
+    - **Line deleted**: its own rows are deleted with it. **Line dropped** (also on Closed Won): its rows stay as
+      history but no longer count; restoring it counts them again (scaled down if they no longer fit).
+    - **Closed Won**: the won value (Won lines only) is reconciled the same way; revenue can still be added after.
+    - Existing data: run `db/add_revenue_system_type.sql`, then `python -m scripts.reconcile_revenue` (dry run;
+      `--apply`). It lists every open / Closed Won opportunity whose revenue differs from its value or whose
+      system rows aren't the one canonical row, and folds the old system rows into one.
+  - **Revenue type "Recurring" retired** (*decision 2026-12-02*): deactivated in the Revenue streams list
+    (`db/add_revenue_system_row.sql`); rows already typed Recurring keep it.
+  - *Validated against the Salesforce revenue dump (Revenue_Term__c, 122,300 rows on 15,707 lines):* dates are
+    month-ends (monthly rows); the schedule equals the line value on 13,749 lines (88%) and differs on 1,958, hence
+    a warning rather than a block; `Milestone__c` is the revenue type on 92% of rows (Implementation Services, T & M,
+    AMC Support, Product License, SaaS, Payroll), otherwise a milestone name; the "executed" flag is unreliable (0
+    on most past rows) while a recognized amount marks recognized revenue. Import: type from the milestone (else the
+    line's stream), description from the milestone description (else the milestone, else the line), Month, status
+    Recognized when a recognized amount exists, else Projected; milestone, payment term and recognized amount are
+    kept (read-only).
+- Sale items of a **removed line** stay on the opportunity as *All*; its revenue rows are deleted (Revenue = value,
+  2026-12-03).
+- **Locks:** both tabs need the right to edit the opportunity. **Revenue stays editable after Closed Won** (finance
+  data); **Sale Items lock at Closed Won** (decision 2026-12-03, `422 OPPORTUNITY_CLOSED`). Closed Lost and an
+  Inactive account lock both (`services/opportunity_delivery.delivery_lock`).
+- Migration: `db/add_opportunity_revenue_sale_items.sql` (reshapes `opportunity_revenue_terms`, adds
+  `opportunity_sale_items`).
+- **Roll-ups**: an opportunity shows its SBUs and what it sells (offerings / products), largest line first, on the
+  record, in lists and in the Excel export (SBU, Selling columns).
+- **Filters, dashboards, reports, targets**: a filter on SBU / Service Offering / Product matches an opportunity when
+  **any line** has that value; dashboards filtered that way count **only the matching lines' share** of each
+  opportunity's value (weighted by its probability); several line-level filters must match the same line. The
+  Classification Performance report and classification targets on SBU / Offering / Product credit each won
+  opportunity **per line, pro rata**: a closed opportunity whose booked value differs from its lines' total (kept
+  Salesforce Amount) is spread over its lines in proportion, so the buckets add up to the bookings.
+- **Value rule for imported data**: open and on-hold opportunities = the sum of their lines; Closed Won / Lost keep
+  the Salesforce Amount (bookings and targets don't move); differences are listed in `report_value_mismatch.csv`.
+
+The rules below were written for the unified initiative; they now apply to **Opportunities** (and, where they concern
+Prospect / Lead, to Leads as described above).
+
+- Formerly one entity with **Main Status** Prospect / Lead / Opportunity, code `SI-<year>-NNNN` (see the decision above).
 - **Sub-Stages** are configurable per Main Status (name, sequence, default probability, funnel code, colour,
   active). Closed Won, *Closed Won – Extension* and Closed Lost are terminal Opportunity sub-stages.
   *Decision A3 (confirmed):* L0-X is the funnel code of the seeded "Closed Won – Extension" sub-stage, which
   behaves exactly like Closed Won.
 - **Create** directly in any Main Status, open sub-stage only, on an Approved account. Vertical defaults to the
-  account's. SBU (mandatory classification) is required.
+  account's. SBU is required (on a lead's header; on each opportunity line).
 - **Opportunity qualification**: entering Opportunity (by creation or transition) needs a specific business
   requirement (BANT *Need*) and a preliminary estimated value (`422 QUALIFICATION_REQUIRED` with `missing`).
   BANT is otherwise optional. *Decision A10:* Administrators mark, per Opportunity sub-stage, Expected Close Date,
@@ -213,35 +489,54 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   Settings (*Decision A11:* default includes Salesperson) and a justification; 0–100; audited.
   Weighted value = estimated value × probability / 100.
 - **Funnel code** is derived from the sub-stage only (L3 / L2 / L1 for open Opportunity sub-stages, L0, L0-X,
-  Lost); Administrators maintain the mapping.
-- **Line items**: category (list), description, quantity × unit price or a direct line value, revenue stream
-  (list), ARR, remarks; numbered 1..n; one currency (the initiative's). Estimated Value = sum of line items when
-  any exist, else the provisional value. Optional before Opportunity.
+  Lost); Administrators maintain the mapping. For **bookings** a won deal's value is split by financial year
+  (*decision 2026-12-03*, Pipeline, forecast and performance → Bookings): the close year's revenue is L0, revenue in
+  later financial years is L0-X.
+- **Line items**: see "Opportunity line items" above (decision 2026-11-27 replaces the earlier category-based lines
+  and the provisional value). Numbered 1..n; one currency (the opportunity's).
 - **Contacts**: only contacts of the initiative's account; new links must be Active; several optional roles each
   (Contact Role list); changes audited.
-- **Owner and team**: one Sales Owner; contributors with a contribution role (no booking credit). One accountable
-  Sales Team stored on the initiative. *Decision A12:* auto-assigned when the owner is in exactly one active team;
-  must be chosen among the owner's teams when in several (`422 TEAM_REQUIRED`); may stay empty when the owner has
-  none. Membership changes never touch existing initiatives. Reassignment needs an assigning role and **a reason**
+- **Owner**: one Sales Owner; contributors with a contribution role (no booking credit, and since 2026-11-28 no
+  visibility either). *Decision 2026-11-28:* the accountable Sales Team was retired (decision A12 withdrawn); a
+  record rolls up through its owner's reporting managers. Reassignment needs the reassign permission and **a reason**
   (`owner_change_reason`, `422 REASON_REQUIRED`; *decision 2026-11-03, rule 9*). The reason is audited with the
   change, and both the new owner and the previous owner are notified.
-- **Classifications** (SBU, Practice, Offering, Technology, Vertical and any added ones): one value each;
-  inactive values kept on existing records but not newly selectable; a dependent classification (Offering →
-  Practice) only accepts values linked to the chosen parent (unlinked values apply to all). Changes audited.
+- **Classifications** (Vertical and any added ones on the opportunity header; SBU on the lead header; SBU, Service
+  Offering and Product on opportunity lines; Practice retired 2026-11-27): one value each;
+  inactive values kept on existing records but not newly selectable; a dependent classification only accepts
+  values linked to the chosen parent (unlinked values apply to all). No dependency is seeded: Service Offerings
+  is independent of Practice (*decision 2026-11-23*). Changes audited.
 - **Closure**: Closed Won / Lost stamp the Actual Close Date (= effective date), set probability to the sub-stage
   default, cannot be reopened (`422 INITIATIVE_CLOSED`), and lock everything except description, remarks and
-  contributors. Closed Lost needs a Loss Reason (`422 LOSS_REASON_REQUIRED`). **Closed Won creates one Draft
-  customer order** and notifies the owner, the team's manager and every Sales Head.
+  contributors. Closed Lost needs a Loss Reason (`422 LOSS_REASON_REQUIRED`). *Decision 2026-12-03:* **Closed Won
+  needs the PO / Contract Number and the PO / Contract Attachment** (`422 PO_CONTRACT_REQUIRED`, with `missing`
+  naming each one). The file is one of the opportunity's attachments: in the Change stage dialog the user picks a
+  file already attached or uploads one there (it lands in the Attachments tab). Both show on the won record's
+  Outcome card. Opportunities won before this rule (and
+  imported ones) keep no PO / Contract. **Closed Won creates one Draft
+  customer order** and notifies the owner and every reporting manager above them (up to the Sales Head).
+  *Decision 2026-12-03:* **after Closed Won only Revenue and Attachments can be added.** Revenue rows stay
+  editable (they must keep adding up to the won value); files can be uploaded but **not removed**
+  (`422 ATTACHMENT_LOCKED`, the PO / Contract file included). Everything else is locked
+  (`422 OPPORTUNITY_CLOSED`): fields, lines, contacts, sale items, and new activities or tasks on the opportunity.
+  Activities and tasks already on the opportunity are frozen too: tasks can't be completed, cancelled or edited,
+  activities can't be edited or deleted, and files on them can't be added or removed (`locked_reason` on their
+  reads explains why). **Closed Lost follows the same rule, with revenue locked too: only attachments can be
+  added** (decision 2026-12-03).
+  *Decision 2026-12-03 (user):* open tasks are **not** cancelled automatically when an opportunity closes. The
+  salesperson completes or cancels them before recording Closed Won / Closed Lost; any left open stay frozen.
   *Decision 2026-11-03 (redesign, HANDOFF rule 9):* **closed initiatives can't be edited at all.** Edit is disabled
   with "Closed initiatives can't be edited", and the API rejects every change with `422 INITIATIVE_CLOSED`. This
   replaces the earlier exception for description, remarks and contributors. Closure remarks are entered with the
   closing stage change.
-- **Hold** (*Decision A4*): any open initiative; reason (list), remarks and optional resumption date; excluded from
-  the active pipeline and forecast until resumed (resume needs remarks).
-- **Disposition** (*Decision A4*): Unqualified / Not Interested, only for Prospect or Lead, with remarks; terminal
-  and read-only (`422 INITIATIVE_DISPOSED`), history kept.
+- **Hold** (*Decision A4*): any open initiative; reason (list), remarks and optional resumption date (resume needs
+  remarks). *Decision 2026-11-27:* hold is treated like Closed Lost that can be undone. A held initiative counts
+  **nowhere** until resumed: not in "Open" lists and counts (the list's Open filter and lifecycle cards exclude it;
+  only the **On hold** filter shows it), pipeline, forecast, account pipeline value, account Lifecycle Status, home
+  follow-ups / needs attention / open value, or notification scans. It stays editable so it can be resumed.
+- **Disposition** (*Decision A4*): now **Disqualify** on a Lead (see above).
 - **Split / duplicate** (*Decision A13*): copies the header, classifications, contributors and contacts into a new
-  initiative, moving any selected line items; the new record stores `origin_initiative_id` / split time and its
+  initiative, moving the selected line items (at least one moves, one stays); the new record stores `origin_initiative_id` / split time and its
   history shows the origin's rows recorded up to the split, then its own. **Follow-on**: a revived or additional
   business after a closed initiative is a new initiative linked to it (own history).
 - Admin delete only for open records with no orders, activities, tasks or splits.
@@ -252,11 +547,27 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
     quick-filter chips.
     - Count and USD value per card come from `GET /initiatives/summary`, with the other filters applied but not the
       card's own state / Main Status filter.
-    - A visit without filters opens on **All open**, and Reset returns there. A drill-down link without a state
-      shows every state.
-  - **Toolbar:** search, Everyone / My initiatives, sales team and expected close on the line. "More filters" holds
-    sub-stage, funnel code, state, owner, geography, region, lead type, lead source, business category and each
-    classification. Every active filter shows as a removable chip.
+    - A visit without filters opens on **All open** with **Expected close = the current financial year**
+      (*decision 2026-11-24*; the FY from Settings, else the one containing today), and Reset returns there. Choosing
+      "Any date" (or removing the Close chip) is kept as `expected_period=any`, so the FY default doesn't come back.
+      It also opens on **My opportunities** (*decision 2026-12-03*); choosing Everyone (or removing the chip) is kept
+      as `owner_id=all`, so the default doesn't come back. My team keeps its own filter.
+      The **Leads list** does the same: a visit without filters opens on **My leads**, Everyone is kept as
+      `owner_id=all`, and Reset returns to My leads (*decision 2026-12-03*).
+      A drill-down link keeps exactly its own filters: without a state it shows every state, without a period every
+      date.
+  - **Toolbar** (*decision 2026-11-24*): search, **Everyone / My team / My initiatives**, funnel code and expected
+    close on the line; no sales team list. *My team* (`team=mine`) = records owned by the user or by anyone
+    reporting to them, directly or indirectly (decision 2026-11-28). Choosing a **funnel code** also selects the lifecycle card its
+    stages belong to (L0 / L0-X → Closed won, Lost → Closed lost, L1–L3 → Open opportunities), since the default
+    "All open" can't contain closed codes and the list would be empty under a non-zero card. The **Expected close** list shows the current FY
+    first, marked "(current)", then the next and the previous FY, each with its quarters, then **Older**
+    (`expected_period=before:<previous FY id>`: closing before that year), **Not set** (`expected_period=none`, sent
+    as `no_close_date=true`: records with no expected close date) and Any date, so the options add up to Any date
+    except for records closing after the next FY; a period from a drill-down
+    link that isn't listed is kept at the end. "More filters" holds sub-stage, state, owner, geography, region,
+    lead type, lead source, business category and each classification. Every active filter shows as a removable
+    chip (a `sales_team_id` from a drill-down link still shows as a Team chip).
   - **Totals** of exactly the filtered list (count, value, weighted, all USD) come from the server.
   - **Table:** one stage column (status label, sub-stage, funnel code, a progress bar over every sub-stage in
     journey order, days in stage) and a Next step column ("No next step" flagged on open records, plus the
@@ -322,7 +633,8 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   - **Account** is fixed once the record is an Opportunity (`422 ACCOUNT_LOCKED`); use Split / duplicate to move
     the business. Earlier statuses may still change account (only to an Approved account, and not while contacts
     are linked).
-  - **Value** is read-only while line items exist, because it is their sum (`422 VALUE_FROM_LINE_ITEMS`).
+  - **Value** is always the sum of the line items (decision 2026-11-27): the lines are edited on the Edit page
+    (decision 2026-12-01; no Line items tab).
   - **Owner** changes need a reason (see Owner and team).
   - **Closed** records (`422 INITIATIVE_CLOSED`) and **discontinued** records (`422 INITIATIVE_DISPOSED`) can't be
     edited.
@@ -336,17 +648,26 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
     Need and value to enter Opportunity, plus the Administrator's mandatory-from flags.
   - A sticky unsaved-changes bar shows what is blocking Save. Discard asks for confirmation, and leaving the page
     with unsaved changes asks first.
+- **Inline section editing** (*user decision 2026-12-03*, opportunities, leads and accounts): each Overview card has its
+  own pencil and is edited in place (Save / Cancel in the card), one card at a time. It uses the Edit page's form,
+  limited to that card: only its fields are checked and sent (PATCH), with the same locks and API rules. The header's Edit
+  button was removed (user decision 2026-12-03); the Edit page route stays for later use.
   - Only the changed fields are sent.
 - **Detail page** (*decision 2026-11-03, redesign*):
-  - Tabs: Overview, Line items, Contacts, Activities, Tasks, Stage history, Attachments.
+  - Tabs: Overview, Revenue, Tasks, Activities, Contacts, Attachments, Timeline (Line items tab
+    removed 2026-12-01: the lines are on Overview; Sale Items tab hidden on View and Edit 2026-12-03, not needed
+    for now: the API and data stay).
   - **No Orders tab:** a won initiative's Overview links to its orders in the Customer Order register.
   - **No Audit tab:** initiative audit rows stay in `user_activity_log` and `/history/initiative/{id}`, but this
     page doesn't show them.
   - Unavailable actions are shown disabled with the reason. Create customer order needs Closed Won; Follow-on needs
     a closed record; Discontinue needs Prospect or Lead; stage changes need an open record that isn't on hold, with
     an active account.
-  - **Line items tab:** a table with a total, plus the USD equivalent when the currency isn't USD. Editing needs an
-    open, editable record on an active account.
+  - **Opportunity Lines (on Overview):** what is sold (type, SBU, offering / product, description, value) with the
+    total (= estimated value), plus the USD equivalent when the currency isn't USD. Edited on the Edit page, which
+    needs an open, editable record on an active account.
+  - **Sale Items tab** and **Revenue tab:** see "Opportunity line items, Sale Items and Revenue (decision
+    2026-11-29)".
   - **Tasks tab:** the tasks the caller may see, grouped Overdue / Due this week (today to Sunday) / Later /
     Completed / Cancelled. A quick-add row (title, due date, assignee, defaulting to the caller) creates a task
     linked to the initiative; "More options" opens the full task form.
@@ -368,7 +689,7 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
       Delete. Delete is disabled with the reason outside the 7-day window.
     - **Log activity** is a split button: the main part opens the activity drawer, the menu opens it with a type
       chosen. Logging needs an Approved account.
-  - **Stage history tab:** summary tiles, plus a **Road** view (one numbered stop per history row on a winding
+  - **Timeline tab** (was Stage history, renamed 2026-12-03): summary tiles, plus a **Road** view (one numbered stop per history row on a winding
     road, with the days between stops) and a **List** view (stage, entered, days in stage, probability, changed
     by, remarks). Moved-back and pre-split rows are marked.
     - Everything is calculated on the server from the history rows: `days_in_stage` per row on
@@ -430,11 +751,10 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   contacts are ticked. It is never refused.
 - **Activities page** (*decision 2026-11-04, review A6-A9, design `sales-activities-tasks/Main`*; supersedes the
   earlier "not approved" on review D5):
-  - **Mine / My teams / Everyone** (`who=mine|team|all`) narrows *within* the caller's visibility, never widens
-    it. Mine = activities the caller owns. My teams = the caller plus the members and managers of every active
-    team they manage **or belong to** (so a salesperson sees team-mates' work; a Sales Head in no team sees
-    only their own). Default by role: Administrator / Sales Head → Everyone, Sales Manager → My teams, others →
-    Mine. The owner filter stays (under More filters).
+  - **Mine / My team / Everyone** (`who=mine|team|all`) narrows *within* the caller's visibility, never widens
+    it. Mine = activities the caller owns. My team = the caller and everyone reporting to them, directly or
+    indirectly (decision 2026-11-28). Default: whole organization → Everyone, users with reportees → My team,
+    others → Mine. The owner filter stays (under More filters).
   - **Quick composer** at the top: type, Account or Sales Initiative, "what happened" → **Log** opens the one Log
     activity drawer with those filled in; nothing is saved from the composer itself.
   - **Summary tiles**, calculated on the server (`GET /activities/summary?who=`) for the `who` choice only (each
@@ -525,15 +845,18 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
     tasks the caller gave **someone else**), *Team overdue* (`team_overdue`; the tile names the oldest in days),
     *Due this week* (`week`: today to Sunday), *All open* (`all`). Older view values in links (`mine_open`,
     `assigned`, `overdue`, `open`, `done`) are mapped onto these.
-  - **Groups**: Overdue / Today / Later (Later this week on Due this week), then **Completed and cancelled**,
-    hidden by default and shown with "Show completed and cancelled" (`closed=1`). Header counts come from
-    `GET /tasks/groups` for the same filters. Rows are paged on the server (`state=open` by due date, most
-    overdue first; `state=closed` most recently closed first) with "Show more".
+  - **One table** (*UX redesign 2026-11-21, `tasks.html`*; replaces the Overdue / Today / Later groups): columns
+    Task, Assigned to, Status, Due, Edit; sortable on Task, Assigned to, Status and Due (`GET /tasks?sort=`
+    `due|title|assignee|status`, one direction each, due by default so the most overdue comes first). Open tasks
+    always come before completed and cancelled ones, which are hidden by default and shown with "Show completed
+    and cancelled" (`closed=1`; without it the list asks for `state=open`). 10 rows per page, paged on the server.
+    Overdue tasks show red text only (no row tint). An empty view offers "Show N completed or cancelled tasks"
+    (count from `GET /tasks/groups`).
   - **Days overdue** comes from the server (`days_overdue`, whole days past the due date).
   - **Tick-box** completes a task in one click (no outcome, no confirmation). It is disabled, with the reason,
     for closed tasks and for anyone who can't progress the task.
-  - **Quick-add row**: title, due (Tomorrow / In 3 days / Next week / Pick a date), assignee (the caller unless
-    changed). Related records and details are added in the drawer.
+  - **No quick-add row** (*UX redesign 2026-11-21*): it couldn't link an account or initiative, so tasks added
+    there had no record. **New task** (the task drawer, due tomorrow, the caller as assignee) is the one way in.
   - **Related records are links**: the initiative (else the account), the source activity (found on Activities
     by its code) and the parent task.
   - Filters: search, assignee.
@@ -590,40 +913,82 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 
 ## Sales Structure
 
-- **Sales Teams**: code, name, one Team Manager, members (a person may be in several teams; a manager may also be a
-  member), active; flat. Inactive teams cannot be newly chosen.
-- **Geographies** (code, name, Head) and **Regions** (code, name, geography, Head). Head changes audited.
+- *Decision 2026-11-28:* **Sales Teams and geography / region Heads are retired.** The reporting hierarchy of
+  each **Sales Organization** (one Sales Head, any depth, no cross-organization reporting) replaces them; see
+  Visibility and docs/user-access-data-visibility.md.
+- **Geographies** (code, name) and **Regions** (code, name, geography): record attributes, filters and target
+  dimensions.
 - **Sales Classifications**: code, name, description, mandatory-on-initiatives flag, optional parent
   classification (relationship), active; values with code (unique per classification), name, display order,
   active, optional links to parent values. Values / classifications referenced by records cannot be deleted.
-- Team membership, Head assignments and target allocations never restrict where anyone may sell.
+- Organization membership, Data Visibility Profiles and target allocations never restrict what anyone may sell.
 
 ## Sales Targets & Allocation
 
-- *Decision 2026-11-03 (replaces "any combination of dimensions"):* one record per Financial Year + Quarter (code
-  `TGT-<year>-NNNN`) for **exactly one value of one dimension**: a geography, a region, a salesperson or one
-  classification value (SBU, Practice, ...). Dimensions are **independent**: targets are never combined, and there
-  are **no sales team targets**. **One target per value per quarter** (`422 TARGET_EXISTS`). Annual = the four
-  quarters of the same value (no annual entry).
-- **Achievement** = Closed Won value (USD) whose Actual Close Date is in the quarter and whose owner / geography /
+- *Decision 2026-11-03 (replaces "any combination of dimensions"):* one record (code `TGT-<year>-NNNN`) for
+  **exactly one value of one dimension**: a geography, a region, a salesperson or one classification value (SBU,
+  Practice, ...). Dimensions are **independent**: targets are never combined, and there are **no sales team
+  targets**.
+- *Decision 2026-11-23 (replaces quarterly targets):* targets are **monthly**: one record per Financial Year + FY
+  month (1–12, month 1 = the FY's first month), **one target per value per month** (`422 TARGET_EXISTS`). A
+  quarter's target is the sum of its three months and the annual target the sum of all twelve; there is no
+  quarterly or annual entry. Dashboards, Home and reports stay quarterly, using those sums. The quarterly targets
+  deployed before this were test data and are deleted by `db/add_monthly_targets.sql`.
+- **Achievement** = Closed Won value (USD) whose Actual Close Date is in the month (quarter, year: the sum of its
+  months) and whose owner / geography /
   region / classification value equals the target's value. Achievement % = N/A when the target is 0; variance =
   achievement − target. A booking counts towards every dimension's target it matches; targets of different
   dimensions are never added together (dashboards roll up *within* a hierarchy, see Target roll-up below).
 - **Screen**: one tab per dimension, a read-only grid of that dimension's values (active master values plus any with
-  a target) showing Q1–Q4 targets with achievement under each and annual totals. **Edit** opens the right drawer for
-  that value: the four quarters' target values and remarks plus the currency for new targets, saved together (all or
-  nothing; an emptied value deletes that quarter's target after confirmation). The drawer in view mode shows
-  remarks and each target's revision history.
-- Planners: roles in Settings (default Administrator, Sales Head, Sales Manager); a Sales Manager only for
-  salesperson targets of their team members. Revisions need no approval; previous / new values audited; everyone reads targets and
+  a target) showing Q1–Q4 targets (sums of months) with achievement under each and annual totals. **Edit** opens the
+  right drawer for that value: the twelve months, grouped by quarter, each with its target value and remarks, plus
+  the currency for new targets. To save typing, the planner may enter an **annual target** and press **Split
+  equally**: each month gets one twelfth (in cents, the rounding remainder on the last month, so the months add up
+  exactly), and any month can then be adjusted. Everything is saved together (all or nothing; an emptied month
+  deletes that month's target after confirmation). The drawer in view mode shows each month's target, achievement,
+  remarks and revision history; "won" figures open the Closed Won initiatives of that month or quarter.
+- Planners (*decision 2026-11-28*): `target.plan_all` plans any target; `target.plan` plans only salesperson
+  targets of the planner's direct and indirect reportees. Revisions need no approval; previous / new values audited; everyone reads targets and
   their history.
+
+## Funnel & Performance Matrix (dashboard, decision 2026-12-02)
+
+*Decision 2026-12-02 (user):* a dashboard under Pipeline & Forecast and Sales Performance (`/dashboards/funnel-matrix`,
+`performance.view`; export also needs `report.export`) for the Sales Head to check migrated Salesforce data person by
+person. It combines the funnel and the performance views: a **pivot** on top and the **deals behind it** below, both
+exportable (Excel: Summary + Detail sheets; CSV: detail).
+- **Deals counted**: every opportunity in the caller's visibility (open, on hold, Closed Won, Closed Lost), with the
+  common filters (salesperson, reporting manager, geography, region, classifications). Values are USD; dropped lines
+  never count.
+- **Funnel bucket**, one per deal so totals add up: `L3`, `L2`, `L1` (open, not on hold), `Hold` (any open deal on
+  hold, whatever its level), `L0` and `L0-X` (Closed Won / Won - Extension), `Lost`. A won deal with revenue in later
+  financial years is split (*decision 2026-12-03*): its close-year part is `L0` at the actual close date, each later
+  year's revenue is `L0-X` at its revenue date (one detail line per part; the deal counts once in the totals).
+- **Period of a deal**: its **actual close date** when closed. An open or on-hold deal sits in the periods of its
+  **revenue rows** (*decision 2026-12-02*; was the expected close date), valued at the revenue dated in each; a cell
+  and a total count distinct deals. Open / hold deals without revenue rows are in a **No date** column; dates outside
+  every configured financial year are in **Outside financial years**. Financial years run April to March.
+- **Choices**: Funnel (funnel-wise, only Won, only Lost, only Hold, All); Columns (Year, Quarter, Month, or one total) for
+  the selected financial year or **All years**; **My records / My team / Everyone** and **By salesperson / Combined**
+  (offered only to people with reportees or a whole-organisation view; everyone else sees their own records). My records
+  and My team only narrow the caller's visibility. An explicit Salesperson or Reporting Manager filter wins. Records
+  is shown expanded (pills) above the filter row and starts on **My records** for everyone (*decision 2026-12-02*;
+  it was a dropdown defaulting to the widest view).
+- Every choice is in the URL, so a view can be bookmarked or shared.
 
 ## Pipeline, forecast and performance (dashboards and reports)
 
-- **Pipeline** = Main Status Opportunity, open, not discontinued, not on hold. Value = current estimated value;
-  weighted = value × current probability. Each initiative counted once.
-- **Forecast** = pipeline records with an Expected Close Date, by its fiscal quarter; records without one stay in
-  the pipeline and are shown separately as excluded.
+- **Pipeline** = Main Status Opportunity, open, not discontinued, not on hold. **Counted from revenue rows**
+  (*decision 2026-12-02*; was the estimated value at the expected close date): a period holds the open revenue dated
+  in it (USD, rows on dropped lines excluded; under a line-level classification filter a row on a line counts only
+  when that line matches and an All row takes the opportunity's matching share); weighted = that revenue × current
+  probability. A deal with revenue in two quarters adds each part to its quarter and counts once per quarter (once
+  in a year). The header snapshot counts each deal's whole revenue.
+- **Forecast** = open revenue by the fiscal quarter of its revenue date; deals **without revenue rows** are
+  **Not scheduled**: they stay in the pipeline and are shown separately as excluded.
+- **Expected close date is required** on every open opportunity (*decision 2026-12-02*): New page, lead Convert,
+  Split / carry-over (legacy source without one: the Closed Won date) and every open stage; it can't be cleared
+  (422 `EXPECTED_CLOSE_REQUIRED`). It dates the system revenue row and still drives overdue / attention flags.
 - **Ageing** = days since the current stage's effective date: 0–30, 31–60, 61–90, over 90.
 - **Pipeline & Forecast dashboard** (*decision 2026-11-03, design v3*):
   - *Forecast category* derives from the funnel code: **Commit** = L1, **Best case** = L2, **Pipeline** = L3.
@@ -635,27 +1000,62 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   - KPI tiles: open pipeline, weighted, average deal, **open over 90 days** (days since the record was created,
     *decision 2026-11-04*; list filter `long_open`). Selecting a tile narrows the opportunity list; the open-over-90
     tile, the list and the Sales Initiative list drill (`long_open=true`) show the same records.
-  - The *close quarter* filter keeps only records expected to close in that quarter (KPIs, stages, teams, ageing,
-    attention, list); the per-quarter chart always shows the whole FY. The team breakdown ignores the team filter so
-    users can switch teams.
+  - **Above the filter row: snapshot; below it: filtered** (*decision 2026-11-24*). The header KPI strip sits above
+    the filter row, so **no filter applies to it**: every open opportunity in the user's scope (visibility rules
+    still apply), whatever its close date, team, owner, geography, classification or forecast category; its
+    open-over-90 drill-down and links show the same records. Everything below the row follows it: Pipeline now
+    (mix, days in stage, team, geography), needs attention and the deals list cover the open opportunities in the
+    filters **with revenue in the selected quarter, else the selected financial year** (revenue dates since
+    2026-12-02). As on the Sales Initiatives list's Expected close filter, the Fiscal year list also offers **Close: Older
+    (before <earliest year>)**, **Close: Not scheduled** (no revenue rows) and **Close: All dates** (the whole open
+    pipeline); choosing one of these clears the quarter, and choosing a quarter returns to the year's dates. Drills
+    to the Opportunities list carry the same period (`revenue_period`, `before:<fy>` or `not_scheduled`: a revenue
+    row dated in it / no revenue rows); the list's own Expected close filter is unchanged.
+    **Target & forecast** (forecast card, progress card, bookings vs target by quarter) always shows a year: the
+    selected one, or the current one under Older / Not scheduled / All dates; the per-quarter chart shows the whole FY and
+    a quarter's bar lists the deals expected to close in it. The forecast and progress cards cover the **selected quarter, else the whole
+    financial year** (*decision 2026-12-02*; before, the year still showed the current quarter): bookings, open
+    pipeline by category, weighted forecast, open-deal count and target added up over the four quarters. The header's
+    Quarterly Forecast KPI stays a quarter (the selected one, else the current one). By sales owner follows the filter row, Owner filter
+    included (*decision 2026-12-02*; it used to list every owner whatever owner was selected). The Reports screen's Open Opportunity Pipeline report (also the dashboard's Export) still covers
+    every open deal in the non-date filters.
+  - **Funnel-code pills** (*decision 2026-11-24*): wherever forecast categories are listed (Pipeline mix, the forecast
+    card, bookings vs target by quarter, the category filter, Home's quarter card), each carries its code as a pill:
+    Closed won **L0** (incl. L0-X, Closed Won – Extension), Commit **L1**, Best case **L2**, Pipeline **L3**.
   - **Needs attention** (*decision 2026-11-04*, `services/initiatives.attention_flags`): an open record, not on
     hold, with **no next step**, an **expected close date in the past**, **more than 30 days in its current stage**
     or **open more than 90 days**. Each flagged record carries its reasons (shown as pills). The Sales Initiative
     list's "Need attention" filter and flag use the same rule. The handoff's "lead flagged Unqualified" signal
     does not apply: Unqualified is a terminal disposition (Decision A4), so such a record is never open.
-  - Selecting a stage, ageing bucket or "needs attention" narrows the opportunity list on the dashboard (paged and
-    sorted server-side by value, close date or days in stage); the list links to the Sales Initiative list.
+  - *Layout (UX blue-glass redesign, 2026-11-20, `pipeline.html`)*: header KPIs, then three zones: **Target &
+    forecast** (forecast card, progress ring, bookings vs target by quarter), **Pipeline now** (pipeline mix by
+    forecast category, days in stage, by sales owner and geography; *decision 2026-11-28 (user)*: by sales owner
+    replaced by sales team, the geography map stays; the top 8 owners are bars, the rest one summed "N other owners" row that opens a popup grid of every owner, searchable, where selecting one opens their deals) and **Deals to act on** (the table with tabs All
+    open / Needs attention / Open over 90 days, sortable by name, value, weighted, close date, days in stage).
+  - Selecting a chart mark (quarter, mix category, ageing column, sales owner, geography, the over-90 KPI) opens the deals
+    behind it in a **drill-down side panel** (largest first, up to 200, link to the Sales Initiative list). It never
+    changes the page filters; a quarter drill ignores the close-quarter filter.
+  - *Forecast category filter* (`category`, repeatable, More filters): narrows the **open pipeline** only (KPIs,
+    charts, list, forecast commit / best case / pipeline); Closed Won and targets are unaffected. The Sales
+    Initiative list drill carries it only when one category is chosen (as `funnel_code`).
+  - The pipeline mix counts a stage without a funnel code as Pipeline (same rule as the forecast category).
+  - The quarter chart notes the open records it can't place: not scheduled (no revenue rows), or revenue outside
+    the FY. The Quarterly forecast report groups open revenue by revenue quarter (Not scheduled excluded).
+- **Sales Performance dashboard** (*redesign 2026-11-20*): header KPIs won / lost / win rate / avg deal; zones
+  Target attainment, Win and loss, Attainment by salesperson, Closed deals (tabs All / Won / Lost,
+  sortable by name, value or closed date: `sort=closed|name|value`). Every mark opens its closed deals in the
+  drill-down panel without changing the filters.
 - **Target roll-up** (*decision 2026-11-04, replaces "applicable target only, N/A otherwise"*; both dashboards,
   `services/analytics.resolve_target`): the Sales Target is the target defined for exactly the filter
   combination; otherwise the targets **underneath** it are summed:
-  - salesperson → their own target; **team** → the salesperson targets of its members (still no team targets;
-    a person in two teams counts in each team's row);
+  - salesperson → their own target; **reporting manager** (`manager_id`) → the salesperson targets of the
+    manager and everyone reporting to them (there are no manager or team targets);
   - region → its target; **geography** → its target, else the sum of its regions' targets;
   - one classification value → its target;
-  - **no filter**: Administrator / Sales Head → company = sum of geography targets, else of region targets, else
-    of salesperson targets; other roles → the salesperson targets of the people in their view (themselves, plus a
-    manager's team members).
-  - With several filters the most specific person filter wins (salesperson, then team), then region, geography,
+  - **no filter**: whoever sees a whole organization (its Sales Head, or an all-data grant) → company = sum of
+    geography targets, else of region targets, else of salesperson targets; everyone else → the salesperson
+    targets of themselves and their reportees.
+  - With several filters the most specific person filter wins (salesperson, then reporting manager), then region, geography,
     classification; the other filters then narrow the bookings only, and the page says so.
   - The basis is chosen once per FY (first candidate with any target in the FY), so the quarters, the period
     total and the pace always use the same targets. A quarter without a value in that basis has target 0.
@@ -668,15 +1068,29 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   - *Quarter status*: past quarters met / below target; the current quarter "so far"; future quarters not started.
   - *Same period last year* = Closed Won in the previous FY over the same number of days from the same quarter (or FY)
     start. *Win rate by value* = won value ÷ (won + lost value).
-  - Attainment by team / salesperson lists every team or salesperson with a closure in the period or an own target;
-    a team row's target rolls up its members' targets; a row is on pace when its attainment ≥ the page's pace
-    (expected by today ÷ target). Selecting a row filters the page.
+  - Attainment by salesperson (*decision 2026-12-02*: the By reporting manager tab is removed; the table always
+    lists salespeople): salespeople with a closure in the period or an own target, each against their own target (the
+    filtered person only when a salesperson is selected; the filtered manager's branch when a manager is); a row is
+    on pace when its attainment ≥ the page's pace (expected by today ÷ target). Selecting a row opens its deals.
   - The closed-opportunity list (won and lost, newest first, paged server-side) narrows by outcome and loss reason.
-- **Bookings** = Closed Won by Actual Close Date; Customer Order values are never added.
+- **Bookings** = Closed Won value, **split by financial year** (*decision 2026-12-03 (user)*,
+  `services/bookings.py`); Customer Order values are never added.
+  - The **first year** is the financial year in which the opportunity was closed (its actual close date).
+  - **L0** = the revenue of the first year (and any earlier-dated revenue), booked at the **actual close date**.
+    It equals the value minus L0-X.
+  - **L0-X** = the revenue dated in each **later** financial year, booked in that year and quarter at its
+    **revenue date** (rows on dropped lines never count).
+  - A deal whose revenue all falls in the close year is all L0, as before.
+  - Applies everywhere won value is counted: Pipeline & Forecast (Closed Won, quarter forecasts), Sales Performance
+    (booking achievement, by quarter, last year, attainment rows), Home's quarter card and people table, Sales
+    Targets achievement, the Closed Won / performance reports, and the Funnel & Performance Matrix.
+  - **Won counts, win rate and average deal size stay on the actual close date**: an L0-X year adds value, not a win.
+  - Drills to the Opportunities list use `booked_period` ("Booked in …"): closed in the period, or Closed Won in an
+    earlier year with revenue dated in it.
 - **Performance KPIs**: booking achievement, Sales Target (Target roll-up above), achievement %, variance, won,
   lost, win rate (N/A without closures), average deal size (N/A without wins). Per-salesperson rows use the
-  salesperson's own target; per-team rows the team roll-up. Reports keep the exact single-dimension targets.
-- Both dashboards share the filters (FY, quarter, salesperson, team, geography, region, any classification) and
+  salesperson's own target; per-branch rows the branch roll-up. Reports keep the exact single-dimension targets.
+- Both dashboards share the filters (FY, quarter, salesperson, reporting manager, geography, region, any classification) and
   every figure drills into the filtered Sales Initiative list. 15 predefined reports (catalogue + viewer) reuse
   the same calculations and export to Excel; report rows link to the record.
 - **Reports screens, laid out like the Sales Initiatives list** (*decision 2026-11-04, no design file*; Plan & report
@@ -700,6 +1114,131 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
     (`.csv`, `?format=csv`: header row then data, UTF-8 with BOM, text cells starting `= + - @` are neutralised).
     PDF is not offered.
 
+## Home page (built 2026-11-16 for Salesperson, Sales Manager, Sales Head / Administrator)
+
+> **Status: built** for the three selling roles (`GET /home`, `services/home.py`, `components/home/`, tests in
+> `tests/test_home.py`). Not built: landing pages for Finance and the non-selling roles, and the notifications
+> proposed below. Prototype: `design-ideas/home-2026-11/`. Basis: [role-dashboard-questions.md](role-dashboard-questions.md) and the gap
+> check of the Pipeline & Forecast page against it (the page answers the forecast questions; it doesn't answer
+> "what do I do today" or "how are my people doing"). The Pipeline & Forecast page itself is **not redesigned**.
+> Once approved, move the rules below into the sections they belong to and update "Menu by role".
+
+**Open decisions** (the defaults below are what the prototype shows):
+
+1. Sales Head lands on Home (default) or stays on Pipeline & Forecast.
+2. Finance lands on Customer Orders; Presales, Delivery and Legal land on Tasks (default: yes).
+3. Movement tracking (below) is deferred (default: yes).
+
+### Route, menu and landing
+
+- One page, `/home`, menu entry **Home** first in the Dashboards group, for Salesperson, Sales Manager, Sales Head
+  and Administrator (who sees the Sales Head layout). Pipeline & Forecast and Sales Performance stay as they are,
+  second and third.
+- It becomes the landing page after sign-in for those roles. Finance lands on Customer Orders; Presales, Delivery
+  and Legal land on Tasks (they have no Home entry).
+- One layout; the role decides which sections show and at which scope. No per-role pages.
+
+### Sections by role
+
+| Section | Salesperson | Sales Manager | Sales Head / Administrator |
+|---|---|---|---|
+| Quarter summary | Own | Their teams | Company |
+| Tasks | Mine: overdue and due today | Team overdue | Not shown |
+| Deals needing attention | Own | Their teams | Largest across the company |
+| Waiting on you | Own won deals with a Draft order | Accounts sent for approval | Accounts sent for approval; Draft orders |
+| Quiet accounts | Accounts they own | Accounts their team owns | Strategic accounts only |
+| Activity | By others on accounts they own | Per team member, this week | Not shown |
+| By salesperson | Not shown | Their teams | By team |
+| Quick actions | Yes | Yes | Not shown |
+
+### Rules (no new business rules: every figure reuses an existing definition)
+
+- **Everything is calculated on the server** in one summary call (`GET /home`), over the caller's scope, and each
+  row or count links to the existing filtered list. Each section shows at most 5 rows plus "View all".
+- **Quarter summary**: the current fiscal quarter's Closed Won, Commit, target, gap and coverage, exactly as the
+  Pipeline & Forecast forecast card (same Target roll-up). "No target set" when the roll-up finds none. Links to
+  Pipeline & Forecast.
+  - **Forecast = Closed Won + Commit.** Best case is shown beside it, labelled as upside, and is never added to
+    the forecast.
+  - **Coverage** = open value expected to close in the quarter (Commit + Best case + Pipeline) ÷ (target − Closed
+    Won), the existing rule. The card shows both numbers ("$1.77M open ÷ $0.74M still to win") so the multiple
+    can be checked.
+- **Tasks**: the Tasks page's views. Salesperson: *My open tasks* limited to overdue and due today, most overdue
+  first, with the one-click tick-box (same rights). Sales Manager: *Team overdue*. Counts from the same summary as
+  the Tasks tiles.
+  - *Salesperson, review 2026-11-16:* the list is titled **My tasks and follow-ups** and, after the tasks, also
+    shows the caller's **planned activities dated today** and the **initiatives they own whose follow-up date is
+    today or earlier** (open, not on hold; the row shows the Next step). Only tasks have a tick-box; the other
+    rows carry a type icon and open the activity or the initiative. This section shows up to 8 rows.
+- **Deals needing attention**: the one Need attention rule (open, not on hold, and no next step, expected close
+  date passed, more than 30 days in the stage or open more than 90 days), for every Main Status, with the
+  reason pills. Sales Manager and Sales Head: largest USD value first.
+  - *Salesperson, review 2026-11-16:* **most urgent first**: expected close date passed (longest overdue
+    first), then no next step, then longest in the current stage.
+  - "No recent activity on the initiative" is **not** a reason today. Adding it would change the one Need
+    attention rule everywhere (list, Kanban, dashboard), so it needs its own decision; not part of this proposal.
+- **Waiting on you**:
+  - *Draft orders*: current orders still Draft, with days waiting since the initiative was won. Salesperson:
+    where they are the responsible salesperson. Sales Head: all.
+    - *Review 2026-11-16:* on the Salesperson's page the section holds only these, so it is titled **Orders
+      awaiting confirmation**. **Confirm PO** opens the existing order drawer. Confirming changes the order only
+      (Draft → Open, counted in customer value); the initiative's status and value, bookings and the forecast
+      are untouched (existing rule: order value is independent of the initiative).
+  - *Accounts to approve*: accounts their creator has **sent for approval** (Pending Approval; Fresh ones aren't
+    listed), oldest submission first. Sales Manager: owned by them or their team members. Sales Head: all. Review
+    opens the account page, where Approve / Send back are on the bottom action bar (decision 2026-11-24).
+- **Quiet accounts**: Approved accounts with no qualifying interaction for more than the "Account stale after
+  (days)" setting (default 60), the same rule as Need attention on Accounts; never-contacted first, then longest
+  quiet. Sales Head sees only Strategic accounts.
+  - Only accounts the caller **owns** (a manager: their team's), **Approved**, and not hidden; Inactive accounts
+    never appear. Inactivity is measured from the derived **Last Interaction Date** (activity types that count
+    as an interaction, dated today or earlier; internal meetings don't count), else the creation date.
+- **Activity**:
+  - Salesperson: activities in the last 7 days on accounts they own, logged by someone else (activity scope
+    applies), newest first.
+  - Sales Manager: one row per team member with this week's activities (since Monday), distinct accounts, and
+    the date of their last activity. Past activities only, as on the Activities tiles.
+- **By salesperson** (also added to Pipeline & Forecast as a panel, the only change to that page): one row per
+  salesperson in view with quarter target, Closed Won, Commit, coverage, open opportunities and needing
+  attention. Since 2026-11-28 one row per direct reportee, rolling up their whole branch (targets included).
+  Selecting a row opens Pipeline & Forecast filtered to that reporting manager.
+- **Quick actions**: Log activity (the shared drawer), New initiative, New contact, New task. They open the
+  existing forms; nothing new is saved from Home. Unavailable actions are disabled with the reason.
+- **Links** (*review 2026-11-16*): every task, initiative, account, order and activity name on the page opens
+  that record.
+- **Header**: today's date, the current fiscal quarter and its week ("Q3 FY26-27, week 8 of 14") come from the
+  server date and the configured financial years. The prototype shows a fixed sample date.
+- **Work as** (role administrators, testing and support): a combo in the top bar lists every active role. Picking
+  one switches the left menu to that role's permissions and the Home layout (`GET /home?as_view=head|manager|
+  salesperson`, 403 without `admin.roles`). The administrator keeps their own identity **and data visibility**:
+  only the menu and the layout change; permissions and data access stay their own. Cleared on sign-in and sign-out.
+- Loading, empty and error states per section. An empty section says so in one line ("Nothing overdue") and is
+  never hidden, so the page keeps its shape.
+- **UX design applied** (*2026-12-03*, UX `home.html` of 2026-11-30; layout in docs/UI_REDESIGN.md). Rule changes
+  that came with it:
+  - Each list shows **at most 4 rows**, without the "View all" footer (record names still open the record).
+  - Salesperson tasks: overdue, due today **and due in the next 7 days** ("In 3 days"), soonest first. Ticking a
+    task keeps it in the list as Done with **Undo** in the toast for 5 seconds; the completion is saved when that
+    window ends (Completed is final, so it can't be reopened afterwards).
+  - Team activity this week counts **customer-facing activities only** (types that count as an interaction;
+    internal meetings don't). Low = 1 or fewer.
+  - By salesperson / By sales team: **red** when Closed Won is below today's pace (the share of the quarter gone)
+    or coverage is under 1.8×; Need attention 5 or more is highlighted. The rule is written under the table.
+  - Header: greeting with the first name, the date, quarter and week, and "Updated"; Salesperson and Sales Manager
+    get the quick actions as header buttons, the Sales Head gets "Accounts to approve" and "Won deals without a PO"
+    as header figures (each opens its filtered list).
+
+### New notifications (proposed with the page)
+
+- Account created (Fresh) → the owner's team managers, else every Sales Head. Account approved → its owner.
+- Closed Won → Finance as well (a Draft order is waiting for the PO).
+- Added as a contributor to an initiative → that person.
+
+### Deferred: movement tracking
+
+Forecast change since last week, deals that slipped a quarter or lost value, and new pipeline created need a
+weekly snapshot of the open pipeline (a new table and a scheduled job). Not part of this proposal.
+
 ## Administration
 
 Administrator-only: Sub-Stages (name, order, default probability, funnel code, mandatory-from flags, suggested
@@ -707,8 +1246,10 @@ activity purpose, active); lists (loss reasons, activity types with the interact
 sources, lead types, business categories, contribution roles, contact roles, account types, hold reasons, sales
 item categories, revenue streams, task templates, contact departments; contact roles carry the key-role flag);
 financial years and the current one; currencies and rates to USD; settings (company name, inactivity threshold,
-account stale after (days), probability-override roles, planning roles). Users and roles on **Users**; teams,
-geographies, regions and classifications on **Sales Structure**.
+account stale after (days)). Geographies, regions and classifications on **Sales Structure**. *Decision
+2026-11-28:* the Administration menu groups **User Management**, **Role Management**, **Sales Organization**,
+**Corporate Teams** and **Data Visibility Profiles** (docs/user-access-data-visibility.md); who overrides the
+probability and who plans targets are role permissions now, not settings.
 
 ## Audit & History
 
@@ -727,3 +1268,22 @@ and open Opportunities past their expected close date (deduplicated); the same j
 Salesperson transfer & exit (bulk reassignment), quotations, marketing / campaigns, commissions and split credit,
 ERP / finance synchronisation (orders are mapped to initiatives manually), contract lifecycle, approval workflows,
 automated report distribution.
+
+**Practice (2026-12-02).** Practice is captured again under Business Classification (header classification, optional)
+next to Vertical; SBU, Service Offering and Product stay on the lines. Deployed databases: `db/add_practice_active.sql`.
+Opportunities migrated on 2026-11-27 have no Practice (their header rows were dropped); it is filled as deals are edited.
+
+**Where a classification is captured (2026-12-02).** Each business classification has a *Captured on* setting in Sales
+Structure: **Header** (once per opportunity, under Business Classification) or **Opportunity Line Item** (a pick on each
+line, so values can differ line by line). SBU, Service Offerings and Product are always line-level (they have their own
+line fields and rules) and cannot be changed. Any other classification (Vertical, Practice, a new one) can be either:
+line-level values are stored in `opportunity_line_classification_values`, a mandatory one is required on every line, and
+filters, bookings reports and targets split a deal's value over its lines' shares exactly as for SBU. The setting cannot be
+changed once values are recorded at the old level (deactivate the classification and add a new one instead). Leads keep
+their header classifications. Deployed databases: `db/add_classification_capture_level.sql`, then `db/add_practice_active.sql`.
+
+**Classification Type (2026-12-02).** A classification can list the Type values its values may take (comma separated, in
+its Edit drawer in Sales Structure); each value then records one in its own edit drawer (required there, and nowhere
+else: it is master data, shown as a column in the values grid only). Product uses `IP,3rd Party`; the 12 IP products are
+marked IP by the SQL update, the other products stay blank until edited. A Type still used by a value cannot be removed
+from the list. Deployed databases: `db/add_classification_value_type.sql`.

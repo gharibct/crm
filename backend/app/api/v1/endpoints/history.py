@@ -9,19 +9,19 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_role
+from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.models.audit import UserActivityLog
 from app.models.users import User
-from app.schemas.enums import RoleCode
 from app.services import attachments as attachment_svc
 from app.services.reference import user_names
 
 router = APIRouter(prefix="/history", tags=["Audit & History"])
 
 # Master-data entity types without a per-record loader: readable by Administrators.
-_ADMIN_TYPES = {"geography", "region", "sales_team", "classification", "classification_value", "sub_stage", "lookup",
-                "currency", "financial_year", "settings", "user"}
+_ADMIN_TYPES = {"geography", "region", "classification", "classification_value", "sub_stage", "lookup",
+                "currency", "financial_year", "settings", "user", "role", "sales_org", "visibility_profile",
+                "corporate_team"}
 
 
 class HistoryEntry(BaseModel):
@@ -51,7 +51,7 @@ async def _entries(db: AsyncSession, entity_type: str, entity_id: UUID) -> list[
     return out
 
 
-@router.get("/admin/{entity_type}/{entity_id}", response_model=list[HistoryEntry], dependencies=[Depends(require_role(RoleCode.ADMIN))])
+@router.get("/admin/{entity_type}/{entity_id}", response_model=list[HistoryEntry], dependencies=[Depends(require_permission("admin.history"))])
 async def master_data_history(entity_type: str, entity_id: UUID, db: AsyncSession = Depends(get_db)):
     if entity_type not in _ADMIN_TYPES:
         return []

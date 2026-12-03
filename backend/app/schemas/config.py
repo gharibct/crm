@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.enums import FunnelCode, LookupCategory, MainStatus, RoleCode, StageType
+from app.schemas.enums import FunnelCode, LookupCategory, MainStatus, StageType
 
 _HEX = r"^#[0-9a-fA-F]{6}$"
 
@@ -141,8 +141,6 @@ class SettingsRead(BaseModel):
     company_name: str
     reporting_currency: str = "USD"
     current_fy_id: UUID | None = None
-    probability_override_roles: list[RoleCode]
-    planning_roles: list[RoleCode]
     engagement_inactivity_months: int
     account_stale_days: int
 
@@ -150,8 +148,6 @@ class SettingsRead(BaseModel):
 class SettingsUpdate(BaseModel):
     company_name: str | None = Field(default=None, min_length=1, max_length=120)
     current_fy_id: UUID | None = None
-    probability_override_roles: list[RoleCode] | None = None
-    planning_roles: list[RoleCode] | None = None
     engagement_inactivity_months: int | None = Field(default=None, ge=1, le=60)
     account_stale_days: int | None = Field(default=None, ge=1, le=365)
 

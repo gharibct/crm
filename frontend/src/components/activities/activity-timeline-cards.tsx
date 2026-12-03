@@ -1,33 +1,56 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, ListChecks, Trash2, Users as UsersIcon, CalendarDays, AlignLeft } from "lucide-react";
+import { ListChecks, Pencil, Trash2 } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
-import { EmptyState } from "@/components/forms/empty-state";
 import { GatedButton } from "@/components/forms/gated-button";
-import { PaginationBar } from "@/components/forms/pagination-bar";
+import { Pager, PillTabs } from "@/components/shared/glass-kit";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { Button } from "@/components/ui/button";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { ApiError } from "@/lib/api/client";
 import { lookupLabel, useConfig } from "@/lib/api/config";
 import { useActivities, useActivityTypeCounts, useDeleteActivity, type Activity } from "@/lib/api/engagement";
-import { formatDateTime, formatDayMon, formatTime } from "@/lib/format-date";
+import { formatDayMon, formatTime } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { ActivityFormDrawer, type ActivityPreset } from "./activity-form-drawer";
-import { activityTypeStyle } from "./activity-type-style";
 import { LogActivitySplitButton } from "./log-activity-split-button";
 
-// Activity timeline (redesign 2026-11): newest first, split into Upcoming (dated
-// after now) and Past, with type filters (server-side, counts from
-// /activities/type-counts), expandable cards and a Log activity split button that
-// opens the existing activity drawer, optionally with the type chosen.
+// Activity timeline (UX redesign, the record's Activities tab): newest first in period blocks (Upcoming, This
+// week, Last week, then by month) with a heading and a count, a date column, one dot per activity on a line that
+// runs dot to dot inside a block, and type filters as pill tabs (server-side, counts from /activities/type-counts).
 
 const PAGE = 20;
 const LOCK_REASON = "Only whoever logged it can change it, within 7 days of logging it.";
+const DAY = 86_400_000;
+
+function startOfWeek(now: number) {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime() - ((d.getDay() + 6) % 7) * DAY; // Monday
+}
+
+/** [heading, activities] blocks in display order. */
+function periodBlocks(items: Activity[], now: number): [string, Activity[]][] {
+  const week = startOfWeek(now);
+  const out: [string, Activity[]][] = [];
+  for (const a of items) {
+    const t = new Date(a.activity_at).getTime();
+    const key =
+      t > now
+        ? "Upcoming"
+        : t >= week
+          ? "This week"
+          : t >= week - 7 * DAY
+            ? "Last week"
+            : new Date(t).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    if (!out.length || out[out.length - 1][0] !== key) out.push([key, []]);
+    out[out.length - 1][1].push(a);
+  }
+  return out;
+}
 
 export function ActivityTimelineCards({
   filter,
@@ -48,38 +71,41 @@ export function ActivityTimelineCards({
   const counts = useActivityTypeCounts(filter);
   const remove = useDeleteActivity();
   const banner = usePageBanner();
-  const [openId, setOpenId] = React.useState<string | null>(null);
   const [drawer, setDrawer] = React.useState<{ activity: Activity | null; typeId?: string } | null>(null);
   const [deleting, setDeleting] = React.useState<Activity | null>(null);
 
-  const pickType = (id: string) => {
-    setTypeId(id);
-    setSkip(0);
-  };
   const total = (counts.data ?? []).reduce((a, c) => a + c.count, 0);
   // "Upcoming" = after the moment the list was fetched (keeps render pure; refreshes with the data).
   const now = list.dataUpdatedAt;
   const items = list.data?.items ?? [];
+  const tabs = [
+    { key: "", label: "All", count: total },
+    ...[...(counts.data ?? [])].sort((a, b) => b.count - a.count).map((c) => ({ key: c.type_id, label: lookupLabel(cfg, c.type_id) || "Other", count: c.count })),
+  ];
 
   return (
-    <section aria-label="Activity timeline" className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface px-5 pt-4 pb-5">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div>
-          <h2 className="text-[15px] font-semibold text-ink">Activity timeline</h2>
-          {description ? <p className="text-xs text-ink-muted">{description}</p> : null}
+    <section aria-label="Activity timeline" className="rounded-card border border-glass-line bg-glass-card p-5 shadow-card backdrop-blur-[var(--blur-card)] sm:p-6">
+      <div className="mb-4 flex flex-wrap items-start gap-3">
+        <div className="min-w-0">
+          <h2 className="text-md font-semibold text-ink">Activity timeline</h2>
+          {description ? <p className="mt-1 text-xs text-ink-muted">{description}</p> : null}
         </div>
-        <LogActivitySplitButton reason={logReason} onLog={(typeId) => setDrawer({ activity: null, typeId })} />
+        <div className="ml-auto">
+          <LogActivitySplitButton reason={logReason} onLog={(t) => setDrawer({ activity: null, typeId: t })} />
+        </div>
       </div>
 
-      {counts.data && counts.data.length > 0 ? (
-        <div role="group" aria-label="Filter by type" className="flex flex-wrap gap-1.5">
-          <TypeChip on={!typeId} label="All" count={total} onClick={() => pickType("")} />
-          {[...counts.data]
-            .sort((a, b) => b.count - a.count)
-            .map((c) => (
-              <TypeChip key={c.type_id} on={typeId === c.type_id} label={lookupLabel(cfg, c.type_id) || "Other"} count={c.count} onClick={() => pickType(c.type_id)} />
-            ))}
-        </div>
+      {total > 0 ? (
+        <PillTabs
+          label="Filter by type"
+          className="mb-5"
+          value={typeId}
+          onChange={(id) => {
+            setTypeId(id);
+            setSkip(0);
+          }}
+          tabs={tabs}
+        />
       ) : null}
 
       {list.isLoading ? (
@@ -87,34 +113,37 @@ export function ActivityTimelineCards({
       ) : list.isError ? (
         <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState>{typeId ? `No ${lookupLabel(cfg, typeId) || "such"} activities.` : "No activities logged yet."}</EmptyState>
+        <div className="px-3 py-9 text-center text-sm text-ink-muted">
+          <b className="mb-1 block font-medium text-ink-body">No activities</b>
+          {typeId ? "Nothing of this type yet." : "Nothing logged yet."}
+        </div>
       ) : (
         <>
-          <ol className="flex flex-col">
-            {items.map((a, i) => {
-              const upcoming = new Date(a.activity_at).getTime() > now;
-              const prevUpcoming = i > 0 && new Date(items[i - 1].activity_at).getTime() > now;
-              const header = i === 0 || upcoming !== prevUpcoming ? (upcoming ? "Upcoming" : "Past") : null;
-              return (
-                <li key={a.id}>
-                  {header ? (
-                    <div className={cn("pb-1.5 text-[11px] font-bold tracking-widest uppercase sm:pl-[98px]", upcoming ? "text-warning" : "text-ink-muted", i > 0 && "pt-2.5")}>
-                      {header}
-                    </div>
-                  ) : null}
+          {periodBlocks(items, now).map(([heading, block], bi) => (
+            <section key={heading} aria-label={heading} className={cn(bi > 0 && "mt-7")}>
+              <h3 className="mb-3.5 flex items-baseline gap-2 text-lg font-semibold text-ink">
+                {heading}
+                <small className="text-xs font-medium text-ink-muted">{block.length}</small>
+              </h3>
+              <ol>
+                {block.map((a, i) => (
                   <TimelineRow
+                    key={a.id}
                     activity={a}
-                    upcoming={upcoming}
-                    open={openId === a.id}
-                    onToggle={() => setOpenId(openId === a.id ? null : a.id)}
-                    onOpenDrawer={() => setDrawer({ activity: a })}
+                    last={i === block.length - 1}
+                    upcoming={heading === "Upcoming"}
+                    onOpen={() => setDrawer({ activity: a })}
                     onDelete={() => setDeleting(a)}
                   />
-                </li>
-              );
-            })}
-          </ol>
-          <PaginationBar skip={skip} limit={PAGE} total={list.data?.total ?? 0} onPageChange={setSkip} />
+                ))}
+              </ol>
+            </section>
+          ))}
+          {(list.data?.total ?? 0) > PAGE ? (
+            <div className="-mx-5 mt-4 sm:-mx-6">
+              <Pager skip={skip} limit={PAGE} total={list.data?.total ?? 0} onPage={setSkip} />
+            </div>
+          ) : null}
         </>
       )}
 
@@ -144,127 +173,70 @@ export function ActivityTimelineCards({
   );
 }
 
-function TypeChip({ on, label, count, onClick }: { on: boolean; label: string; count: number; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={cn(
-        "h-7.5 rounded-full border px-3 text-[13px] font-semibold",
-        on ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink-body hover:border-field-hover-border"
-      )}
-    >
-      {label} <span className="tabular-nums opacity-70">{count}</span>
-    </button>
-  );
-}
-
 function TimelineRow({
   activity: a,
+  last,
   upcoming,
-  open,
-  onToggle,
-  onOpenDrawer,
+  onOpen,
   onDelete,
 }: {
   activity: Activity;
+  last: boolean;
   upcoming: boolean;
-  open: boolean;
-  onToggle: () => void;
-  onOpenDrawer: () => void;
+  onOpen: () => void;
   onDelete: () => void;
 }) {
-  const { Icon, tile } = activityTypeStyle(a.type_label);
-  const bodyId = React.useId();
-  const accent = upcoming ? "text-upcoming-fg" : open ? "text-brand" : "text-ink-muted";
   const people = [a.owner_name, ...a.contacts.map((c) => c.name)].filter(Boolean).join(", ");
-  const tags = [a.purpose_label, a.follow_up_required ? "Follow-up required" : "", a.task_count ? `${a.task_count} follow-up task${a.task_count > 1 ? "s" : ""}` : ""].filter(Boolean);
-
+  const tags = [a.type_label, a.purpose_label, a.follow_up_required ? "Follow-up required" : ""].filter(Boolean);
+  const weekday = new Date(a.activity_at).toLocaleDateString("en-GB", { weekday: "short" });
   return (
-    <div className="grid grid-cols-[18px_40px_minmax(0,1fr)] gap-x-3 sm:grid-cols-[76px_22px_48px_minmax(0,1fr)]">
-      {/* Time column (hidden on phones, where the card shows the date). */}
-      <div className="hidden pt-3 text-right tabular-nums sm:block">
-        <div className={cn("text-sm font-semibold", upcoming ? "text-upcoming-fg" : open ? "text-brand" : "text-ink-muted")}>{formatTime(a.activity_at)}</div>
-        <div className={cn("text-xs", accent)}>{formatDayMon(a.activity_at)}</div>
+    <li className={cn("grid grid-cols-[96px_18px_minmax(0,1fr)] gap-3.5", !last && "pb-[18px]")}>
+      <div className="text-xs leading-[1.4] whitespace-nowrap text-ink-muted">
+        <b className="block text-sm font-medium text-ink-body">
+          {formatDayMon(a.activity_at)} <span className="font-normal text-ink-muted">{weekday}</span>
+        </b>
+        {formatTime(a.activity_at)}
       </div>
-      {/* Rail and dot */}
-      <div aria-hidden className="relative">
-        <div className="absolute top-0 bottom-0 left-2 w-0.5 bg-line sm:left-2.5" />
-        <div
+      <div aria-hidden className="relative flex justify-center">
+        <span
           className={cn(
-            "absolute rounded-full",
-            open || upcoming ? "top-[15px] left-[1px] size-4 border-3 border-surface sm:left-[3px]" : "top-[17px] left-[3px] size-3 border-2 border-field-border bg-surface sm:left-[5px]",
-            upcoming && "bg-upcoming ring-2 ring-upcoming-ring",
-            open && !upcoming && "bg-brand ring-2 ring-brand-border"
+            "relative z-10 mt-[5px] size-2.5 rounded-full",
+            upcoming ? "bg-upcoming shadow-[0_0_0_3px_var(--color-warning-soft)]" : "bg-forecast-commit shadow-[0_0_0_3px_var(--color-info-soft)]",
           )}
         />
+        {!last ? <span className="absolute top-2.5 -bottom-7 w-0.5 rounded-full bg-field-border" /> : null}
       </div>
-      {/* Type tile */}
-      <div className="pt-1.5">
-        <span className={cn("flex size-10 items-center justify-center rounded-xl shadow-sm sm:size-11", tile)} aria-hidden>
-          <Icon className="size-5" />
-        </span>
-      </div>
-      {/* Card */}
-      <div className="min-w-0 pt-1 pb-2.5">
-        <div className={cn("rounded-xl shadow-sm", open ? "border-2 border-timeline-open bg-brand-wash" : "border border-line bg-surface")}>
-          <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={onToggle} className="block w-full px-3.5 py-3 text-left">
-            <span className="flex flex-wrap items-center gap-2">
-              <span className={cn("font-bold", open ? "text-[15px] text-brand" : "text-sm text-ink")}>{a.subject}</span>
-              <span
-                className={cn(
-                  "rounded-md border px-2 py-px text-[11px] font-semibold",
-                  upcoming ? "border-upcoming-ring bg-warning-soft text-warning" : "border-brand-border-soft bg-brand-soft text-brand-dark"
-                )}
-              >
-                {upcoming ? "Upcoming" : a.type_label}
-              </span>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-start gap-x-3">
+          <b className="min-w-0 flex-1 text-sm font-medium text-ink">{a.subject}</b>
+          <span className="flex flex-none items-center gap-1">
+            <button type="button" onClick={onOpen} aria-label={a.can_edit ? `Edit ${a.subject}` : `Open ${a.subject}`} className="rounded-md p-1 text-ink-muted hover:bg-brand-wash hover:text-ink">
+              <Pencil className="size-3.5" />
+            </button>
+            <GatedButton type="button" variant="ghost" size="icon-sm" reason={a.can_edit ? null : (a.locked_reason ?? LOCK_REASON)} aria-label={`Delete ${a.subject}`} onClick={onDelete}>
+              <Trash2 className="size-3.5" />
+            </GatedButton>
+          </span>
+        </div>
+        {a.notes ? <p className="mt-1 text-sm whitespace-pre-line text-ink-muted">{a.notes}</p> : null}
+        <p className="mt-1 text-xs text-ink-muted">
+          {people}
+          <span className="ml-2 font-mono text-2xs">{a.code}</span>
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {tags.map((t) => (
+            <span key={t} className="inline-flex h-5 items-center rounded-sm bg-brand-wash px-[7px] text-2xs font-medium text-ink-muted">
+              {t}
             </span>
-            <span className={cn("mt-0.5 block text-[13px] text-ink-body", !open && "line-clamp-1")}>
-              <span className="sm:hidden">{formatDateTime(a.activity_at)} · </span>
-              {upcoming ? `${a.type_label} · ` : ""}
-              {/* Collapsed: the first line of the notes. Open: notes show in full below. */}
-              {open ? a.purpose_label || a.type_label : a.notes || a.purpose_label || "No notes"}
+          ))}
+          {a.task_count ? (
+            <span className="inline-flex h-5 items-center gap-1 rounded-sm bg-brand-wash px-[7px] text-2xs font-medium text-ink-muted">
+              <ListChecks className="size-3" aria-hidden />
+              {a.task_count} follow-up task{a.task_count > 1 ? "s" : ""}
             </span>
-          </button>
-          {open ? (
-            <div id={bodyId} className="mx-3.5 flex flex-col gap-2 border-t border-line pt-2.5 pb-3 text-[13px] text-ink-body">
-              <span className="flex items-center gap-2.5">
-                <CalendarDays className="size-4 flex-none" aria-hidden />
-                {formatDateTime(a.activity_at)}
-                <span className="font-mono text-[11px] text-ink-muted">{a.code}</span>
-              </span>
-              <span className="flex items-center gap-2.5">
-                <UsersIcon className="size-4 flex-none" aria-hidden />
-                {people}
-              </span>
-              <span className="flex items-start gap-2.5">
-                <AlignLeft className="mt-0.5 size-4 flex-none" aria-hidden />
-                <span className="whitespace-pre-line">{a.notes || "No notes."}</span>
-              </span>
-              {tags.length ? (
-                <span className="flex flex-wrap gap-1.5">
-                  {tags.map((t) => (
-                    <span key={t} className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-dark">
-                      {t.includes("task") ? <ListChecks className="size-3" aria-hidden /> : null}
-                      {t}
-                    </span>
-                  ))}
-                </span>
-              ) : null}
-              <span className="flex gap-2 pt-1">
-                <Button type="button" variant="outline" size="sm" onClick={onOpenDrawer}>
-                  <ExternalLink className="size-3.5" /> {a.can_edit ? "Open / edit" : "Open"}
-                </Button>
-                <GatedButton type="button" variant="outline" size="sm" reason={a.can_edit ? null : LOCK_REASON} onClick={onDelete}>
-                  <Trash2 className="size-3.5" /> Delete
-                </GatedButton>
-              </span>
-            </div>
           ) : null}
         </div>
       </div>
-    </div>
+    </li>
   );
 }

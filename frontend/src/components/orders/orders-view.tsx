@@ -11,13 +11,11 @@ import { LoadingState, PageShell } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import { useUrlFilter } from "@/hooks/use-url-filter";
-import { HISTORICAL_ORDER_ROLES } from "@/lib/api/auth";
 import { periodOptions, useConfig } from "@/lib/api/config";
 import { useOrder, useOrderSummary, useOrders, type Order, type OrderStatus } from "@/lib/api/orders";
 import { formatMoney } from "@/lib/money";
-import { roleList } from "@/lib/role-labels";
 import { cn } from "@/lib/utils";
-import { useRole } from "@/stores/session";
+import { useCan } from "@/stores/session";
 import { OrderFormDrawer } from "./order-form-drawer";
 import { OrderTable } from "./order-table";
 
@@ -34,7 +32,6 @@ const TABS: { value: "" | OrderStatus; label: string; key: "all" | OrderStatus }
 ];
 
 export function OrdersView() {
-  const role = useRole();
   const PAGE = useFitPageSize(56);
   const HISTORY_PAGE = PAGE;
   const cfg = useConfig().data;
@@ -62,7 +59,7 @@ export function OrdersView() {
   const history = useOrders({ ...shared, order_type: "Historical" }, historySkip, HISTORY_PAGE, { enabled: showHistory });
   const s = summary.data;
 
-  const canRegister = !!role && HISTORICAL_ORDER_ROLES.includes(role);
+  const canRegister = useCan("order.view_all");
   const waitingDrafts = [...(drafts.data?.items ?? [])].sort((a, b) => (b.days_waiting ?? -1) - (a.days_waiting ?? -1));
   const filtered = !!(shared.search || shared.period);
 
@@ -70,11 +67,11 @@ export function OrdersView() {
     <PageShell
       crumbs={[{ label: "Customers" }, { label: "Customer Orders" }]}
       title="Customer orders"
-      subtitle="A draft order is created when an initiative is won. Confirming it with the customer's PO counts it in customer value."
+      subtitle="A draft order is created when an opportunity is won. Confirming it with the customer's PO counts it in customer value."
       actions={
         <GatedButton
           size="lg"
-          reason={canRegister ? null : `Only ${roleList(HISTORICAL_ORDER_ROLES)} can register historical orders`}
+          reason={canRegister ? null : "Only an order maintainer can register historical orders"}
           onClick={() => setRegistering(true)}
         >
           <Plus className="size-4" /> Register historical order
@@ -84,10 +81,10 @@ export function OrdersView() {
       {s && s.drafts_count > 0 ? (
         <section aria-label="Drafts waiting for a PO" className="mb-4 flex flex-col gap-2.5 rounded-xl border border-warning-border bg-warning-wash px-4 py-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-[15px] font-bold text-attention-fg">
+            <h2 className="text-md font-bold text-attention-fg">
               {s.drafts_count} won {s.drafts_count === 1 ? "deal is" : "deals are"} waiting for a customer PO
             </h2>
-            <span className="text-[13px] text-attention-fg tabular-nums">{formatMoney(s.drafts_total_usd)} not yet counted in customer value</span>
+            <span className="text-sm text-attention-fg tabular-nums">{formatMoney(s.drafts_total_usd)} not yet counted in customer value</span>
           </div>
           <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
             {waitingDrafts.map((o) => (
@@ -101,7 +98,7 @@ export function OrdersView() {
                   <b className="min-w-0 truncate">{o.account_name}</b>
                   <span className="font-bold tabular-nums">{formatMoney(o.order_value_usd)}</span>
                 </span>
-                <span className="truncate text-xs text-ink-muted">{o.initiative_name || o.code}</span>
+                <span className="truncate text-xs text-ink-muted">{o.opportunity_name || o.code}</span>
                 <span className="mt-0.5 flex justify-between gap-2 text-xs">
                   <span className={cn("font-semibold", (o.days_waiting ?? 0) > 30 ? "text-danger" : "text-attention-fg")}>
                     {o.days_waiting == null ? "Won date not shown" : `Waiting ${o.days_waiting} ${o.days_waiting === 1 ? "day" : "days"} since won`}
@@ -131,7 +128,7 @@ export function OrdersView() {
                 aria-selected={on}
                 onClick={() => patch({ status: t.value })}
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold",
+                  "inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold",
                   on ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink-body hover:border-brand-border"
                 )}
               >
@@ -155,9 +152,9 @@ export function OrdersView() {
       ) : list.isError ? (
         <QueryErrorState error={list.error} onRetry={() => list.refetch()} />
       ) : !list.data?.items.length ? (
-        <EmptyState>{filtered || status ? "No orders match these filters." : "No customer orders yet. Draft orders arrive when an initiative is Closed Won."}</EmptyState>
+        <EmptyState>{filtered || status ? "No orders match these filters." : "No customer orders yet. Draft orders arrive when an opportunity is Closed Won."}</EmptyState>
       ) : (
-        <section aria-label="Orders" className="overflow-hidden rounded-xl border border-line bg-surface">
+        <section aria-label="Orders" className="overflow-hidden rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">
           <OrderTable
             items={list.data.items}
             onOpen={setSelected}
@@ -178,7 +175,7 @@ export function OrdersView() {
         </section>
       )}
 
-      <section aria-label="Historical orders" className="mt-4 rounded-xl border border-line bg-surface">
+      <section aria-label="Historical orders" className="mt-4 rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">
         <button
           type="button"
           aria-expanded={showHistory}

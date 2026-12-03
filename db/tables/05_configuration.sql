@@ -40,14 +40,14 @@ CREATE TABLE IF NOT EXISTS lookup_values (
 
 CREATE INDEX IF NOT EXISTS ix_lookup_values_category ON lookup_values (category, sort_order);
 
--- Configurable Sub-Stages of the three fixed Main Statuses. stage_type open | won | lost;
+-- Configurable Sub-Stages of the Lead and Opportunity modules (main_status says which). stage_type open | won | lost;
 -- only Opportunity sub-stages carry a funnel code. The *_required flags make a field
 -- mandatory from this sub-stage onwards (later Opportunity sub-stages included).
 -- activity_purpose_id: the ACTIVITY_PURPOSE suggested when logging an activity on an
--- initiative in this sub-stage (a suggestion only, never enforced).
+-- lead or opportunity in this sub-stage (a suggestion only, never enforced).
 CREATE TABLE IF NOT EXISTS sub_stages (
     id                         UUID PRIMARY KEY,
-    main_status                TEXT NOT NULL,  -- Prospect | Lead | Opportunity
+    main_status                TEXT NOT NULL,  -- Lead | Opportunity (Prospect folded into Lead, 2026-11-27)
     name                       TEXT NOT NULL,
     description                TEXT,
     sort_order                 INTEGER NOT NULL,
@@ -68,8 +68,6 @@ CREATE TABLE IF NOT EXISTS app_settings (
     id                          UUID PRIMARY KEY,
     company_name                TEXT NOT NULL,
     current_fy_id               UUID REFERENCES financial_years(id),
-    probability_override_roles  TEXT,     -- comma-separated role codes
-    planning_roles              TEXT,     -- comma-separated role codes
     engagement_inactivity_months INTEGER NOT NULL,
     account_stale_days          INTEGER NOT NULL,  -- "Need attention": no interaction for more than this
     updated_at                  TIMESTAMPTZ NOT NULL

@@ -1,203 +1,239 @@
 /*
- * CRMpulse theme: the ONLY place colours are defined.
+ * CRMpulse theme: the ONLY place design tokens are defined (colour, type scale, radius, shadow,
+ * glass, gradient). Components never carry hex values, px font sizes or raw radii.
  *
- * Every `--color-<name>` below becomes a Tailwind utility (`bg-<name>`, `text-<name>`,
- * `border-<name>`, `ring-<name>/20`, ...) and a CSS variable (`var(--color-<name>)`) for
- * inline styles and chart fills. Components must use these names, never hex values
- * (ESLint rejects `#rrggbb` in source). To re-brand, edit the values here only.
- *
- * `static` makes Tailwind emit every variable, including ones read only through var()
- * (the global error page).
- *
- * Redesign 2026-11 (design-ideas/redesign-2026-11): every colour the mockups use maps to a
- * token. When building a screen from a mockup, look up its hex here; never paste it.
- *   brand          #0F766E  (also funnel-l1, stage-current, next-border, activity-call-fg)
- *   brand-dark     #115E59   brand-light #14B8A6 (= nav-active)   brand-soft #E6F5F3
- *   brand-wash     #F0FAF8, #F2FAFB, #F5FBFA                       brand-border #99D6CF
- *   brand-border-soft #B7E4DE (= next-divider)  brand-disabled #A7C4C0  brand-divider #0B5B55
- *   surface #FFFFFF   page-bg #EAEFF1   surface-subtle #F8FAFB, #F8FAFC   lane-bg #EAEEF2
- *   line #D5DDE1, #DCE3EA, #D7EAF0      line-soft #EEF2F5 (= stage-todo-bg, activity-note-bg)
- *   field-border #CBD5E1 (also forecast-pipeline)
- *   ink #0F172A   ink-body #334155   ink-muted #5B6472 (= stage-todo-fg)
- *   nav-bg #0B3B3C  nav-fg #E6F2F1  nav-fg-muted #CFE3E1  nav-active-fg #04201F
- *   nav-section #8FB3B0  nav-badge / danger-strong #DC2626
- *   success #166534 / success-soft #DCFCE7   success-strong #16A34A (= stage-won)
- *   warning #92400E / warning-soft #FEF3C7   warning-strong #D97706   warning-wash #FFF7E6
- *   warning-border #F5C77A   attention-bg #FDE68A / attention-fg #78350F
- *   upcoming #F59E0B  upcoming-ring #FCD34D  upcoming-fg #B45309 (= activity meeting / reminder fg)
- *   danger #B42318 / danger-soft #FEE4E2   danger-wash #FFF8F7
- *   lost / perf-below #E07B39   lost-strong #C2410C   lost-ink #2A1300
- *   status-lost-bg #FDE7D9 / status-lost-fg #9A3412   status-*-bg / -fg: see "status labels"
- *   group-prospect #64748B  group-lead #0284C7  group-lead-strong #0369A1
- *   group-opportunity #7C3AED  group-opportunity-l2 #6D28D9
- *   funnel-prospect #B9E3DD  funnel-lead #8FD1C7  funnel-l3 / timeline-open #5DB8AC  funnel-l2 / forecast-commit #2A9D8F
- *   funnel-won #15803D   forecast-won #134E4A   forecast-best #F2B544   forecast-commit-soft #CCFBF1
- *   stage-done-bg #CCEDE8   stage-progress / perf-progress #7FC8BE   perf-prior #B8C2CE
- *   bar-gross #B7E4DE   bar-track #E3E9EC   next-bg #ECF8F6   road #3F4A56   road-bg #F3F7F4
- *   activity-email #E8E6FB / #5B4BD6   activity-meeting-bg #FDEFD3   activity-note-fg #475569
- *   sentiment-neutral #94A3B8   file-pdf #FDE7E4 / #B42318   file-slides #FFEDD5 / #9A3412
- *   Not mapped on purpose: #E0E7FF / #3730A3 belong to Main.dc.html's wrong "L0 Prospect … L4"
- *   funnel, which the handoff says not to implement.
+ * Source: the UX team's blue-glass redesign (docs/UI_REDESIGN.md, prototype tokens in
+ * design-ideas/bct-crm-redesign-2026-11/design-system/tokens.css). Prototype name -> our token:
+ *   ink #0b1a3a = ink            midnight #052870 = brand (primary buttons, won)
+ *   deep #0042b7 = link / commit  cyan #00a0e4 = highlight / best case
+ *   t1..t4 = ink-body, ink-muted, field-placeholder     canvas #f6f8fc = page-bg
+ *   hover #e8f0fc = brand-wash    selected #dfeaff = brand-soft   line/line-2/line-3 = line, field-border, table-header-border
+ *   chart-gray #b9cbe6 = forecast-pipeline   chart-under #5a86c9 = perf-below   chart-pipe = bar-weighted
+ * Every `--color-<name>` becomes a Tailwind utility (`bg-<name>`, `text-<name>`, ...) and a CSS
+ * variable. Gradients become `bg-<name>` via `--background-image-*`, glass fills `bg-glass-*`.
+ * `static` makes Tailwind emit every variable, including ones read only through var().
+ * Re-brand by editing the values here only.
  */
 
 @theme static {
   /* ---- Brand ---------------------------------------------------------------- */
-  --color-brand: #0f766e; /* primary teal: buttons, app name, selected chips (white text) */
-  --color-brand-hover: #0d9488; /* hover background */
-  --color-link: #0f766e; /* text links, Reset / Clear actions */
-  --color-highlight: #0d9488; /* accent icons, card accent bar */
-  --color-label-pill: #0f766e; /* definition-list label pills (white text) */
-  --color-brand-dark: #115e59; /* text on brand-soft surfaces, done stages */
-  --color-brand-light: #14b8a6; /* light teal accents */
-  --color-brand-soft: #e6f5f3; /* avatars, account initials, soft brand pills */
-  --color-brand-wash: #f0faf8; /* selected tile / expanded card background, drop zones */
-  --color-brand-border: #99d6cf; /* brand-tinted borders (chips, counters, drop zone) */
-  --color-brand-border-soft: #b7e4de; /* dividers inside brand-tinted panels */
-  --color-brand-disabled: #a7c4c0; /* disabled primary button */
-  --color-brand-divider: #0b5b55; /* separator inside a split primary button */
+  --color-brand: #052870; /* primary teal: buttons, app name, selected chips (white text) */
+  --color-brand-hover: #0042b7; /* hover background */
+  --color-link: #0042b7; /* text links, Reset / Clear actions */
+  --color-highlight: #00a0e4; /* accent icons, card accent bar */
+  --color-label-pill: #052870; /* definition-list label pills (white text) */
+  --color-brand-dark: #052870; /* text on brand-soft surfaces, done stages */
+  --color-brand-light: #00a0e4; /* light teal accents */
+  --color-brand-soft: #dfeaff; /* avatars, account initials, soft brand pills */
+  --color-brand-wash: #e8f0fc; /* selected tile / expanded card background, drop zones */
+  --color-brand-border: #a8dcf4; /* brand-tinted borders (chips, counters, drop zone) */
+  --color-brand-border-soft: #c2e7f8; /* dividers inside brand-tinted panels */
+  --color-brand-disabled: #a9bddd; /* disabled primary button */
+  --color-brand-divider: #0b1a3a; /* separator inside a split primary button */
 
   /* ---- Page surfaces -------------------------------------------------------- */
-  --color-page-bg: #eaeff1; /* page background: a step darker than the white cards so they stand out */
+  --color-page-bg: #f6f8fc; /* page background: a step darker than the white cards so they stand out */
   --color-surface: #ffffff; /* cards / panels */
-  --color-line: #d5dde1; /* card, panel, tile and drawer borders / dividers */
-  --color-line-soft: #eef2f5; /* table row dividers, separators inside cards */
-  --color-surface-subtle: #f8fafb; /* table header rows, secondary buttons, inset fields */
-  --color-lane-bg: #eaeef2; /* Kanban column background */
+  --color-line: #e3e9f3; /* card, panel, tile and drawer borders / dividers */
+  --color-line-soft: #eef2f9; /* table row dividers, separators inside cards */
+  --color-surface-subtle: #fbfcfe; /* table header rows, secondary buttons, inset fields */
+  --color-lane-bg: #f4f7fc; /* Kanban column background */
 
   /* ---- Text ----------------------------------------------------------------- */
-  --color-ink: #0f172a; /* primary text */
-  --color-ink-body: #334155; /* body text in tables, unselected tabs and toggles */
-  --color-ink-muted: #5b6472; /* secondary text, icons, empty-table text */
+  --color-ink: #0b1a3a; /* primary text */
+  --color-ink-body: #252728; /* body text in tables, unselected tabs and toggles */
+  --color-ink-muted: #65686a; /* secondary text, icons, empty-table text (UX AA pass 2026-11-23: was #65686a) */
 
   /* ---- Sidebar (left menu) -------------------------------------------------- */
-  --color-nav-bg: #0b3b3c;
-  --color-nav-fg: #e6f2f1; /* link text on dark teal */
-  --color-nav-fg-muted: #cfe3e1; /* other sidebar text */
-  --color-nav-hover: #0d9488; /* top-level item hover */
-  --color-nav-active: #14b8a6; /* selected top-level item (solid pill) */
-  --color-nav-active-fg: #04201f; /* dark text on the bright active pill, for contrast */
-  --color-nav-badge: #dc2626; /* overdue count badge */
-  --color-nav-section: #8fb3b0; /* section labels: DASHBOARDS, SALES, ... */
+  --color-nav-bg: color-mix(in srgb, #ffffff 55%, transparent);
+  --color-nav-fg: #252728; /* link text on dark teal */
+  --color-nav-fg-muted: #56595b; /* other sidebar text */
+  --color-nav-hover: #e8f0fc; /* top-level item hover */
+  --color-nav-active: #052870; /* selected top-level item (solid pill) */
+  --color-nav-active-fg: #ffffff; /* dark text on the bright active pill, for contrast */
+  --color-nav-section: #8a8f96; /* section labels: DASHBOARDS, SALES, ... */
 
   /* ---- Form fields ---------------------------------------------------------- */
-  --color-field-fg: #0f172a;
+  --color-field-fg: #0b1a3a;
   --color-field-bg: #ffffff;
-  --color-field-border: #cbd5e1;
-  --color-field-hover-bg: #f8faf9;
-  --color-field-hover-border: #5eaaa3;
-  --color-field-focus: #0d9488; /* input focus border */
-  --color-field-placeholder: #718096;
-  --color-field-icon: #64748b;
-  --color-field-disabled-fg: #98a2b3;
-  --color-field-disabled-bg: #f1f3f5;
-  --color-field-disabled-border: #e2e8f0;
-  --color-field-invalid: #dc2626;
+  --color-field-border: #dbe3ef;
+  --color-field-hover-bg: #fbfcfe;
+  --color-field-hover-border: #7cc6ff;
+  --color-field-focus: #0042b7; /* input focus border */
+  --color-field-placeholder: #65686a; /* = ink-muted: #8a8f96 was 3.2:1 (UX AA pass 2026-11-23) */
+  --color-field-icon: #65686a;
+  --color-field-disabled-fg: #8a8f96;
+  --color-field-disabled-bg: #f7f8fa;
+  --color-field-disabled-border: #e3e9f3;
+  --color-field-invalid: #bf3e2a;
 
   /* ---- Elevation ------------------------------------------------------------- */
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05); /* large cards only (not tiles or rows) */
+  /* Redesign tokens.css: a hairline plus a wide, faint blue lift; the lift is what separates the glass cards
+     from the canvas (with the hairline alone the card edges merge into the background). */
+  --shadow-card: 0 1px 2px rgba(11, 26, 58, 0.04), 0 10px 30px rgba(0, 66, 183, 0.06); /* large cards only (not tiles or rows) */
+  --shadow-up: 0 -4px 16px rgba(11, 26, 58, 0.08); /* sticky save / create bars */
+  --shadow-pop: 0 8px 24px rgba(11, 26, 58, 0.14); /* menus, popovers, toasts */
+
+  /* ---- Glass (frosted white at a set opacity) -------------------------------- */
+  --color-glass: color-mix(in srgb, #ffffff 80%, transparent); /* pills, buttons, search on the canvas */
+  --color-glass-card: color-mix(in srgb, #ffffff 78%, transparent); /* cards */
+  --color-glass-soft: color-mix(in srgb, #ffffff 70%, transparent); /* hover on glass, bar tracks */
+  --color-glass-side: color-mix(in srgb, #ffffff 55%, transparent); /* sidebar */
+  --color-glass-line: color-mix(in srgb, #ffffff 95%, transparent); /* card borders */
+  --color-glass-bar: color-mix(in srgb, #f1f6fd 82%, transparent); /* stuck filter bar */
+  --blur-card: 14px;
+  --blur-bar: 16px;
+  --blur-side: 18px;
+
+  /* ---- Gradients ------------------------------------------------------------- */
+  --background-image-canvas:
+    radial-gradient(900px 520px at 88% -8%, #e6f0ff 0%, transparent 62%),
+    radial-gradient(760px 480px at 18% -6%, #eaf7ff 0%, transparent 60%),
+    radial-gradient(900px 700px at 70% 105%, #efefff 0%, transparent 60%),
+    linear-gradient(180deg, #f9fbfe 0%, #f6f8fc 100%);
+  --background-image-tint: linear-gradient(160deg, #d7e9ff 0%, #e9f3ff 45%, #f1f7ff 100%); /* tinted cards; ends light blue so white items stay visible */
+  --background-image-ring-card: linear-gradient(170deg, #dcf0fc 0%, #ebf6fd 50%, #f2f9fe 100%);
+  --background-image-hatch: repeating-linear-gradient(-45deg, #c9d8ee 0 6px, #bccde8 6px 12px); /* pipeline share */
+  --background-image-hatch-soft: repeating-linear-gradient(-45deg, #e8eff9 0 6px, #d9e4f4 6px 12px); /* unfilled part of a bar to target */
+
+  /* ---- Type scale (redesign: eleven sizes, nothing in between) ---------------- */
+  --text-2xs: 11px; /* badges, counts, stage codes */
+  --text-2xs--line-height: 1.4;
+  --text-xs: 12px; /* captions, labels, table headers, legends */
+  --text-sm: 14px; /* body, rows, controls, menus */
+  --text-md: 15px; /* card titles */
+  --text-md--line-height: 1.5;
+  --text-lg: 16px; /* zone titles, small figures */
+  --text-xl: 20px; /* panel titles, mid figures */
+  --text-2xl: 24px; /* KPI tile figures */
+  --text-3xl: 28px; /* KPI card figures */
+  --text-4xl: 34px; /* page titles, header KPIs */
+  --text-5xl: 40px; /* hero number */
+  --text-display: 48px; /* the one forecast number per page */
+  --text-display--line-height: 1.1;
+  /* Base text: the redesign's body is 14px / 1.45 (crm.css `body`), not the browser's 16px / 1.5. */
+  --leading-body: 1.45;
+
+  /* ---- Radius scale (named, beside shadcn's relative --radius-* in globals.css) */
+  --radius-2xs: 2px; /* bar segments, legend keys */
+  --radius-xs: 4px; /* bars */
+  --radius-badge: 6px; /* [radius-sm] badges and small chips in table rows */
+  --radius-control: 10px; /* buttons and fields */
+  --radius-card: 16px; /* cards, popovers, clickable tiles */
+  --radius-pill: 999px;
 
   /* ---- Tables --------------------------------------------------------------- */
-  --color-table-border: #d5dde1; /* table card edge, same as line */
-  --color-table-head-bg: #e6fffa;
-  --color-table-head-border: #99f6e4;
-  --color-table-head-fg: #115e59;
+  --color-table-border: #e3e9f3; /* table card edge, same as line */
+  --color-table-head-bg: #dfeaff;
+  --color-table-head-border: #a8dcf4;
+  --color-table-head-fg: #052870;
   --color-table-head-separator: #ffffff;
   /* Data-table header row (design-ideas/redesign-2026-11 <thead>): applied once in globals.css. Separate from
      table-head-* above, which the "outline-teal" button variant also uses. */
-  --color-table-header-bg: #e3ebef;
-  --color-table-header-fg: #1e293b; /* 12.1:1 on the header background */
-  --color-table-header-border: #94a3b8;
-  --color-table-divider: #e2e8f0;
-  --color-table-row-alt: #f8faf9;
-  --color-table-row-hover: #f0fdfa;
+  --color-table-header-bg: #eef3fb;
+  --color-table-header-fg: #0b1a3a; /* 12.1:1 on the header background */
+  --color-table-header-border: #c9d5e6;
+  --color-table-divider: #e3e9f3;
+  --color-table-row-alt: #fbfcfe;
+  --color-table-row-hover: #e8f0fc;
 
   /* ---- Status tones (badges, notices) --------------------------------------- */
-  --color-success: #166534;
-  --color-success-soft: #dcfce7;
-  --color-warning: #92400e;
-  --color-warning-soft: #fef3c7;
-  --color-danger: #b42318;
-  --color-danger-soft: #fee4e2;
-  --color-info: #0f766e;
-  --color-info-soft: #f0fdfa;
+  --color-success: #1f5a35;
+  --color-success-soft: #eef4f0;
+  --color-warning: #94600f;
+  --color-warning-soft: #faf3e6;
+  --color-danger: #bf3e2a;
+  --color-danger-soft: #fbefec;
+  --color-info: #0042b7;
+  --color-info-soft: #dfeaff;
   /* Stronger fills and companions for the same tones (dots, icons, highlighted rows) */
-  --color-success-strong: #16a34a; /* won dots, current Closed Won arrow */
-  --color-warning-strong: #d97706; /* warning icons */
-  --color-warning-wash: #fff7e6; /* warning notice / "not set" pill background */
-  --color-warning-border: #f5c77a; /* warning notice border, attention list accent */
-  --color-danger-strong: #dc2626; /* alert dots */
-  --color-danger-wash: #fff8f7; /* overdue table row */
+  --color-success-strong: #3a6b56; /* won dots, current Closed Won arrow */
+  --color-count-active: #1f7a45; /* active-count bubble, white text 5.4:1 */
+  --color-count-inactive: #6b7280; /* inactive-count bubble, white text 4.8:1 */
+  --color-warning-strong: #94600f; /* warning icons */
+  --color-warning-wash: #faf3e6; /* warning notice / "not set" pill background */
+  --color-warning-border: #fde7b0; /* warning notice border, attention list accent */
+  --color-danger-strong: #bf3e2a; /* alert dots */
+  --color-danger-wash: #fbefec; /* overdue table row */
   /* "Longest in stage" / days-in-stage highlight */
-  --color-attention-bg: #fde68a;
-  --color-attention-fg: #78350f;
+  --color-attention-bg: #fde7b0;
+  --color-attention-fg: #7a4d00;
   /* Upcoming items (activities timeline) */
   --color-upcoming: #f59e0b; /* timeline dot */
   --color-upcoming-ring: #fcd34d;
   --color-upcoming-fg: #b45309; /* upcoming date text */
 
   /* ---- Initiative status labels (Main Status, closed outcome) -------------- */
-  --color-status-prospect-bg: #f1f5f9;
-  --color-status-prospect-fg: #334155;
-  --color-status-lead-bg: #e0f2fe;
-  --color-status-lead-fg: #075985;
-  --color-status-opportunity-bg: #ede9fe;
-  --color-status-opportunity-fg: #5b21b6;
-  --color-status-won-bg: #dcfce7;
-  --color-status-won-fg: #166534;
-  --color-status-lost-bg: #fde7d9;
-  --color-status-lost-fg: #9a3412;
+  /* Redesign `.st` pills (initiatives.html): blue family; won = ink on gray, lost = muted */
+  --color-status-prospect-bg: #e6f5fc; /* [cyan-50] */
+  --color-status-prospect-fg: #006a99; /* [cyan-text] */
+  --color-status-lead-bg: #d9f1ff; /* [ice] */
+  --color-status-lead-fg: #006a99;
+  --color-status-opportunity-bg: #dfeaff; /* [info-bg] */
+  --color-status-opportunity-fg: #0042b7; /* [deep] */
+  --color-status-won-bg: #e4e8ee; /* [chart-pipe-soft] */
+  --color-status-won-fg: #0b1a3a; /* [ink] */
+  --color-status-lost-bg: #e8f0fc; /* [hover] */
+  --color-status-lost-fg: #65686a; /* [t3] */
   --color-lost: #e07b39; /* lost / below target fills */
   --color-lost-strong: #c2410c; /* current Closed Lost arrow, lost column marker */
   --color-lost-ink: #2a1300; /* text on a lost fill */
 
   /* ---- Stage group markers (list summary cards, Kanban column dots) -------- */
   --color-group-prospect: #64748b;
-  --color-group-lead: #0284c7;
-  --color-group-lead-strong: #0369a1; /* lead figures on summary cards */
-  --color-group-opportunity: #7c3aed;
-  --color-group-opportunity-l2: #6d28d9;
+  --color-group-lead: #00a0e4;
+  --color-group-lead-strong: #006a99; /* lead figures on summary cards */
+  --color-group-opportunity: #3d3fb0;
+  --color-group-opportunity-l2: #3d3fb0;
 
   /* ---- Funnel bands (Funnel view, Prospect → Won) -------------------------- */
-  --color-funnel-prospect: #b9e3dd;
-  --color-funnel-lead: #8fd1c7;
-  --color-funnel-l3: #5db8ac;
-  --color-funnel-l2: #2a9d8f;
-  --color-funnel-l1: #0f766e;
-  --color-funnel-won: #15803d;
+  --color-funnel-prospect: #a8dcf4; /* [cyan-200] */
+  --color-funnel-lead: #7fcdf0; /* [cyan-300] */
+  --color-funnel-l3: #5cc3ee; /* [cyan-400] */
+  --color-funnel-l2: #00a0e4;
+  --color-funnel-l1: #0042b7;
+  --color-funnel-won: #052870;
   --color-funnel-lost: #c2410c;
 
   /* ---- Compact stage arrows and stage progress ----------------------------- */
-  --color-stage-current: #0f766e; /* white text */
-  --color-stage-done-bg: #ccede8;
-  --color-stage-done-fg: #115e59;
-  --color-stage-todo-bg: #eef2f5;
-  --color-stage-todo-fg: #5b6472;
-  --color-stage-won: #16a34a; /* current Closed Won (white text) */
+  --color-stage-current: #0042b7; /* white text */
+  --color-stage-done-bg: #c2e7f8;
+  --color-stage-done-fg: #052870;
+  --color-stage-todo-bg: #f0f4fa;
+  --color-stage-todo-fg: #65686a;
+  --color-stage-won: #052870; /* current Closed Won (white text) */
   --color-stage-lost: #c2410c; /* current Closed Lost (white text) */
-  --color-stage-progress: #7fc8be; /* passed cells of the 13-step progress bar */
+  --color-stage-progress: #7fcdf0; /* passed cells of the 13-step progress bar */
 
   /* ---- Next steps card ----------------------------------------------------- */
-  --color-next-bg: #ecf8f6;
-  --color-next-border: #0f766e;
-  --color-next-divider: #b7e4de;
+  --color-next-bg: #e6f5fc;
+  --color-next-border: #0042b7;
+  --color-next-divider: #c2e7f8;
 
   /* ---- Stage history "road" ------------------------------------------------ */
   --color-road: #3f4a56;
-  --color-road-bg: #f3f7f4;
+  --color-road-bg: #f4f7fc;
 
   /* ---- Activity types ------------------------------------------------------ */
-  --color-activity-call-bg: #ddf3ef;
-  --color-activity-call-fg: #0f766e;
-  --color-activity-email-bg: #e8e6fb;
-  --color-activity-email-fg: #5b4bd6;
-  --color-activity-meeting-bg: #fdefd3;
-  --color-activity-meeting-fg: #b45309;
-  --color-activity-note-bg: #eef2f5;
-  --color-activity-note-fg: #475569;
-  --color-activity-reminder-bg: #fef3c7;
-  --color-activity-reminder-fg: #b45309;
+  /* Activity types on the timeline: one hue per type ([act-*] in the redesign tokens) */
+  --color-act-visit: #b45309;
+  --color-act-visit-bg: #fdefd3; /* customer / prospect visit */
+  --color-act-call: #0f766e;
+  --color-act-call-bg: #ddf3ef; /* phone call */
+  --color-act-online: #006a99;
+  --color-act-online-bg: #e6f5fc; /* virtual meeting [cyan-text / cyan-50] */
+  --color-act-email: #5b4bd6;
+  --color-act-email-bg: #e8e6fb;
+  --color-act-message: #be185d;
+  --color-act-message-bg: #fce7f3; /* messaging */
+  --color-act-internal: #0042b7;
+  --color-act-internal-bg: #dfeaff; /* internal meeting [deep / info-bg] */
+  --color-act-event: #4d7c0f;
+  --color-act-event-bg: #ecfccb; /* event / conference */
+  --color-act-other: #65686a;
+  --color-act-other-bg: #f7f8fa; /* other [t3 / field] */
   --color-sentiment-neutral: #94a3b8;
-  --color-timeline-open: #5db8ac; /* border of the expanded timeline card */
+  --color-timeline-open: #7fcdf0; /* border of the expanded timeline card */
 
   /* ---- Attachment file types ----------------------------------------------- */
   --color-file-pdf-bg: #fde7e4;
@@ -210,39 +246,62 @@
   --color-file-slides-fg: #9a3412;
 
   /* ---- Filter chips --------------------------------------------------------- */
-  --color-chip-fg: #115e59;
-  --color-chip-bg: #e6f5f3;
-  --color-chip-border: #99d6cf;
-  --color-chip-hover-fg: #115e59;
-  --color-chip-hover-bg: #ccfbf1;
-  --color-chip-hover-border: #5eead4;
+  --color-chip-fg: #052870;
+  --color-chip-bg: #dfeaff;
+  --color-chip-border: #a8dcf4;
+  --color-chip-hover-fg: #052870;
+  --color-chip-hover-bg: #cfe0fb;
+  --color-chip-hover-border: #7cc6ff;
 
   /* ---- Login screen --------------------------------------------------------- */
-  --color-login-from: #064e52;
-  --color-login-to: #042f2e;
-  --color-login-button: #0f766e;
-  --color-login-button-hover: #0d9488;
+  --color-login-from: #052870;
+  --color-login-to: #0b1a3a;
+  --color-login-button: #052870;
+  --color-login-button-hover: #0042b7;
 
   /* ---- Pipeline & Forecast (forecast categories, gross / weighted bars) ---- */
-  --color-forecast-won: #134e4a;
-  --color-forecast-commit: #2a9d8f;
-  --color-forecast-best: #f2b544;
-  --color-forecast-pipeline: #cbd5e1;
-  --color-forecast-commit-soft: #ccfbf1; /* category pills */
-  --color-forecast-commit-fg: #115e59;
-  --color-forecast-best-soft: #fef3c7;
-  --color-forecast-best-fg: #92400e;
-  --color-bar-gross: #b7e4de;
-  --color-bar-weighted: #0f766e;
-  --color-bar-track: #e3e9ec; /* unfilled part of progress / forecast bars: darker than the white card so it shows */
+  --color-forecast-won: #052870;
+  --color-forecast-commit: #0042b7;
+  --color-forecast-best: #00a0e4;
+  --color-forecast-pipeline: #b9cbe6;
+  --color-forecast-commit-soft: #c7d5f0; /* category pills */
+  --color-forecast-commit-fg: #052870;
+  --color-forecast-best-soft: #c2e7f8;
+  --color-forecast-best-fg: #006a99;
+  --color-bar-gross: #e4e8ee;
+  --color-bar-weighted: #98a3b3;
+  --color-bar-track: #e4ecf8; /* unfilled part of progress / forecast bars: darker than the white card so it shows */
+  /* Redesign extras used by the Pipeline page (prototype names in brackets) */
+  --color-chart-step: #6b778a; /* [chart-step] "expected by today" marker on Sales performance */
+  --color-ice: #d9f1ff; /* [ice] small badges on glass, stage-code pills */
+  --color-sky: #7cc6ff; /* [sky] "now" marker on the selected quarter pill */
+  --color-ring-blue: #0a7cc4; /* [ring-blue] progress-ring ticks and concentric rings */
+  --color-geo-low: #a8dcf4; /* [cyan-200] sequential shade: smallest share of open value */
+  --color-geo-mid: #00a0e4; /* [cyan] */
+  --color-geo-high: #0042b7; /* [deep] largest share */
+  --color-geo-none: #e6eaf0; /* no open value */
+  --color-dot-empty: #dbe3ef; /* [line-2] unfilled dot in the days-in-stage columns */
+  --color-on-dark-soft: color-mix(in srgb, #ffffff 18%, transparent); /* count pill on a midnight tab */
+  --color-danger-pill: #ffd9d1; /* [danger-soft] hot count on a midnight tab */
+  --shadow-panel: -12px 0 32px rgba(11, 26, 58, 0.1); /* [shadow-panel] drill-down side panel */
+  --shadow-raise: 0 2px 8px rgba(11, 26, 58, 0.08); /* [shadow-raise] floating labels */
+  --shadow-soft: 0 1px 2px rgba(11, 26, 58, 0.06); /* [shadow-soft] selected nav item, knob */
+  --shadow-select: 0 0 0 1px #0042b7; /* [ring-select] selected header KPI */
+  --shadow-mark: 0 0 0 2px #ffffff, 0 0 0 4px #052870; /* [ring-focus-mark] selected chart mark */
+  --background-image-geo: linear-gradient(180deg, #eef5ff, transparent); /* [grad-geo] behind the dot map */
+  --background-image-rings: repeating-radial-gradient(circle, transparent 0 22px, color-mix(in srgb, #0a7cc4 9%, transparent) 22px 23px);
+  /* Keeps the concentric rings off the area inside the progress ring and its ticks (UX, 2026-11-18) */
+  --mask-rings: radial-gradient(circle, transparent 0 72px, black 72px 30%, transparent 70%);
+  --radius-tile: 12px; /* [radius-lg] tiles and columns inside a card */
+  --radius-panel: 24px; /* [radius-xl] side panels */
 
   /* ---- Sales Performance (attainment bars, year-on-year) ------------------- */
-  --color-perf-met: #0f766e; /* quarter / row met its target */
-  --color-perf-below: #e07b39; /* below target or behind pace */
-  --color-perf-progress: #7fc8be; /* current period, on pace */
-  --color-perf-prior: #b8c2ce; /* previous financial year */
-  --color-perf-won: #0f766e;
-  --color-perf-lost: #e07b39;
+  --color-perf-met: #052870; /* quarter / row met its target */
+  --color-perf-below: #5a86c9; /* below target or behind pace */
+  --color-perf-progress: #7fcdf0; /* current period, on pace */
+  --color-perf-prior: #b9cbe6; /* previous financial year */
+  --color-perf-won: #052870;
+  --color-perf-lost: #b9cbe6;
 
   /* ---- Neutral and accent scales ------------------------------------------- */
   /* Tailwind's defaults, declared here so `slate-*`, `red-*`, ... classes are

@@ -7,26 +7,30 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.accounts import Account, Contact
 from app.models.config import LookupValue, SubStage
 from app.models.engagement import Activity
-from app.models.initiative import SalesInitiative
+from app.models.lead import Lead
+from app.models.opportunity import Opportunity
 from app.models.order import CustomerOrder
+from app.models.users import User
 from app.schemas.enums import (
     AccountStatus,
     ContactStatus,
     EngagementStatus,
+    LeadStatus,
     LifecycleStatus,
     LookupCategory,
-    MainStatus,
     OrderStatus,
     OrderType,
     StageType,
 )
-from app.services.reference import ConfigSnapshot, add_months, get_settings
+from app.services import access as access_svc
+from app.services import notifications as notify_svc
+from app.services.reference import ConfigSnapshot, add_months, get_settings, unprocessable
 
 # Orders that count as confirmed business (Customer Value, order dates).
 CONFIRMED_ORDER_STATUSES = (OrderStatus.OPEN.value, OrderStatus.COMPLETED.value)
@@ -36,43 +40,51 @@ def _stage_ids(stage_type: StageType):
     return select(SubStage.id).where(SubStage.stage_type == stage_type.value)
 
 
-def open_initiative_conditions() -> list:
-    """Not closed (won / lost) and not disposed. On-hold initiatives are still open."""
-    return [SalesInitiative.sub_stage_id.in_(_stage_ids(StageType.OPEN)), SalesInitiative.disposition.is_(None)]
+def open_opportunity_conditions() -> list:
+    """Live opportunities: not closed (won / lost) and not on hold. Hold is treated like a loss that can be undone
+    (decision 2026-11-27): a held opportunity counts nowhere (open counts, pipeline, forecast, account lifecycle,
+    home) until it is resumed."""
+    return [Opportunity.sub_stage_id.in_(_stage_ids(StageType.OPEN)), Opportunity.on_hold.is_(False)]
+
+
+def on_hold_conditions() -> list:
+    """Parked opportunities: in an open stage but on hold. Only the On hold list filter shows them."""
+    return [Opportunity.sub_stage_id.in_(_stage_ids(StageType.OPEN)), Opportunity.on_hold.is_(True)]
 
 
 def pipeline_conditions() -> list:
-    """Eligible for pipeline / forecast: open, active (not on hold) Opportunities."""
-    return [
-        SalesInitiative.main_status == MainStatus.OPPORTUNITY.value,
-        *open_initiative_conditions(),
-        SalesInitiative.on_hold.is_(False),
-    ]
+    """Eligible for pipeline / forecast: open opportunities (never on hold). Leads never count."""
+    return open_opportunity_conditions()
+
+
+def open_lead_conditions() -> list:
+    """Leads still being qualified (not Converted, not Disqualified)."""
+    return [Lead.status == LeadStatus.OPEN.value]
 
 
 def won_conditions() -> list:
-    return [SalesInitiative.sub_stage_id.in_(_stage_ids(StageType.WON))]
+    return [Opportunity.sub_stage_id.in_(_stage_ids(StageType.WON))]
 
 
 # --- Lifecycle ----------------------------------------------------------------
 
 
 async def recalc_lifecycle(db: AsyncSession, account_id: UUID) -> str:
-    """Customer > Opportunity > Lead > Prospect. Closed Won can never be undone
-    (closed initiatives cannot reopen or change account), so Customer is sticky."""
+    """Customer > Opportunity (any open opportunity) > Lead (any open lead) > Prospect. Closed Won can never be
+    undone (closed opportunities cannot reopen or change account), so Customer is sticky."""
     account = await db.get(Account, account_id)
     if account is None:
         return LifecycleStatus.PROSPECT.value
 
-    async def any_(*conditions) -> bool:
-        stmt = select(SalesInitiative.id).where(SalesInitiative.account_id == account_id, *conditions).limit(1)
+    async def any_(model, *conditions) -> bool:
+        stmt = select(model.id).where(model.account_id == account_id, *conditions).limit(1)
         return (await db.execute(stmt)).first() is not None
 
-    if account.verified_customer_since is not None or await any_(*won_conditions()):
+    if account.verified_customer_since is not None or await any_(Opportunity, *won_conditions()):
         status_ = LifecycleStatus.CUSTOMER
-    elif await any_(SalesInitiative.main_status == MainStatus.OPPORTUNITY.value, *open_initiative_conditions()):
+    elif await any_(Opportunity, *open_opportunity_conditions()):
         status_ = LifecycleStatus.OPPORTUNITY
-    elif await any_(SalesInitiative.main_status == MainStatus.LEAD.value, *open_initiative_conditions()):
+    elif await any_(Lead, *open_lead_conditions()):
         status_ = LifecycleStatus.LEAD
     else:
         status_ = LifecycleStatus.PROSPECT
@@ -161,7 +173,8 @@ async def recalc_all_engagement(db: AsyncSession, today: date | None = None) -> 
 
 # --- Need attention and key-role coverage (decision 2026-11-04, review A1 / A6) -------------
 
-ATTENTION_FRESH = "awaiting_approval"
+ATTENTION_FRESH = "awaiting_approval"  # sent for approval (Pending Approval), not merely Fresh
+ATTENTION_SENT_BACK = "sent_back"  # returned to its creator for rework
 ATTENTION_WON_DRAFTS = "won_draft_orders"
 ATTENTION_STALE = "no_recent_interaction"
 
@@ -172,15 +185,15 @@ def stale_cutoff(stale_days: int, today: date | None = None) -> date:
 
 
 def _won_draft_condition(cfg: ConfigSnapshot):
-    """A Closed Won initiative whose current orders are all still Draft (at least one Draft, no
+    """A Closed Won opportunity whose current orders are all still Draft (at least one Draft, no
     Open or Completed): won business not yet counted in Customer Value."""
     def orders(*statuses: str):
         return select(CustomerOrder.id).where(
-            CustomerOrder.initiative_id == SalesInitiative.id, CustomerOrder.order_type == OrderType.CURRENT.value,
+            CustomerOrder.opportunity_id == Opportunity.id, CustomerOrder.order_type == OrderType.CURRENT.value,
             CustomerOrder.status.in_(statuses),
         ).exists()
-    won = select(SalesInitiative.account_id).where(
-        SalesInitiative.sub_stage_id.in_(cfg.stage_ids(StageType.WON)),
+    won = select(Opportunity.account_id).where(
+        Opportunity.sub_stage_id.in_(cfg.stage_ids(StageType.WON)),
         orders(OrderStatus.DRAFT.value),
         ~orders(OrderStatus.OPEN.value, OrderStatus.COMPLETED.value),
     )
@@ -195,15 +208,6 @@ def _stale_condition(cutoff: date):
             Account.last_interaction_date < cutoff,
             and_(Account.last_interaction_date.is_(None), Account.created_at < datetime.combine(cutoff, time.min, UTC)),
         ),
-    )
-
-
-def attention_condition(cfg: ConfigSnapshot, cutoff: date):
-    """Fresh (waiting for approval), won with only Draft orders, or no interaction for too long.
-    Inactive accounts never need attention."""
-    return and_(
-        Account.account_status != AccountStatus.INACTIVE.value,
-        or_(Account.account_status == AccountStatus.FRESH.value, _won_draft_condition(cfg), _stale_condition(cutoff)),
     )
 
 
@@ -236,7 +240,7 @@ def days_since_interaction(account: Account, today: date | None = None) -> int:
 async def attention_details(
     db: AsyncSession, cfg: ConfigSnapshot, accounts: list[Account], stale_days: int, today: date | None = None
 ) -> dict[UUID, tuple[list[str], bool]]:
-    """Per account: its attention reasons (same rule as the filter) and whether it has a key contact."""
+    """Per account (one page of rows): its attention reasons, shown as row flags, and whether it has a key contact."""
     ids = [a.id for a in accounts]
     if not ids:
         return {}
@@ -246,14 +250,69 @@ async def attention_details(
     for a in accounts:
         reasons: list[str] = []
         if a.account_status != AccountStatus.INACTIVE.value:
-            if a.account_status == AccountStatus.FRESH.value:
+            if a.account_status == AccountStatus.PENDING_APPROVAL.value:
                 reasons.append(ATTENTION_FRESH)
+            elif a.account_status == AccountStatus.SENT_BACK.value:
+                reasons.append(ATTENTION_SENT_BACK)
             if a.id in won_drafts:
                 reasons.append(ATTENTION_WON_DRAFTS)
             if a.account_status == AccountStatus.APPROVED.value and days_since_interaction(a, today) > stale_days:
                 reasons.append(ATTENTION_STALE)
         out[a.id] = (reasons, a.id in covered)
     return out
+
+
+# --- Approval workflow (decision 2026-11-24) ---------------------------------------------------
+# The creator prepares the account (Fresh) and sends it when done; only then does it reach the approvers, so
+# half-finished Fresh accounts never show up as "to approve". An approver (account.approve) approves it or
+# sends it back with a remark; the creator reworks it and sends it again. Only Approved accounts can be used.
+
+SUBMITTABLE = (AccountStatus.FRESH.value, AccountStatus.SENT_BACK.value)
+
+
+def _workflow_error(account: Account, action: str) -> Exception:
+    return unprocessable(
+        f"This account is {account.account_status}: it can't be {action} now.", "ACCOUNT_STATUS_INVALID",
+        status=account.account_status,
+    )
+
+
+async def submit_for_approval(db: AsyncSession, account: Account, actor_id: UUID) -> None:
+    if account.account_status not in SUBMITTABLE:
+        raise _workflow_error(account, "sent for approval")
+    account.account_status = AccountStatus.PENDING_APPROVAL.value
+    account.submitted_at = datetime.now(UTC)
+    account.updated_at = account.submitted_at
+    await db.flush()
+    # The approvers above the account owner in the reporting hierarchy; anyone who may approve when none.
+    approvers = set(await access_svc.users_with_permission(db, "account.approve"))
+    recipients = [uid for uid in await access_svc.managers_above(db, account.owner_id) if uid in approvers] or sorted(approvers)
+    await notify_svc.notify_many(
+        db, recipients, actor_id=actor_id, type="account_approval_requested",
+        title=f"{account.code} is waiting for approval", body=account.name, link=f"/accounts/{account.id}",
+        entity_type="account", entity_id=account.id,
+        # One per submission: a resubmitted account notifies again.
+        dedupe_key=f"account-approval:{account.id}:{account.submitted_at.isoformat()}",
+    )
+
+
+async def review(db: AsyncSession, account: Account, actor_id: UUID, *, approve: bool, remarks: str | None) -> None:
+    if account.account_status != AccountStatus.PENDING_APPROVAL.value:
+        raise _workflow_error(account, "approved" if approve else "sent back")
+    remarks = (remarks or "").strip() or None
+    if not approve and not remarks:
+        raise unprocessable("Say what needs to change before sending the account back.", "REMARKS_REQUIRED")
+    account.account_status = (AccountStatus.APPROVED if approve else AccountStatus.SENT_BACK).value
+    account.review_remarks = remarks
+    account.updated_at = datetime.now(UTC)
+    await recalc_engagement(db, account)
+    verb = "approved" if approve else "sent back for rework"
+    await notify_svc.notify_many(
+        db, [account.created_by, account.owner_id], actor_id=actor_id,
+        type="account_approved" if approve else "account_sent_back",
+        title=f"{account.code} was {verb}", body=remarks or account.name, link=f"/accounts/{account.id}",
+        entity_type="account", entity_id=account.id,
+    )
 
 
 # --- Derived figures (Account 360 and lists) ---------------------------------------------
@@ -338,9 +397,9 @@ async def account_figures(
                         fig.order_value_by_fy.append(row := {"fy": label, "value": 0.0})
                     row["value"] += value
     won = set(cfg.stage_ids(StageType.WON))
-    rows = await db.execute(select(SalesInitiative).where(
-        SalesInitiative.account_id.in_(ids),
-        or_(SalesInitiative.sub_stage_id.in_(won), and_(*pipeline_conditions())),
+    rows = await db.execute(select(Opportunity).where(
+        Opportunity.account_id.in_(ids),
+        or_(Opportunity.sub_stage_id.in_(won), and_(*pipeline_conditions())),
     ))
     for si in rows.scalars():
         fig = out[si.account_id]
@@ -367,6 +426,40 @@ async def account_figures(
     return out
 
 
+# --- List sorting -------------------------------------------------------------------
+
+ACCOUNT_SORTS = ("name", "lifecycle", "owner", "open_pipeline", "customer_value", "last_interaction")
+
+
+def _usd(cfg: ConfigSnapshot, value, currency):
+    """SQL twin of ConfigSnapshot.to_usd (unlisted currencies count at 1.0)."""
+    rate = case(*[(currency == code, r) for code, r in cfg.rates.items()], else_=1.0) if cfg.rates else 1.0
+    return value * rate
+
+
+def account_order_by(cfg: ConfigSnapshot, sort: str, descending: bool) -> list:
+    """ORDER BY for the Accounts register. The two money columns are derived (account_figures), so they
+    are summed here with the same rules; paging needs the sort in SQL, not on one page of rows. Empty
+    values always come last, and name/id break ties so pages never overlap."""
+    if sort == "customer_value":
+        key = (select(func.coalesce(func.sum(_usd(cfg, CustomerOrder.order_value, CustomerOrder.currency)), 0))
+               .where(CustomerOrder.account_id == Account.id, CustomerOrder.status.in_(CONFIRMED_ORDER_STATUSES))
+               .scalar_subquery())
+    elif sort == "open_pipeline":
+        key = (select(func.coalesce(func.sum(_usd(cfg, Opportunity.estimated_value, Opportunity.currency)), 0))
+               .where(Opportunity.account_id == Account.id, *pipeline_conditions()).scalar_subquery())
+    elif sort == "owner":
+        key = select(func.lower(User.full_name)).where(User.id == Account.owner_id).scalar_subquery()
+    elif sort == "lifecycle":
+        key = Account.lifecycle_status
+    elif sort == "last_interaction":
+        key = Account.last_interaction_date
+    else:
+        key = func.lower(Account.name)
+    ordered = key.desc() if descending else key.asc()
+    return [key.is_(None), ordered, func.lower(Account.name), Account.id]
+
+
 # --- Duplicate detection ------------------------------------------------------------
 
 _SUFFIXES = {"ltd", "limited", "llc", "inc", "pvt", "private", "plc", "co", "company", "corp", "corporation", "group",
@@ -380,7 +473,7 @@ def normalize_name(name: str) -> str:
 
 def short_name(name: str) -> str:
     """Display name without legal / group suffixes, original casing kept: "Al Noor Retail
-    Group LLC" -> "Al Noor Retail". Used for the suggested initiative name (decision
+    Group LLC" -> "Al Noor Retail". Used for the suggested lead / opportunity name (decision
     2026-11-03, redesign). Only leading "The" and trailing suffix words go, so inner words
     stay; falls back to the full name if nothing would be left."""
     words = name.split()

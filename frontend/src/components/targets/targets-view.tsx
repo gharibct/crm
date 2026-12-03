@@ -2,12 +2,11 @@
 
 import * as React from "react";
 
-import { EmptyState } from "@/components/forms/empty-state";
-import { SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
-import { PaginationBar } from "@/components/forms/pagination-bar";
-import { LoadingState, PageShell, Tabs } from "@/components/shared/page-shell";
+import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
+import { Empty, Pager, PillTabs } from "@/components/shared/glass-kit";
+import { LoadingState } from "@/components/shared/page-shell";
+import { DashboardHeader } from "@/components/shared/page-header";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import { useUrlFilter } from "@/hooks/use-url-filter";
 import { currentFy, fyQuarters, useConfig } from "@/lib/api/config";
 import {
@@ -24,7 +23,7 @@ import { TargetPlanGrid } from "./target-plan-grid";
 import { TargetRowDrawer } from "./target-row-drawer";
 
 
-/** Sales Targets & Allocation: one tab per independent dimension (Geography, Region, Salesperson and each
+/** Sales Targets & Allocation (UX blue-glass redesign, targets.html): one tab per independent dimension (Geography, Region, Salesperson and each
  *  classification), each a read-only Q1–Q4 grid of that dimension's values; Edit opens the row drawer.
  *  `fy_id`, `tab`, `q` and `skip` live in the URL. */
 export function TargetsView() {
@@ -51,7 +50,7 @@ export function TargetsView() {
   const fyId = fy?.id ?? "";
   const quarters = fy ? fyQuarters(fy) : [];
   const skip = Number(filter.skip) || 0;
-  const PAGE_SIZE = useFitPageSize(48, { min: 8 });
+  const PAGE_SIZE = 10;
 
   const [search, setSearch] = React.useState(filter.q ?? "");
   const [open, setOpen] = React.useState<{
@@ -76,81 +75,80 @@ export function TargetsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on the typed term only
   }, [search]);
 
+  const filtered = Boolean(filter.q);
   return (
-    <PageShell
-      crumbs={[{ label: "Plan & report" }, { label: "Sales Targets" }]}
-      title="Sales Targets & Allocation"
-      subtitle="Quarterly booking targets per dimension, compared with Closed Won bookings (USD). Each dimension is planned independently; targets are never combined or added across dimensions."
-    >
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <SelectFilter
-          width="sm"
-          aria-label="Financial year"
-          value={fyId}
-          onChange={(e) => patch({ fy_id: e.target.value, skip: "" })}
-        >
-          {(cfg?.financial_years ?? []).map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.label}
-            </option>
-          ))}
-        </SelectFilter>
-        <SearchFilter
-          placeholder={`Search ${valueHeader.toLowerCase()}…`}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Search"
+    <main className="min-w-0 flex-1 px-4 pb-10 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1400px]">
+        <DashboardHeader
+          eyebrow="Sales targets"
+          title="Sales targets & allocation"
+          meta="Monthly booking targets, shown by quarter, vs closed won (USD). Each dimension is planned on its own; targets are never added across dimensions."
         />
+
+        <FilterToolbar
+          active={filtered}
+          onReset={() => {
+            setSearch("");
+            patch({ q: "", skip: "" });
+          }}
+        >
+          <SelectFilter width="lg" aria-label="Fiscal year" value={fyId} onChange={(e) => patch({ fy_id: e.target.value, skip: "" })}>
+            {(cfg?.financial_years ?? []).map((f) => (
+              <option key={f.id} value={f.id}>
+                Fiscal year: {f.label}
+              </option>
+            ))}
+          </SelectFilter>
+          <SearchFilter placeholder={`Search ${valueHeader.toLowerCase()}`} value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
+        </FilterToolbar>
+
+        <section
+          aria-label={`Targets by ${valueHeader.toLowerCase()}`}
+          className="rounded-card border border-glass-line bg-glass-card pt-5 pb-4 shadow-card backdrop-blur-[var(--blur-card)] sm:pt-6"
+        >
+          <PillTabs
+            label="Dimension"
+            className="mb-4 px-5 sm:px-6"
+            value={tab}
+            onChange={(id) => {
+              setSearch("");
+              patch({ tab: id === "geography" ? "" : id, q: "", skip: "" });
+            }}
+            tabs={tabs.map((t) => ({ key: t.id, label: t.label }))}
+          />
+          {!fyId ? (
+            <Empty title="No financial year">Configure a financial year first (Administration).</Empty>
+          ) : plan.isLoading ? (
+            <LoadingState />
+          ) : plan.isError ? (
+            <div className="px-5 sm:px-6">
+              <QueryErrorState error={plan.error} onRetry={() => plan.refetch()} />
+            </div>
+          ) : !rows.length ? (
+            <Empty title={`No ${valueHeader.toLowerCase()} match`}>
+              {filter.q ? "Try another search." : `No active ${valueHeader.toLowerCase()} values to plan.`}
+            </Empty>
+          ) : (
+            <>
+              {!rows.some((r) => r.can_edit) ? (
+                <p className="mb-3 px-5 text-xs text-ink-muted sm:px-6">
+                  You can read these targets; your role cannot plan {valueHeader.toLowerCase()} targets.
+                </p>
+              ) : null}
+              <TargetPlanGrid
+                rows={rows}
+                quarters={quarters}
+                fyId={fyId}
+                dimension={dimension}
+                classificationId={classificationId}
+                valueHeader={valueHeader}
+                onOpen={(row, edit) => setOpen({ row, edit })}
+              />
+              <Pager skip={plan.data!.skip} limit={plan.data!.limit} total={plan.data!.total} onPage={(s) => patch({ skip: String(s) })} />
+            </>
+          )}
+        </section>
       </div>
-
-      <Tabs
-        tabs={tabs}
-        active={tab}
-        onChange={(id) => {
-          setSearch("");
-          patch({ tab: id === "geography" ? "" : id, q: "", skip: "" });
-        }}
-      />
-
-      {!fyId ? (
-        <EmptyState>
-          Configure a financial year first (Administration).
-        </EmptyState>
-      ) : plan.isLoading ? (
-        <LoadingState />
-      ) : plan.isError ? (
-        <QueryErrorState error={plan.error} onRetry={() => plan.refetch()} />
-      ) : !rows.length ? (
-        <EmptyState>
-          {filter.q
-            ? `No ${valueHeader.toLowerCase()} matches "${filter.q}".`
-            : `No active ${valueHeader.toLowerCase()} values to plan.`}
-        </EmptyState>
-      ) : (
-        <>
-          {!rows.some((r) => r.can_edit) ? (
-            <p className="mb-3 text-xs text-ink-muted">
-              You can read these targets; your role cannot plan{" "}
-              {valueHeader.toLowerCase()} targets.
-            </p>
-          ) : null}
-          <TargetPlanGrid
-            rows={rows}
-            quarters={quarters}
-            fyId={fyId}
-            dimension={dimension}
-            classificationId={classificationId}
-            valueHeader={valueHeader}
-            onOpen={(row, edit) => setOpen({ row, edit })}
-          />
-          <PaginationBar
-            skip={plan.data!.skip}
-            limit={plan.data!.limit}
-            total={plan.data!.total}
-            onPageChange={(s) => patch({ skip: String(s) })}
-          />
-        </>
-      )}
 
       <TargetRowDrawer
         row={open?.row ?? null}
@@ -164,6 +162,6 @@ export function TargetsView() {
         onEdit={() => setOpen((o) => (o ? { ...o, edit: true } : o))}
         onClose={() => setOpen(null)}
       />
-    </PageShell>
+    </main>
   );
 }

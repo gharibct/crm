@@ -5,7 +5,7 @@ import { downloadFile } from "@/lib/download";
 import { api, type Page } from "./client";
 
 // Mirrors backend/app/schemas/analytics.py. All money is USD. Every bucket carries
-// `drill`: the Sales Initiative list query showing the records behind it.
+// `drill`: the Opportunity list query showing the records behind it.
 
 export type Bucket = {
   key: string;
@@ -35,7 +35,7 @@ export type DealRow = {
   name: string;
   account_name: string;
   owner_name: string;
-  sales_team_name: string;
+  manager_name: string; // the owner's reporting manager
   sub_stage_name: string;
   funnel_code: string | null;
   value: number;
@@ -47,7 +47,7 @@ export type DealRow = {
   forecast_category: ForecastCategory | null;
   overdue_days: number | null;
   days_open: number;
-  /** Why it needs attention, in display order (backend initiatives.attention_flags). */
+  /** Why it needs attention, in display order (backend opportunities.attention_flags). */
   attention_flags: AttentionFlag[];
 };
 
@@ -78,6 +78,8 @@ export type QuarterForecast = {
 };
 
 export type ForecastSummary = QuarterForecast & {
+  /** The selected quarter, else the whole financial year (label = the FY label). */
+  span: "quarter" | "year";
   forecast: number;
   gap: number | null;
   coverage: number | null;
@@ -89,17 +91,29 @@ export type PipelineDashboard = {
   period_start: string;
   period_end: string;
   forecast_quarter_label: string;
+  /** What Pipeline now and the deals table cover: "closing in Q3 FY 2026-27", "with any close date", ... */
+  close_label: string;
   /** Which targets make up the quarter targets (backend services/analytics.resolve_target). */
   target_note: string;
   target_basis: TargetBasis;
+  /** Header KPIs, above the filter row: every open opportunity in the user's scope, no filter applied. */
   kpis: Kpi[];
+  /** The same totals below the filter row, under the filters (Pipeline now, the deals table). */
+  in_view: { count: number; value: number; weighted: number; over90: number; over90_drill: Record<string, string> };
   hero: ForecastSummary;
   quarters: QuarterForecast[];
   funnel: Bucket[];
   funnel_codes: Bucket[];
   closed: Bucket[];
-  by_team: Bucket[];
+  /** By sales owner, largest first; every owner, ignoring the owner filter, so an owner can be picked. */
+  by_owner: Bucket[];
+  /** Pipeline mix: key = forecast category, funnel_code = L1 / L2 / L3. */
+  by_category: Bucket[];
+  /** By the opportunity's geography, largest first; key "" = no geography. */
+  by_geography: Bucket[];
   ageing: Bucket[];
+  /** Open records expected to close outside the selected financial year. */
+  outside_fy: Bucket | null;
   no_close_date: Bucket;
   attention: DealRow[];
   attention_count: number;
@@ -129,7 +143,7 @@ export type ClosedRow = {
   name: string;
   account_name: string;
   owner_name: string;
-  sales_team_name: string;
+  manager_name: string; // the owner's reporting manager
   outcome: ClosedOutcome;
   loss_reason: string | null;
   value: number;
@@ -165,7 +179,7 @@ export type PerformanceDashboard = {
   previous_quarterly: Bucket[];
   previous_to_date: number | null;
   by_salesperson: AttainmentRow[];
-  by_team: AttainmentRow[];
+  by_manager: AttainmentRow[]; // one row per reporting branch under the viewer (or the filtered manager)
   won_lost: Bucket[];
   loss_reasons: Bucket[];
 };
@@ -203,20 +217,29 @@ export const DASH_KEYS = [
   "fy_id",
   "quarter",
   "owner_id",
-  "sales_team_id",
+  "manager_id", // owned by this user or anyone reporting to them
   "geography_id",
   "region_id",
   "cls",
+  "close", // Pipeline only: older | none | all instead of the year / quarter
 ] as const;
+
+/** Pipeline Fiscal year list's choices beyond a year (backend CloseScope), as on the Opportunities list. */
+export type CloseScope = "older" | "none" | "all";
+
+/** URL key of the Pipeline page's forecast-category filter (comma-joined); sent as repeated `category=`. */
+export const CATEGORY_KEY = "cat";
 
 function dashQuery(f: UrlFilter): string {
   const p = toQuery(f);
   for (const k of [...p.keys()]) {
     if (
-      ![...DASH_KEYS, "main_status", "state", "classification_id"].includes(k)
+      ![...DASH_KEYS, "lead_status", "state", "classification_id"].includes(k)
     )
       p.delete(k);
   }
+  for (const c of (f[CATEGORY_KEY] ?? "").split(",").filter(Boolean))
+    p.append("category", c);
   return p.toString();
 }
 
@@ -229,9 +252,10 @@ export function usePipelineDashboard(f: UrlFilter) {
   });
 }
 
-export type PipelineSort = "value" | "close" | "days";
+export type PipelineSort = "value" | "close" | "days" | "name" | "weighted";
 export type PipelineListParams = {
   sub_stage_id?: string;
+  funnel_code?: string;
   ageing?: string;
   attention?: boolean;
   long_open?: boolean;
@@ -244,9 +268,11 @@ export type PipelineListParams = {
 export function usePipelineOpportunities(
   f: UrlFilter,
   params: PipelineListParams,
+  enabled = true,
 ) {
   const p = new URLSearchParams(dashQuery(f));
   if (params.sub_stage_id) p.set("sub_stage_id", params.sub_stage_id);
+  if (params.funnel_code) p.set("funnel_code", params.funnel_code);
   if (params.ageing) p.set("ageing", params.ageing);
   if (params.attention) p.set("attention", "true");
   if (params.long_open) p.set("long_open", "true");
@@ -259,6 +285,7 @@ export function usePipelineOpportunities(
     queryFn: () =>
       api.get<Page<DealRow>>(`/dashboards/pipeline/opportunities?${q}`),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 
@@ -273,10 +300,17 @@ export function usePerformanceDashboard(f: UrlFilter) {
 }
 
 /** The closed records behind Sales Performance: same filters, narrowed by outcome / loss reason, paged server-side. */
-export function usePerformanceClosed(f: UrlFilter, params: { outcome?: ClosedOutcome; loss_reason_id?: string; skip: number; limit: number }) {
+export type ClosedSort = "closed" | "name" | "value";
+
+export function usePerformanceClosed(
+  f: UrlFilter,
+  params: { outcome?: ClosedOutcome; loss_reason_id?: string; sort?: ClosedSort; skip: number; limit: number },
+  enabled = true,
+) {
   const p = new URLSearchParams(dashQuery(f));
   if (params.outcome) p.set("outcome", params.outcome);
   if (params.loss_reason_id) p.set("loss_reason_id", params.loss_reason_id);
+  if (params.sort && params.sort !== "closed") p.set("sort", params.sort);
   p.set("skip", String(params.skip));
   p.set("limit", String(params.limit));
   const q = p.toString();
@@ -284,6 +318,7 @@ export function usePerformanceClosed(f: UrlFilter, params: { outcome?: ClosedOut
     queryKey: ["dashboards", "performance", "closed", q],
     queryFn: () => api.get<Page<ClosedRow>>(`/dashboards/performance/closed?${q}`),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 
@@ -308,9 +343,10 @@ export type ExportFormat = "xlsx" | "csv";
 export const exportReport = (id: string, f: UrlFilter, format: ExportFormat = "xlsx") =>
   downloadFile(`/reports/${id}/export?${dashQuery(f)}&format=${format}`, `${id}.${format}`);
 
-/** One band of the Sales Initiative funnel; "reached" comes from stage history (furthest stage). */
+/** One band of a funnel; "reached" comes from stage history (furthest stage). Opportunity bands are l3 / l2 / l1 /
+ *  won; lead bands are one per Lead sub-stage (its id) and "converted". */
 export type FunnelBand = {
-  key: "prospect" | "lead" | "l3" | "l2" | "l1" | "won";
+  key: string;
   label: string;
   reached: number;
   conversion: number | null;
@@ -319,14 +355,14 @@ export type FunnelBand = {
   avg_days_in_stage: number | null;
   drill: Record<string, string>;
 };
-export type InitiativeFunnel = {
+export type OpportunityFunnel = {
   bands: FunnelBand[];
   won_count: number;
   won_value_usd: number;
   lost_count: number;
   lost_value_usd: number;
   win_rate: number | null;
-  discontinued_count: number;
+  on_hold_count: number;
   open_count: number;
   open_value_usd: number;
   open_weighted_usd: number;
@@ -334,12 +370,87 @@ export type InitiativeFunnel = {
   attention_count: number;
 };
 
-/** The list's Funnel view (GET /dashboards/initiative-funnel): the list's filters, stage / state ignored. */
-export function useInitiativeFunnel(f: UrlFilter) {
+/** The list's Funnel view (GET /dashboards/opportunity-funnel): the list's filters, stage / state ignored. */
+export function useOpportunityFunnel(f: UrlFilter) {
   const q = toQuery(f, ["view", "open", "tab", "sort", "group"]).toString();
   return useQuery({
-    queryKey: ["dashboards", "initiative-funnel", q],
-    queryFn: () => api.get<InitiativeFunnel>(`/dashboards/initiative-funnel?${q}`),
+    queryKey: ["dashboards", "opportunity-funnel", q],
+    queryFn: () => api.get<OpportunityFunnel>(`/dashboards/opportunity-funnel?${q}`),
     placeholderData: keepPreviousData,
   });
 }
+
+export type LeadFunnel = {
+  bands: FunnelBand[];
+  converted_count: number;
+  disqualified_count: number;
+  /** converted / (converted + disqualified), by count. */
+  conversion_rate: number | null;
+  open_count: number;
+  /** Indicative value of open leads (never pipeline). */
+  open_value_usd: number;
+  avg_days_in_stage: number | null;
+  attention_count: number;
+};
+
+/** The Leads list's Funnel view (GET /dashboards/lead-funnel): one band per Lead sub-stage, then Converted. */
+export function useLeadFunnel(f: UrlFilter) {
+  const q = toQuery(f, ["view", "open", "tab", "sort", "group"]).toString();
+  return useQuery({
+    queryKey: ["dashboards", "lead-funnel", q],
+    queryFn: () => api.get<LeadFunnel>(`/dashboards/lead-funnel?${q}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+
+// --- Funnel & Performance Matrix (dashboard, 2026-12-02) ---------------------------------------------------------
+export type MatrixOutcome = "funnel" | "won" | "lost" | "hold";
+export type MatrixGrain = "year" | "quarter" | "month" | "all";
+export type MatrixTeam = "me" | "team" | "all";
+export type MatrixCell = { count: number; value: number };
+export type MatrixRow = {
+  kind: "row" | "subtotal" | "grand";
+  owner_id: string | null;
+  owner: string;
+  bucket: string;
+  cells: Record<string, MatrixCell>;
+  total: MatrixCell;
+};
+export type FunnelMatrix = {
+  outcome: MatrixOutcome;
+  grain: MatrixGrain;
+  all_years: boolean;
+  team: MatrixTeam;
+  by_person: boolean;
+  fy_label: string;
+  reporting_currency: string;
+  periods: { key: string; label: string }[];
+  pivot: MatrixRow[];
+  detail_columns: ReportColumn[];
+  detail: ReportRow[];
+  deal_count: number;
+  truncated: boolean;
+};
+
+/** The matrix's own controls (URL keys) on top of the common dashboard filters. */
+export const MATRIX_KEYS = ["outcome", "period_by", "all_years", "team"] as const;
+
+function matrixQuery(f: UrlFilter): string {
+  const p = new URLSearchParams(dashQuery(f));
+  for (const k of MATRIX_KEYS) if (f[k]) p.set(k, f[k]);
+  return p.toString();
+}
+
+export function useFunnelMatrix(f: UrlFilter) {
+  const q = matrixQuery(f);
+  return useQuery({
+    queryKey: ["dashboards", "funnel-matrix", q],
+    queryFn: () => api.get<FunnelMatrix>(`/dashboards/funnel-matrix?${q}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Excel (Summary + Detail sheets) or CSV (detail only) of exactly what the screen shows. */
+export const exportFunnelMatrix = (f: UrlFilter, format: ExportFormat = "xlsx") =>
+  downloadFile(`/dashboards/funnel-matrix/export?${matrixQuery(f)}&format=${format}`, `funnel-performance-matrix.${format}`);

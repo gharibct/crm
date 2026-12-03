@@ -25,11 +25,11 @@ export function PaginationBar({
   );
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-4 py-3 text-sm">
-      <p className="text-slate-500">
-        Showing <span className="font-semibold text-slate-900">{rangeStart}</span> to{" "}
-        <span className="font-semibold text-slate-900">{rangeEnd}</span> of{" "}
-        <span className="font-semibold text-slate-900">{total}</span> entries
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-4 py-3 text-sm">
+      <p className="text-ink-muted">
+        Showing <span className="font-semibold text-ink">{rangeStart}</span> to{" "}
+        <span className="font-semibold text-ink">{rangeEnd}</span> of{" "}
+        <span className="font-semibold text-ink">{total}</span> entries
       </p>
 
       <div className="flex items-center gap-1">
@@ -37,7 +37,7 @@ export function PaginationBar({
           type="button"
           disabled={currentPage <= 1}
           onClick={() => onPageChange(Math.max(0, skip - limit))}
-          className="rounded-md border border-line px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md border border-line px-3 py-1.5 font-semibold text-ink-body hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40"
         >
           Previous
         </button>
@@ -47,7 +47,7 @@ export function PaginationBar({
           const showEllipsis = prev !== undefined && page - prev > 1;
           return (
             <React.Fragment key={page}>
-              {showEllipsis ? <span className="px-1.5 text-slate-400">…</span> : null}
+              {showEllipsis ? <span className="px-1.5 text-field-placeholder">…</span> : null}
               <button
                 type="button"
                 onClick={() => onPageChange((page - 1) * limit)}
@@ -55,7 +55,7 @@ export function PaginationBar({
                   "rounded-md border px-3 py-1.5 font-semibold",
                   page === currentPage
                     ? "border-link bg-link text-white"
-                    : "border-line text-slate-600 hover:bg-slate-50"
+                    : "border-line text-ink-body hover:bg-surface-subtle"
                 )}
               >
                 {page}
@@ -68,7 +68,7 @@ export function PaginationBar({
           type="button"
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(skip + limit)}
-          className="rounded-md border border-line px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md border border-line px-3 py-1.5 font-semibold text-ink-body hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-40"
         >
           Next
         </button>

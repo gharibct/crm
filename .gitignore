@@ -13,3 +13,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 frontend/next-env.d.ts
+backend/dev.db.*
+~$*
+/build.txt
+/lint.txt
+/tsc.txt

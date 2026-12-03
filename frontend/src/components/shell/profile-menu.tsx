@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, LogOut } from "lucide-react";
+import { ChevronDown, KeyRound, LogOut } from "lucide-react";
 
 import {
   PASSWORD_MIN_LENGTH,
@@ -12,6 +12,8 @@ import {
   useChangePassword,
   useLogout,
 } from "@/lib/api/auth";
+import { roleDisplayName } from "@/lib/role-labels";
+import { cn } from "@/lib/utils";
 import { useSession } from "@/stores/session";
 import { Button } from "@/components/ui/button";
 import { ButtonSpinner } from "@/components/forms/form-primitives";
@@ -148,7 +150,9 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function ProfileMenu() {
+/** The user's menu (name, email, Change password, Sign out). `row` = the foot of the sidebar: avatar, name and
+ *  role (as in the redesign); on the icon rail only the avatar. `avatar` = the phone top bar. */
+export function ProfileMenu({ trigger = "avatar", rail = false }: { trigger?: "row" | "avatar"; rail?: boolean }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useSession((s) => s.user);
@@ -156,8 +160,15 @@ export function ProfileMenu() {
   const logout = useLogout();
   const { data: authConfig } = useAuthConfig();
   const [changeOpen, setChangeOpen] = React.useState(false);
+  const workContext = useSession((s) => s.workContext);
 
   if (!user) return null;
+  const roleLine = workContext ? `${workContext.roleName} (acting)` : roleDisplayName(user.role);
+  const avatar = (
+    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-white">
+      {initials(user.full_name)}
+    </span>
+  );
 
   const canChangePassword = authConfig?.auth_type === "password";
 
@@ -183,18 +194,39 @@ export function ProfileMenu() {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label="Profile menu"
-          className="flex size-9 items-center justify-center rounded-full bg-link text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-link focus-visible:ring-offset-2"
-        >
-          {initials(user.full_name)}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="min-w-56">
+        {trigger === "row" ? (
+          <DropdownMenuTrigger
+            aria-label={`Profile menu: ${user.full_name}, ${roleLine}`}
+            className={cn(
+              "flex h-11 w-full items-center gap-2.5 rounded-control px-1.5 text-left outline-none hover:bg-nav-hover focus-visible:ring-2 focus-visible:ring-link data-[state=open]:bg-nav-hover",
+              rail && "justify-center px-0",
+            )}
+          >
+            {avatar}
+            {rail ? null : (
+              <>
+                <span className="flex min-w-0 flex-col leading-tight">
+                  <span className="truncate text-sm font-medium text-ink">{user.full_name}</span>
+                  <small className="truncate text-2xs text-ink-muted">{roleLine}</small>
+                </span>
+                <ChevronDown className="ml-auto size-4 shrink-0 text-ink-muted" aria-hidden />
+              </>
+            )}
+          </DropdownMenuTrigger>
+        ) : (
+          <DropdownMenuTrigger
+            aria-label="Profile menu"
+            className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-link focus-visible:ring-offset-2"
+          >
+            {avatar}
+          </DropdownMenuTrigger>
+        )}
+        <DropdownMenuContent className="min-w-56" side={trigger === "row" ? "top" : "bottom"} align={trigger === "row" ? "start" : "end"}>
           <div className="px-2.5 py-2">
-            <p className="text-sm font-semibold text-slate-900">{user.full_name}</p>
-            <p className="truncate text-xs text-slate-500">{user.email}</p>
+            <p className="text-sm font-semibold text-ink">{user.full_name}</p>
+            <p className="truncate text-xs text-ink-muted">{user.email}</p>
           </div>
-          <div className="my-1 border-t border-slate-100" />
+          <div className="my-1 border-t border-line-soft" />
           {canChangePassword ? (
             <DropdownMenuItem onSelect={() => setChangeOpen(true)}>
               <KeyRound className="size-4" />

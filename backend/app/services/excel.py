@@ -1,4 +1,4 @@
-"""One way to turn tabular results into an .xlsx download (initiative export and
+"""One way to turn tabular results into an .xlsx download (opportunity export and
 every predefined report), so headers, number formats and filenames are consistent."""
 
 import csv
@@ -74,4 +74,41 @@ def csv_response(title: str, headers: Sequence[str], rows: Iterable[Sequence]) -
     return StreamingResponse(
         iter([buf.getvalue().encode("utf-8-sig")]), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{_filename(title)}.csv"'},
+    )
+
+
+def multi_sheet_response(
+    title: str, sheets: Sequence[tuple[str, Sequence[str], Sequence[Sequence], set[int], str | None]]
+) -> StreamingResponse:
+    """One workbook with several sheets: (name, headers, rows, money column indexes, subtitle) each, styled like
+    workbook_response."""
+    wb = Workbook()
+    wb.remove(wb.active)
+    for name, headers, rows, money, subtitle in sheets:
+        ws = wb.create_sheet(re.sub(r"[\/*?:\[\]]", "", name)[:31] or "Sheet")
+        ws.append([f"{title} · {name}"])
+        ws["A1"].font = Font(bold=True, size=13)
+        ws.append([subtitle or ""])
+        ws.append([])
+        ws.append(list(headers))
+        header_row = ws.max_row
+        for cell in ws[header_row]:
+            cell.font = Font(bold=True)
+        widths = [len(str(h)) for h in headers]
+        for row in rows:
+            values = [v.isoformat() if isinstance(v, (date, datetime)) else v for v in row]
+            ws.append(values)
+            for i, v in enumerate(values):
+                widths[i] = max(widths[i], min(len(str(v)) if v is not None else 0, 60))
+        for i in money:
+            for (cell,) in ws.iter_rows(min_row=header_row + 1, min_col=i + 1, max_col=i + 1):
+                cell.number_format = "#,##0.00"
+        for i, w in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(i)].width = w + 2
+        ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return StreamingResponse(
+        iter([buf.getvalue()]), media_type=XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{_filename(title)}.xlsx"'},
     )

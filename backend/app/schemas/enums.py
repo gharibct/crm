@@ -15,15 +15,36 @@ class RoleCode(StrEnum):
     LEGAL = "LEGAL"
 
 
-class MainStatus(StrEnum):
-    """Fixed; ordered (a lower index is an earlier status)."""
+class UserType(StrEnum):
+    """How a user's data visibility is established (docs/user-access-data-visibility.md, section 2)."""
 
-    PROSPECT = "Prospect"
+    SALES = "SALES"  # reporting hierarchy in one Sales Organization (+ optional Data Visibility Profile)
+    CORPORATE = "CORPORATE"  # Corporate Team memberships only
+
+
+class ClassificationLevel(StrEnum):
+    """Where a business classification is captured (decision 2026-12-02): once on the opportunity header, or on each
+    opportunity line. SBU, Service Offerings and Product are always line-level (they have their own line columns)."""
+
+    HEADER = "Header"
+    LINE_ITEM = "Opportunity Line Item"
+
+
+# They have their own columns on an opportunity line (sbu_value_id, offering_value_id, product_value_id) and their own
+# rules (SBU mandatory; a Services line names its offering, a Product line its product), so their level cannot change.
+BUILT_IN_LINE_CLASSIFICATIONS = ("SBU", "OFFERING", "PRODUCT")
+
+
+class MainStatus(StrEnum):
+    """Which module a configured sub-stage belongs to (sub_stages.main_status). Leads and Opportunities are
+    separate records (decision 2026-11-27); Prospect was folded into the first Lead stages."""
+
     LEAD = "Lead"
     OPPORTUNITY = "Opportunity"
 
     @property
     def rank(self) -> int:
+        """Lead stages are listed before Opportunity stages in the configuration."""
         return list(MainStatus).index(self)
 
 
@@ -69,7 +90,10 @@ class LookupCategory(StrEnum):
     CONTACT_ROLE = "CONTACT_ROLE"
     ACCOUNT_TYPE = "ACCOUNT_TYPE"
     HOLD_REASON = "HOLD_REASON"
+    # Sale item types (Hardware, Software Licenses, ...) of an opportunity's Sale Items (2026-11-29; was retired).
     SALES_ITEM_CATEGORY = "SALES_ITEM_CATEGORY"
+    # Payment terms of a revenue schedule row ("30 Days", ...).
+    PAYMENT_TERM = "PAYMENT_TERM"
     REVENUE_STREAM = "REVENUE_STREAM"
     # Task titles offered as quick picks in the task drawer.
     TASK_TEMPLATE = "TASK_TEMPLATE"
@@ -78,7 +102,11 @@ class LookupCategory(StrEnum):
 
 
 class AccountStatus(StrEnum):
+    # Approval workflow (decision 2026-11-24): Fresh (being prepared by its creator) -> Pending Approval (sent) ->
+    # Approved, or Sent Back (rework) -> Pending Approval again. Inactive is set from Approved by Change status.
     FRESH = "Fresh"
+    PENDING_APPROVAL = "Pending Approval"
+    SENT_BACK = "Sent Back"
     APPROVED = "Approved"
     INACTIVE = "Inactive"
 
@@ -101,7 +129,7 @@ class ContactStatus(StrEnum):
 
 
 class Disposition(StrEnum):
-    """Early-stage outcomes; not Main Status values."""
+    """Why a Lead was disqualified."""
 
     UNQUALIFIED = "Unqualified"
     NOT_INTERESTED = "Not Interested"
@@ -109,19 +137,27 @@ class Disposition(StrEnum):
 
 class OriginType(StrEnum):
     SPLIT = "Split"  # shares the origin's history up to the split
-    FOLLOW_ON = "Follow-on"  # revived / additional business after a closed initiative; own history
+    FOLLOW_ON = "Follow-on"  # revived / additional business after a closed opportunity; own history
 
 
-class InitiativeState(StrEnum):
-    """Derived list filter: where an initiative stands overall."""
+class OpportunityState(StrEnum):
+    """Derived list filter: where an opportunity stands overall."""
 
-    OPEN = "open"  # not closed, not disposed (on hold included)
-    ACTIVE = "active"  # open and not on hold
+    OPEN = "open"  # not closed and not on hold (hold counts nowhere, decision 2026-11-27)
+    ACTIVE = "active"  # same as OPEN; kept so older drill links keep working
     ON_HOLD = "on_hold"
     WON = "won"
     LOST = "lost"
     CLOSED = "closed"  # won or lost
-    DISPOSED = "disposed"
+
+
+class LeadStatus(StrEnum):
+    """Stored on the lead: open while being qualified, then Converted (a linked Opportunity exists) or
+    Disqualified (Unqualified / Not Interested). Both outcomes are terminal and read-only."""
+
+    OPEN = "open"
+    CONVERTED = "converted"
+    DISQUALIFIED = "disqualified"
 
 
 class OrderStatus(StrEnum):
@@ -136,11 +172,50 @@ class OrderType(StrEnum):
     HISTORICAL = "Historical"
 
 
+class RevenuePeriod(StrEnum):
+    """Granularity of a revenue projection row: one financial-year month or quarter (stored as its end date)."""
+
+    MONTH = "Month"
+    QUARTER = "Quarter"
+
+
+class RevenueStatus(StrEnum):
+    """Where a revenue projection stands. Salesforce rows with a recognized amount import as Recognized."""
+
+    PROJECTED = "Projected"
+    CONFIRMED = "Confirmed"
+    RECOGNIZED = "Recognized"
+
+
+class LineStatus(StrEnum):
+    """A line that did not materialise is Dropped: kept for history, but it no longer counts in the opportunity's
+    value, roll-ups or reports (decision 2026-12-02). Won / still-in-hunt are outcomes of Closed Won, not stored."""
+
+    ACTIVE = "Active"
+    DROPPED = "Dropped"
+
+
+class LineDisposition(StrEnum):
+    """What happens to each line when the opportunity is Closed Won."""
+
+    WON = "won"
+    DROPPED = "dropped"
+    HUNT = "hunt"  # still being pursued: moves to a new open opportunity
+
+
+class LineItemType(StrEnum):
+    """What an opportunity line sells: a Product (names a Product value) or Services (names a Service Offering)."""
+
+    PRODUCT = "Product"
+    SERVICES = "Services"
+
+
 class ContextType(StrEnum):
     """The primary context of an activity."""
 
     ACCOUNT = "account"
-    INITIATIVE = "initiative"
+    LEAD = "lead"
+    OPPORTUNITY = "opportunity"
 
 
 class ActivityWho(StrEnum):
@@ -192,6 +267,15 @@ class TaskListState(StrEnum):
     CLOSED = "closed"  # Completed / Cancelled
 
 
+class TaskSort(StrEnum):
+    """Tasks page table headers. Each sorts one way (due: soonest / most overdue first), open tasks first."""
+
+    DUE = "due"
+    TITLE = "title"
+    ASSIGNEE = "assignee"
+    STATUS = "status"
+
+
 class ForecastCategory(StrEnum):
     """Pipeline & Forecast dashboard grouping, derived from the funnel code (docs/REQUIREMENTS.md)."""
 
@@ -200,10 +284,29 @@ class ForecastCategory(StrEnum):
     PIPELINE = "Pipeline"  # L3 and anything unmapped
 
 
+class CloseScope(StrEnum):
+    """Pipeline dashboard Fiscal year list: the choices beyond a financial year (decision 2026-11-24). Applied to
+    revenue dates since 2026-12-02 (the pipeline counts revenue rows)."""
+
+    OLDER = "older"  # revenue dated before the earliest configured financial year
+    NOT_SET = "none"  # "Not scheduled": no revenue rows
+    ALL = "all"  # any revenue date, or none
+
+
 class PipelineSort(StrEnum):
     VALUE = "value"  # largest first
     CLOSE = "close"  # earliest expected close first, undated last
     DAYS = "days"  # longest in stage first
+    NAME = "name"  # A to Z
+    WEIGHTED = "weighted"  # largest weighted value first
+
+
+class ClosedSort(StrEnum):
+    """Sales Performance closed-deals list."""
+
+    CLOSED = "closed"  # newest closure first
+    NAME = "name"  # A to Z
+    VALUE = "value"  # largest first
 
 
 class AgeingBucket(StrEnum):

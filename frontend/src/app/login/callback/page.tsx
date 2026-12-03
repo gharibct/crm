@@ -6,7 +6,8 @@ import { ShieldCheck } from "lucide-react";
 
 import { ApiError } from "@/lib/api/client";
 import { useMe } from "@/lib/api/auth";
-import { APP_NAME, HOME_ROUTE } from "@/lib/app-config";
+import { APP_NAME } from "@/lib/app-config";
+import { homeRouteFor } from "@/lib/menu-config";
 import { useSession } from "@/stores/session";
 
 // Landing spot for the backend's Entra callback redirect (entra_callback in
@@ -21,7 +22,7 @@ export default function LoginCallbackPage() {
   React.useEffect(() => {
     if (!me.data) return;
     setSessionUser(me.data);
-    router.replace(HOME_ROUTE);
+    router.replace(homeRouteFor(me.data.permissions));
   }, [me.data, router, setSessionUser]);
 
   const error = me.isError
@@ -31,7 +32,7 @@ export default function LoginCallbackPage() {
     : null;
 
   return (
-    <div className="flex min-h-dvh flex-1 items-center justify-center bg-white px-6 py-12">
+    <div className="flex min-h-dvh flex-1 items-center justify-center bg-surface px-6 py-12">
       <div className="w-full max-w-md text-center">
         <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-login-from ring-1 ring-white/15">
           <ShieldCheck className="size-6 text-white" />
@@ -42,13 +43,13 @@ export default function LoginCallbackPage() {
             <p className="mt-6 text-sm font-medium text-red-600">{error}</p>
             <a
               href="/login"
-              className="mt-4 inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+              className="mt-4 inline-block text-sm font-medium text-ink-body underline underline-offset-2 hover:text-ink"
             >
               Back to sign in
             </a>
           </>
         ) : (
-          <p className="mt-6 text-sm text-slate-500">Completing sign-in…</p>
+          <p className="mt-6 text-sm text-ink-muted">Completing sign-in…</p>
         )}
       </div>
     </div>

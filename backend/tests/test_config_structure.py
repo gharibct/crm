@@ -4,14 +4,14 @@ from sqlalchemy import select
 
 from app.core.db import AsyncSessionLocal
 from app.models.audit import UserActivityLog
-from tests.helpers import API, create_si
+from tests.helpers import API, create_lead
 
 
 async def test_config_bundle_is_readable_by_everyone(presales):
     body = (await presales.get(f"{API}/config")).json()
     assert body["settings"]["reporting_currency"] == "USD"
     statuses = [s["main_status"] for s in body["sub_stages"]]
-    assert statuses == sorted(statuses, key=["Prospect", "Lead", "Opportunity"].index)
+    assert statuses == sorted(statuses, key=["Lead", "Opportunity"].index)
     funnel = {s["name"]: s["funnel_code"] for s in body["sub_stages"]}
     assert funnel["Proposal Preparation"] == "L2" and funnel["Closed Won – Extension"] == "L0-X" and funnel["Identified"] is None
     categories = {lv["category"] for lv in body["lookups"]}
@@ -23,7 +23,7 @@ async def test_configuration_writes_are_admin_only(seller, manager, admin):
     for c in (seller, manager):
         assert (await c.post(f"{API}/config/lookups", json={"category": "LOSS_REASON", "label": "x"})).status_code == 403
         assert (await c.put(f"{API}/config/settings", json={"engagement_inactivity_months": 3})).status_code == 403
-        assert (await c.post(f"{API}/sales-structure/teams", json={"code": "X", "name": "X", "manager_id": "00000000-0000-0000-0000-000000000000"})).status_code == 403
+        assert (await c.post(f"{API}/sales-structure/geographies", json={"code": "X", "name": "X"})).status_code == 403
     assert (await admin.put(f"{API}/config/settings", json={"engagement_inactivity_months": 3})).json()["engagement_inactivity_months"] == 3
 
 
@@ -52,24 +52,27 @@ async def test_new_lookup_and_classification_values_appear_without_code_changes(
     cls = (await admin.post(f"{API}/sales-structure/classifications", json={"code": "channel", "name": "Channel"})).json()
     assert cls["code"] == "CHANNEL"
     value = (await admin.post(f"{API}/sales-structure/classifications/{cls['id']}/values", json={"code": "dir", "name": "Direct"})).json()
-    si = await create_si(seller, seeded_db, classifications={str(seeded_db["cls:SBU"]): str(seeded_db["val:DIGITAL"]), cls["id"]: value["id"]})
+    si = await create_lead(seller, seeded_db, classifications={str(seeded_db["cls:SBU"]): str(seeded_db["val:DIGITAL"]), cls["id"]: value["id"]})
     assert si["classifications"][cls["id"]] == value["id"]
 
 
 async def test_inactive_classification_value_kept_on_history(admin, seller, seeded_db):
-    si = await create_si(seller, seeded_db)
+    si = await create_lead(seller, seeded_db)
     await admin.patch(f"{API}/sales-structure/values/{seeded_db['val:DIGITAL']}", json={"is_active": False})
-    resp = await seller.post(f"{API}/initiatives", json={"name": "x", "account_id": str(seeded_db["account"]), "main_status": "Prospect",
+    resp = await seller.post(f"{API}/leads", json={"name": "x", "account_id": str(seeded_db["account"]),
                                                          "sub_stage_id": str(seeded_db["stage:Identified"]),
                                                          "classifications": {str(seeded_db["cls:SBU"]): str(seeded_db["val:DIGITAL"])}})
     assert resp.status_code == 422
-    assert (await seller.patch(f"{API}/initiatives/{si['id']}", json={"description": "still editable"})).status_code == 200
+    assert (await seller.patch(f"{API}/leads/{si['id']}", json={"description": "still editable"})).status_code == 200
     # Referenced values cannot be deleted.
     assert (await admin.delete(f"{API}/sales-structure/values/{seeded_db['val:DIGITAL']}")).status_code == 409
     assert (await admin.delete(f"{API}/sales-structure/values/{seeded_db['val:ENERGY']}")).status_code == 204
 
 
 async def test_value_links_must_target_parent_classification(admin, seeded_db):
+    # No dependency is seeded (Offering is independent of Practice); configure one to exercise the rule.
+    await admin.patch(f"{API}/sales-structure/classifications/{seeded_db['cls:OFFERING']}",
+                      json={"depends_on_id": str(seeded_db["cls:PRACTICE"])})
     url = f"{API}/sales-structure/classifications/{seeded_db['cls:OFFERING']}/values"
     bad = await admin.post(url, json={"code": "X", "name": "X", "parent_value_ids": [str(seeded_db["val:DIGITAL"])]})
     assert bad.status_code == 422
@@ -80,24 +83,18 @@ async def test_value_links_must_target_parent_classification(admin, seeded_db):
     assert cycle.status_code == 422
 
 
-async def test_geography_region_team_management(admin, seeded_db, presales):
-    geo = (await admin.post(f"{API}/sales-structure/geographies", json={"code": "apac", "name": "APAC",
-                                                                         "head_id": str(seeded_db["head"])})).json()
-    assert geo["code"] == "APAC" and geo["head_name"] == "Head"
-    assert (await admin.post(f"{API}/sales-structure/geographies", json={"code": "APAC", "name": "x",
-                                                                         "head_id": str(seeded_db["head"])})).status_code == 409
-    region = (await admin.post(f"{API}/sales-structure/regions", json={"code": "SG", "name": "Singapore", "geography_id": geo["id"],
-                                                                        "head_id": str(seeded_db["seller"])})).json()
+async def test_geography_region_management(admin, seeded_db, presales):
+    geo = (await admin.post(f"{API}/sales-structure/geographies", json={"code": "apac", "name": "APAC"})).json()
+    assert geo["code"] == "APAC" and "head_id" not in geo  # Heads were retired (decision 2026-11-28)
+    assert (await admin.post(f"{API}/sales-structure/geographies", json={"code": "APAC", "name": "x"})).status_code == 409
+    region = (await admin.post(f"{API}/sales-structure/regions", json={"code": "SG", "name": "Singapore",
+                                                                        "geography_id": geo["id"]})).json()
     assert region["geography_id"] == geo["id"]
-    await admin.patch(f"{API}/sales-structure/geographies/{geo['id']}", json={"head_id": str(seeded_db["manager"])})
+    await admin.patch(f"{API}/sales-structure/geographies/{geo['id']}", json={"name": "Asia Pacific"})
     history = (await admin.get(f"{API}/history/admin/geography/{geo['id']}")).json()
-    assert history[0]["changes"]["head_id"] == [str(seeded_db["head"]), str(seeded_db["manager"])]
-    team = (await admin.post(f"{API}/sales-structure/teams", json={
-        "code": "c", "name": "Team C", "manager_id": str(seeded_db["manager"]),
-        "member_ids": [str(seeded_db["seller"]), str(seeded_db["manager"])]})).json()
-    assert team["member_names"] == ["Manager", "Seller"]  # a manager may be a member too
+    assert history[0]["changes"]["name"] == ["APAC", "Asia Pacific"]
     bundle = (await presales.get(f"{API}/sales-structure")).json()
-    assert {t["code"] for t in bundle["teams"]} == {"TEAM_A", "TEAM_B", "C"}
+    assert "teams" not in bundle and {g["code"] for g in bundle["geographies"]} >= {"APAC", "ME"}
 
 
 async def test_sub_stage_suggested_activity_purpose(admin, manager, seeded_db):

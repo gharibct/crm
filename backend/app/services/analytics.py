@@ -2,35 +2,43 @@
 by both dashboards and the predefined reports so every screen shows the same
 numbers (docs/REQUIREMENTS.md, Pipeline / Forecast / Performance).
 
-- Pipeline: Main Status Opportunity, open (not Closed Won / Lost, not disposed), not
-  on hold. Value = current estimated value (USD); weighted = value x probability / 100.
-- Forecast: pipeline records with an Expected Close Date, bucketed by its fiscal quarter.
-- Bookings: Closed Won initiatives by Actual Close Date; value = the initiative's
-  estimated value at closing (Customer Order values are never added).
-- Attribution: Salesperson = owner, Sales Team = the team stored on the initiative.
+- Pipeline: open Opportunities (not Closed Won / Lost), not on hold; leads never count.
+  Counted from their revenue rows (decision 2026-12-02; was the estimated value at the expected close date): a
+  period holds the revenue dated in it (USD); weighted = that revenue x probability / 100. Every new opportunity
+  gets a system revenue row (services/opportunity_delivery.add_system_revenue); a deal without revenue rows is
+  "Not scheduled" and counts its estimated value only where the window covers no date.
+- Forecast: pipeline revenue bucketed by the fiscal quarter of its revenue date.
+- Bookings: Closed Won opportunities, split by financial year (decision 2026-12-03, services/bookings.py): L0 = the
+  close year's revenue, booked at the Actual Close Date; L0-X = each later year's revenue, booked at its revenue
+  date. Together they are the opportunity's value (Customer Order values are never added). Won / lost counts and
+  win rates stay on the Actual Close Date.
+- Attribution: Salesperson = owner; a reporting manager's branch = the owner is them or one of their reportees.
 - Targets (decision 2026-11-04, resolve_target): the target defined for exactly the selected
-  filter combination, else the targets underneath it rolled up (team = its members'
-  salesperson targets, geography = its regions, no filter = company for oversight roles or
-  the people in the caller's view). Overlapping dimensions are never added together.
+  filter combination, else the targets underneath it rolled up (manager = their branch's
+  salesperson targets, geography = its regions, no filter = company for whoever sees a whole
+  organization, else the people in the caller's reporting branch). Overlapping dimensions are never added together.
 - Pace: expected by today = sum of each quarter's target x share of that quarter elapsed.
 - Forecast category (Pipeline & Forecast dashboard): Commit = funnel L1, Best case = L2,
   Pipeline = L3. Quarter forecast = Closed Won in the quarter + Commit expected to close in it.
-- Needs attention (initiatives.attention_flags): no next step, expected close date passed, more
+- Needs attention (opportunities.attention_flags): no next step, expected close date passed, more
   than STALE_STAGE_DAYS in the stage, or open more than LONG_OPEN_DAYS.
 - Everything is computed over the caller's scope."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from uuid import UUID
 
 from fastapi import Query
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import PaginationParams, Scope
 from app.models.accounts import Account
-from app.models.initiative import InitiativeHistory, SalesInitiative
-from app.models.sales_structure import SalesTeamMember
+from app.models.lead import Lead, LeadHistory
+from app.models.opportunity import Opportunity, OpportunityHistory, OpportunityLineItem, OpportunityRevenueTerm
+from app.models.access import SalesOrganization
+from app.models.users import User
 from app.models.target import Target
 from app.schemas.analytics import (
     AttainmentRow,
@@ -42,20 +50,30 @@ from app.schemas.analytics import (
     PerformanceDashboard,
     PeriodBucket,
     PipelineDashboard,
+    PipelineView,
     QuarterForecast,
 )
 from app.schemas.common import Page
 from app.schemas.enums import (
     AgeingBucket,
     ClosedOutcome,
+    ClosedSort,
+    CloseScope,
     ForecastCategory,
     FunnelCode,
-    InitiativeState,
+    LeadStatus,
+    LineStatus,
     MainStatus,
+    OpportunityState,
     PipelineSort,
     StageType,
 )
-from app.services import initiatives as si_svc
+from app.services import bookings as booking_svc
+from app.services import leads as lead_svc
+from app.services.access import branches, manager_names
+from app.services import opportunities as si_svc
+from app.services import opportunity_lines as opp_lines
+from app.services import sales_common as common
 from app.services.reference import REPORTING_CURRENCY, ConfigSnapshot, Period, fy_quarters, unprocessable, user_names
 
 
@@ -66,25 +84,32 @@ class DashFilters:
     fy_id: UUID | None = None
     quarter: int | None = None
     owner_id: UUID | None = None
-    sales_team_id: UUID | None = None
+    manager_id: UUID | None = None  # owner in this user's reporting branch
     geography_id: UUID | None = None
     region_id: UUID | None = None
     classifications: dict[UUID, UUID] = field(default_factory=dict)
+    # Pipeline dashboard only: narrows the open pipeline (never bookings) to these forecast categories.
+    categories: frozenset[ForecastCategory] = frozenset()
+    # Pipeline dashboard only: Older / Not set / All dates instead of the year's (or quarter's) close dates.
+    close: CloseScope | None = None
 
-    def initiative_filters(self, **extra) -> si_svc.InitiativeFilters:
-        return si_svc.InitiativeFilters(
-            owner_id=self.owner_id, sales_team_id=self.sales_team_id, geography_id=self.geography_id,
+    def opportunity_filters(self, **extra) -> si_svc.OpportunityFilters:
+        return si_svc.OpportunityFilters(
+            owner_id=self.owner_id, manager_id=self.manager_id, geography_id=self.geography_id,
             region_id=self.region_id, classifications=dict(self.classifications), **extra,
         )
 
     def drill(self, **extra) -> dict[str, str]:
-        """Initiative-list query string params reproducing these filters."""
+        """Opportunity-list query string params reproducing these filters."""
         out = {k: str(v) for k, v in (
-            ("owner_id", self.owner_id), ("sales_team_id", self.sales_team_id),
+            ("owner_id", self.owner_id), ("manager_id", self.manager_id),
             ("geography_id", self.geography_id), ("region_id", self.region_id),
         ) if v}
         if self.classifications:
             out["cls"] = ",".join(f"{k}:{v}" for k, v in self.classifications.items())
+        # The opportunity list filters by one funnel code; several categories can't be reproduced there.
+        if len(self.categories) == 1:
+            out["funnel_code"] = _FUNNEL_BY_CATEGORY[next(iter(self.categories))]
         out.update({k: str(v) for k, v in extra.items() if v is not None})
         return out
 
@@ -93,10 +118,13 @@ def dash_filter_params(
     fy_id: UUID | None = Query(default=None, description="Financial year (default: current)."),
     quarter: int | None = Query(default=None, ge=1, le=4),
     owner_id: UUID | None = Query(default=None),
-    sales_team_id: UUID | None = Query(default=None),
+    manager_id: UUID | None = Query(default=None, description="Owned by this user or any of their reportees."),
     geography_id: UUID | None = Query(default=None),
     region_id: UUID | None = Query(default=None),
     cls: list[str] | None = Query(default=None, description="Repeatable '<classification id>:<value id>'."),
+    close: CloseScope | None = Query(
+        default=None, description="Pipeline: 'older', 'none' or 'all' expected close dates instead of the year / quarter."
+    ),
 ) -> DashFilters:
     chosen: dict[UUID, UUID] = {}
     for item in cls or []:
@@ -105,8 +133,8 @@ def dash_filter_params(
             chosen[UUID(cls_id)] = UUID(value_id)
         except ValueError as exc:
             raise unprocessable("cls must be '<classification id>:<value id>'") from exc
-    return DashFilters(fy_id=fy_id, quarter=quarter, owner_id=owner_id, sales_team_id=sales_team_id,
-                       geography_id=geography_id, region_id=region_id, classifications=chosen)
+    return DashFilters(fy_id=fy_id, quarter=quarter, owner_id=owner_id, manager_id=manager_id,
+                       geography_id=geography_id, region_id=region_id, classifications=chosen, close=close)
 
 
 def resolve_period(cfg: ConfigSnapshot, f: DashFilters) -> tuple[Period, list[Period]]:
@@ -122,7 +150,7 @@ def resolve_period(cfg: ConfigSnapshot, f: DashFilters) -> tuple[Period, list[Pe
 
 @dataclass
 class Row:
-    si: SalesInitiative
+    si: Opportunity
     value: float  # USD
     weighted: float  # USD (open records)
     stage_name: str
@@ -130,10 +158,43 @@ class Row:
     funnel: str | None
     days: int
     stage_color: str | None = None
+    # Open rows (pipeline_rows): the revenue schedule as (revenue date, USD amount), narrowed by a line-level
+    # classification filter; `scheduled` = the deal has revenue rows at all (else it is "Not scheduled").
+    slices: tuple[tuple[date, float], ...] = ()
+    scheduled: bool = False
+    # Won rows (attach_bookings): (booked on, USD, L0 / L0-X), see services/bookings.py.
+    bookings: tuple[tuple[date, float, str], ...] = ()
+    # False on a won row narrowed to a later year's L0-X revenue (booked_in): it adds value but is not a new win.
+    new_win: bool = True
 
     @property
     def category(self) -> ForecastCategory:
         return forecast_category(self.funnel)
+
+    def in_window(self, covers: Callable[[date | None], bool]) -> "Row | None":
+        """This open deal narrowed to its revenue in a window (value = the revenue dated in it, weighted pro rata), or
+        None when none falls in it. A Not scheduled deal is in a window only when it covers "no date", at full value."""
+        if not self.scheduled:
+            return self if covers(None) else None
+        hits = [v for d, v in self.slices if covers(d)]
+        if not hits:
+            return None
+        value = sum(hits)
+        return replace(self, value=value, weighted=value * self.si.probability / 100)
+
+    def booked_in(self, period: Period) -> "Row | None":
+        """This closed deal as it counts in `period`: a won deal narrowed to its booking there (value = that L0 or
+        L0-X part, `funnel` = its code), a lost deal when it closed there; else None."""
+        if self.stage_type != StageType.WON.value:
+            return self if in_period(self.si.actual_close_date, period) else None
+        value, code = booking_svc.in_window(self.bookings, period.start, period.end)
+        if code is None:
+            return None
+        return replace(self, value=value, weighted=value, funnel=code, new_win=self.closed_in(period))
+
+    def closed_in(self, period: Period) -> bool:
+        """Closed (won or lost) in the period: what deal counts and win rates use."""
+        return in_period(self.si.actual_close_date, period)
 
     def overdue_days(self, today: date) -> int | None:
         close = self.si.expected_close_date
@@ -144,21 +205,24 @@ class Row:
 
 
 # More days than this in one stage flags an open Opportunity as needing attention; the
-# initiative list's "Need attention" filter uses the same constant.
+# opportunity list's "Need attention" filter uses the same constant.
 STALE_STAGE_DAYS = si_svc.STALE_STAGE_DAYS
 
 _CATEGORY_BY_FUNNEL = {FunnelCode.L1.value: ForecastCategory.COMMIT, FunnelCode.L2.value: ForecastCategory.BEST_CASE}
+
+
+_FUNNEL_BY_CATEGORY = {ForecastCategory.COMMIT: FunnelCode.L1.value, ForecastCategory.BEST_CASE: FunnelCode.L2.value,
+                       ForecastCategory.PIPELINE: FunnelCode.L3.value}
 
 
 def forecast_category(funnel_code: str | None) -> ForecastCategory:
     return _CATEGORY_BY_FUNNEL.get(funnel_code or "", ForecastCategory.PIPELINE)
 
 
-async def fetch(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilters, **extra) -> list[Row]:
-    conditions = si_svc.scoped_conditions(cfg, scope, f.initiative_filters(**extra))
+def to_rows(cfg: ConfigSnapshot, opportunities) -> list[Row]:
     today = date.today()
     out = []
-    for si in (await db.execute(select(SalesInitiative).where(*conditions))).scalars():
+    for si in opportunities:
         stage = cfg.stage(si.sub_stage_id)
         value = cfg.to_usd(si.estimated_value, si.currency)
         out.append(Row(si=si, value=value, weighted=value * si.probability / 100, stage_name=stage.name,
@@ -167,17 +231,108 @@ async def fetch(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilt
     return out
 
 
+async def fetch(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilters, **extra) -> list[Row]:
+    """The filtered opportunities as rows. Filtered by a line-level classification (SBU / Service Offering /
+    Product, decision 2026-11-27), each row's value is narrowed to the matching lines' share."""
+    conditions = si_svc.scoped_conditions(cfg, scope, f.opportunity_filters(**extra))
+    rows = to_rows(cfg, (await db.execute(select(Opportunity).where(*conditions))).scalars())
+    fractions = await opp_lines.matching_fractions(db, cfg, [r.si.id for r in rows], f.classifications)
+    if fractions is None:
+        return rows
+    return [replace(r, value=r.value * fractions[r.si.id], weighted=r.weighted * fractions[r.si.id]) for r in rows]
+
+
+async def fetch_closed(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilters,
+                       state: OpportunityState = OpportunityState.CLOSED) -> list[Row]:
+    """Closed (or only won) deals in the filters, won ones with their L0 / L0-X bookings attached."""
+    return await attach_bookings(db, cfg, await fetch(db, cfg, scope, f, state=state), f)
+
+
+async def attach_bookings(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row], f: DashFilters) -> list[Row]:
+    """Each won row's bookings (services/bookings.split) from its revenue slices; other rows are returned as they are."""
+    won = [r for r in rows if r.stage_type == StageType.WON.value]
+    with_revenue = {r.si.id: r for r in await attach_revenue(db, cfg, won, f)}
+    return [
+        replace(r, bookings=booking_svc.split(cfg, r.si.actual_close_date, r.value, list(with_revenue[r.si.id].slices), r.funnel))
+        if r.si.id in with_revenue else r
+        for r in rows
+    ]
+
+
+def booked(rows: list[Row], period: Period) -> list[Row]:
+    """The closed deals as they count in the period (Row.booked_in)."""
+    return [b for r in rows if (b := r.booked_in(period)) is not None]
+
+
 async def pipeline_rows(db, cfg, scope, f: DashFilters) -> list[Row]:
-    return await fetch(db, cfg, scope, f, main_status=MainStatus.OPPORTUNITY, state=InitiativeState.ACTIVE)
+    """Open deals in the filters with their revenue schedule attached (window them with `windowed`)."""
+    rows = await fetch(db, cfg, scope, f, state=OpportunityState.ACTIVE)
+    rows = [r for r in rows if r.category in f.categories] if f.categories else rows
+    return await attach_revenue(db, cfg, rows, f)
+
+
+async def attach_revenue(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row], f: DashFilters) -> list[Row]:
+    """Each row's revenue rows as USD slices. Rows on a dropped line don't count. Under a line-level classification
+    filter a row on one line counts only when that line matches, and an All row takes the opportunity's share."""
+    if not rows:
+        return rows
+    ids = [r.si.id for r in rows]
+    matched = await opp_lines.matching_lines(db, cfg, ids, f.classifications)
+    found = await booking_svc.revenue_terms(db, ids)
+    out = []
+    for r in rows:
+        terms = found.get(r.si.id, [])
+        slices = []
+        for line_id, when, amount in terms:
+            share = 1.0
+            if matched:
+                fractions, hit = matched
+                share = (1.0 if line_id in hit else 0.0) if line_id else fractions.get(r.si.id, 0.0)
+            if share > 0:
+                slices.append((when, cfg.to_usd(amount, r.si.currency) * share))
+        out.append(replace(r, slices=tuple(slices), scheduled=bool(terms)))
+    return out
+
+
+def windowed(rows: list[Row], covers: Callable[[date | None], bool]) -> list[Row]:
+    """The open deals with revenue in the window, each valued at that revenue (Row.in_window)."""
+    return [w for r in rows if (w := r.in_window(covers)) is not None]
 
 
 def in_period(d: date | None, p: Period) -> bool:
     return d is not None and p.start <= d <= p.end
 
 
+@dataclass
+class CloseWindow:
+    """The revenue dates the Pipeline dashboard's open deals cover (decision 2026-11-24: everything below the filter
+    row follows it; revenue dates instead of expected close dates since 2026-12-02): the selected quarter, else the
+    financial year; or Older / Not scheduled / All dates. `covers(None)` = a deal without revenue rows."""
+
+    covers: Callable[[date | None], bool]
+    label: str  # after "Open opportunities": "with revenue in FY 2026-27", "not scheduled", ...
+    drill: dict[str, str]  # the same records in the Opportunities list
+
+
+def close_window(cfg: ConfigSnapshot, f: DashFilters) -> CloseWindow:
+    period, _ = resolve_period(cfg, f)  # also fails cleanly when no financial year is configured
+    match f.close:
+        case CloseScope.ALL:
+            return CloseWindow(lambda d: True, "with any revenue date", {})
+        case CloseScope.NOT_SET:
+            return CloseWindow(lambda d: d is None, "not scheduled (no revenue rows)", {"not_scheduled": "true"})
+        case CloseScope.OLDER:
+            # Every configured year has its own entry in the list, so Older starts where the earliest one does.
+            oldest = min(cfg.financial_years, key=lambda y: y.start_date)
+            return CloseWindow(lambda d: d is not None and d < oldest.start_date, f"with revenue before {oldest.label}",
+                               {"revenue_period": f"before:{oldest.id}"})
+    return CloseWindow(lambda d: in_period(d, period), f"with revenue in {period.label}", {"revenue_period": period.key})
+
+
 async def closed_rows(db, cfg, scope, f: DashFilters, period: Period) -> list[Row]:
-    rows = await fetch(db, cfg, scope, f, state=InitiativeState.CLOSED)
-    return [r for r in rows if in_period(r.si.actual_close_date, period)]
+    """Closed deals as they count in the period: lost ones closed in it, won ones with an L0 / L0-X booking in it
+    (valued at that booking)."""
+    return booked(await fetch_closed(db, cfg, scope, f), period)
 
 
 def _sum(rows: list[Row], weighted: bool = False) -> float:
@@ -187,13 +342,13 @@ def _sum(rows: list[Row], weighted: bool = False) -> float:
 async def deal_rows(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row]) -> list[DealRow]:
     today = date.today()
     names = await user_names(db, [r.si.owner_id for r in rows])
+    managers = await manager_names(db, {r.si.owner_id for r in rows})
     accounts = dict((await db.execute(select(Account.id, Account.name).where(
         Account.id.in_({r.si.account_id for r in rows})
     ))).tuples().all()) if rows else {}
     return [
         DealRow(id=r.si.id, code=r.si.code, name=r.si.name, account_name=accounts.get(r.si.account_id, ""),
-                owner_name=names.get(r.si.owner_id, ""),
-                sales_team_name=cfg.teams[r.si.sales_team_id].name if r.si.sales_team_id in cfg.teams else "",
+                owner_name=names.get(r.si.owner_id, ""), manager_name=managers.get(r.si.owner_id, ""),
                 sub_stage_name=r.stage_name, funnel_code=r.funnel, value=r.value, probability=r.si.probability,
                 weighted=r.weighted, expected_close_date=r.si.expected_close_date.isoformat() if r.si.expected_close_date else None,
                 days_in_stage=r.days, stage_color=r.stage_color, forecast_category=r.category.value,
@@ -203,18 +358,22 @@ async def deal_rows(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row]) -> l
     ]
 
 
-def ageing_buckets(rows: list[Row], f: DashFilters) -> list[Bucket]:
+def ageing_buckets(rows: list[Row], f: DashFilters, period_drill: dict[str, str] | None = None) -> list[Bucket]:
     out = []
     labels = {AgeingBucket.D0_30: "0–30 days", AgeingBucket.D31_60: "31–60 days", AgeingBucket.D61_90: "61–90 days",
               AgeingBucket.D90_PLUS: "Over 90 days"}
     for bucket, label in labels.items():
-        hits = [r for r in rows if si_svc.ageing_bucket(r.days) == bucket]
+        hits = [r for r in rows if common.ageing_bucket(r.days) == bucket]
         out.append(Bucket(key=bucket.value, label=label, count=len(hits), value=_sum(hits), weighted=_sum(hits, True),
-                          drill=f.drill(main_status="Opportunity", state="active", ageing=bucket.value)))
+                          drill=f.drill(state="active", ageing=bucket.value,
+                                        **(period_drill or {}))))
     return out
 
 
-def funnel_buckets(cfg: ConfigSnapshot, rows: list[Row], f: DashFilters) -> tuple[list[Bucket], list[Bucket]]:
+def funnel_buckets(
+    cfg: ConfigSnapshot, rows: list[Row], f: DashFilters, period_drill: dict[str, str] | None = None
+) -> tuple[list[Bucket], list[Bucket]]:
+    extra = period_drill or {}
     stages = [s for s in cfg.stages_of(MainStatus.OPPORTUNITY) if s.stage_type == StageType.OPEN.value]
     by_stage = []
     for s in stages:
@@ -223,21 +382,47 @@ def funnel_buckets(cfg: ConfigSnapshot, rows: list[Row], f: DashFilters) -> tupl
             continue
         by_stage.append(Bucket(key=str(s.id), label=s.name, count=len(hits), value=_sum(hits), weighted=_sum(hits, True),
                                color=s.color, probability=s.probability, funnel_code=s.funnel_code,
-                               drill=f.drill(main_status="Opportunity", state="active", sub_stage_id=s.id)))
+                               drill=f.drill(state="active", sub_stage_id=s.id, **extra)))
     by_code = []
     for code in (FunnelCode.L3, FunnelCode.L2, FunnelCode.L1):
         hits = [r for r in rows if r.funnel == code.value]
         by_code.append(Bucket(key=code.value, label=code.value, count=len(hits), value=_sum(hits), weighted=_sum(hits, True),
-                              drill=f.drill(main_status="Opportunity", state="active", funnel_code=code.value)))
+                              drill=f.drill(state="active", funnel_code=code.value, **extra)))
     return by_stage, by_code
+
+
+def category_buckets(rows: list[Row], f: DashFilters, period_drill: dict[str, str]) -> list[Bucket]:
+    """Pipeline mix: Commit (L1), Best case (L2), Pipeline (L3 and any stage without a funnel code)."""
+    out = []
+    for cat in (ForecastCategory.COMMIT, ForecastCategory.BEST_CASE, ForecastCategory.PIPELINE):
+        hits = [r for r in rows if r.category == cat]
+        code = _FUNNEL_BY_CATEGORY[cat]
+        out.append(Bucket(key=cat.value, label=cat.value, funnel_code=code, count=len(hits), value=_sum(hits),
+                          weighted=_sum(hits, True), drill=_list_drill(f, period_drill, funnel_code=code)))
+    return out
+
+
+def geography_buckets(cfg: ConfigSnapshot, rows: list[Row], f: DashFilters, period_drill: dict[str, str]) -> list[Bucket]:
+    """Open value by the geography stored on the opportunity; every active geography is listed, largest first."""
+    out = []
+    for g in cfg.geographies.values():
+        hits = [r for r in rows if r.si.geography_id == g.id]
+        if not g.is_active and not hits:
+            continue
+        out.append(Bucket(key=str(g.id), label=g.name, count=len(hits), value=_sum(hits), weighted=_sum(hits, True),
+                          drill=_list_drill(f, period_drill, geography_id=g.id)))
+    unset = [r for r in rows if r.si.geography_id is None]
+    if unset:
+        out.append(Bucket(key="", label="No geography", count=len(unset), value=_sum(unset), weighted=_sum(unset, True)))
+    return sorted(out, key=lambda b: (-b.value, b.label))
 
 
 def forecast_buckets(rows: list[Row], quarters: list[Period], f: DashFilters) -> list[Bucket]:
     out = []
     for p in quarters:
-        hits = [r for r in rows if in_period(r.si.expected_close_date, p)]
+        hits = windowed(rows, lambda d, p=p: in_period(d, p))  # revenue dated in the quarter
         out.append(Bucket(key=p.key, label=p.label, count=len(hits), value=_sum(hits), weighted=_sum(hits, True),
-                          drill=f.drill(main_status="Opportunity", state="active", expected_period=p.key)))
+                          drill=f.drill(state="active", revenue_period=p.key)))
     return out
 
 
@@ -255,17 +440,16 @@ def _quarter_index(quarters: list[Period], key: str) -> int:
 
 
 async def pipeline_base(db, cfg, scope, f: DashFilters) -> list[Row]:
-    """Open pipeline under the filters; a selected quarter keeps only records expected to close in it."""
-    rows = await pipeline_rows(db, cfg, scope, f)
-    if f.quarter:
-        period, _ = resolve_period(cfg, f)
-        rows = [r for r in rows if in_period(r.si.expected_close_date, period)]
-    return rows
+    """Open pipeline under the filters; a quarter keeps only records expected to close in it. Used for a quarter's
+    own deals (its bar's drill-down) and everything below the filter row: Older / Not set / All dates replace the
+    year (close_window)."""
+    window = close_window(cfg, f)
+    return windowed(await pipeline_rows(db, cfg, scope, f), window.covers)
 
 
-def _list_drill(f: DashFilters, quarters: list[Period], **extra) -> dict[str, str]:
-    expected = quarters[f.quarter - 1].key if f.quarter else None
-    return f.drill(main_status="Opportunity", state="active", expected_period=expected, **extra)
+def _list_drill(f: DashFilters, period_drill: dict[str, str], **extra) -> dict[str, str]:
+    """Drill to the same open opportunities in the Opportunities list, close period included."""
+    return f.drill(state="active", **period_drill, **extra)
 
 
 def quarter_forecasts(
@@ -274,25 +458,40 @@ def quarter_forecasts(
 ) -> list[QuarterForecast]:
     out = []
     for p, target in zip(quarters, targets, strict=True):
-        hits = [r for r in open_rows if in_period(r.si.expected_close_date, p)]
+        hits = windowed(open_rows, lambda d, p=p: in_period(d, p))  # open revenue dated in the quarter
         by_cat = {c: _sum([r for r in hits if r.category == c]) for c in ForecastCategory}
         out.append(QuarterForecast(
             key=p.key, label=p.label, start=p.start.isoformat(), end=p.end.isoformat(),
             is_past=p.end < today, is_current=p.start <= today <= p.end,
-            won=_sum([r for r in won_rows if in_period(r.si.actual_close_date, p)]),
+            won=_sum(booked(won_rows, p)),
             commit=by_cat[ForecastCategory.COMMIT], best_case=by_cat[ForecastCategory.BEST_CASE],
             pipeline=by_cat[ForecastCategory.PIPELINE], weighted=_sum(hits, True), count=len(hits), target=target,
-            drill=f.drill(main_status="Opportunity", state="active", expected_period=p.key),
+            drill=f.drill(state="active", revenue_period=p.key),
         ))
     return out
 
 
-def forecast_summary(q: QuarterForecast) -> ForecastSummary:
+def year_forecast(quarters: list[QuarterForecast], fy: Period, target: float | None, f: DashFilters,
+                  today: date, count: int) -> QuarterForecast:
+    """The four quarters added up: the financial year's bookings, open pipeline by category and target."""
+    def total(attr: str) -> float:
+        return sum(getattr(q, attr) for q in quarters)
+    return QuarterForecast(
+        key=fy.key, label=fy.label, start=fy.start.isoformat(), end=fy.end.isoformat(),
+        is_past=fy.end < today, is_current=fy.start <= today <= fy.end,
+        won=total("won"), commit=total("commit"), best_case=total("best_case"), pipeline=total("pipeline"),
+        # A deal with revenue in several quarters is one deal of the year: the caller counts distinct deals.
+        weighted=total("weighted"), count=count, target=target,
+        drill=f.drill(state="active", revenue_period=fy.key),
+    )
+
+
+def forecast_summary(q: QuarterForecast, span: str = "quarter") -> ForecastSummary:
     forecast = q.won + q.commit
     open_value = q.commit + q.best_case + q.pipeline
     remaining = (q.target - q.won) if q.target is not None else None
     return ForecastSummary(
-        **q.model_dump(), forecast=forecast,
+        **q.model_dump(), span=span, forecast=forecast,
         gap=q.target - forecast if q.target is not None else None,
         coverage=open_value / remaining if remaining and remaining > 0 else None,
     )
@@ -303,63 +502,86 @@ async def pipeline_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope
     fy_id = UUID(quarters[0].key.split("|")[0])
     today = date.today()
     all_open = await pipeline_rows(db, cfg, scope, f)
-    rows = [r for r in all_open if in_period(r.si.expected_close_date, period)] if f.quarter else all_open
-    # Teams are listed whatever team is selected, so the user can switch between them.
-    team_rows = await pipeline_base(db, cfg, scope, replace(f, sales_team_id=None))
-    closed = await fetch(db, cfg, scope, f, state=InitiativeState.CLOSED)
+    # Decision 2026-11-24: the header KPIs sit above the filter row, so no filter applies to them: a snapshot of every
+    # open opportunity the caller can see, whatever its revenue dates (scope still applies). Everything below the row
+    # follows it: Pipeline now and the deals table cover the revenue in the selected period (the quarter, else the
+    # year, or Older / Not scheduled / All dates; revenue dates since 2026-12-02). Target & forecast always shows a
+    # year (the current one under Older / Not scheduled / All), so it and the quarter chart use every open deal.
+    top = windowed(await pipeline_rows(db, cfg, scope, DashFilters()), lambda d: True)
+    top_drill = _list_drill(DashFilters(), {})
+    window = close_window(cfg, f)
+    rows = windowed(all_open, window.covers)
+    closed = await fetch_closed(db, cfg, scope, f)
     won = [r for r in closed if r.stage_type == StageType.WON.value]
-    closed_in_period = [r for r in closed if in_period(r.si.actual_close_date, period)]
-    won_in_period = [r for r in closed_in_period if r.stage_type == StageType.WON.value]
-    lost_in_period = [r for r in closed_in_period if r.stage_type == StageType.LOST.value]
+    won_in_period = booked(won, period)  # L0 + L0-X booked in the period
+    lost_in_period = [r for r in closed if r.stage_type == StageType.LOST.value and r.closed_in(period)]
 
     index = await target_index(db, cfg, {fy_id})
     basis = resolve_target(index, filter_signature(f), scope, fy_slots(quarters))
     targets = [basis.amount(index, [(fy_id, i)]) for i in range(1, 5)]
     quarter_rows = quarter_forecasts(all_open, won, quarters, f, targets, today)
-    # The selected quarter, else the current one when it is in the FY, else Q1.
+    # The header's Quarterly Forecast KPI: the selected quarter, else the current one when it is in the FY, else Q1.
     current = cfg.quarter_of(today)
     forecast_q = period if f.quarter else next((q for q in quarters if current and q.key == current.key), quarters[0])
-    hero = forecast_summary(quarter_rows[_quarter_index(quarters, forecast_q.key) - 1])
+    kpi_q = quarter_rows[_quarter_index(quarters, forecast_q.key) - 1]
+    # Target & forecast follows the period chosen: the selected quarter, else the full year (decision 2026-12-02;
+    # before, the full year still showed the current quarter).
+    if f.quarter:
+        hero = forecast_summary(kpi_q)
+    else:
+        fy_target = basis.amount(index, fy_slots(quarters))
+        year_count = len(windowed(all_open, lambda d: in_period(d, period)))
+        hero = forecast_summary(year_forecast(quarter_rows, period, fy_target, f, today, year_count), span="year")
 
     over_90 = [r for r in rows if si_svc.days_open(r.si, today) > si_svc.LONG_OPEN_DAYS]
-    funnel, codes = funnel_buckets(cfg, rows, f)
+    funnel, codes = funnel_buckets(cfg, rows, f, window.drill)
     attention = sorted((r for r in rows if r.needs_attention(today)), key=lambda r: -r.value)
-    no_date = [r for r in all_open if r.si.expected_close_date is None]
-    open_drill = _list_drill(f, quarters)
-    team_name = {str(t.id): t.name for t in cfg.teams.values()}
+    no_date = [r for r in all_open if not r.scheduled]
+    fy_period = Period(key="", label="", start=quarters[0].start, end=quarters[-1].end)
+    outside = windowed(all_open, lambda d: d is not None and not in_period(d, fy_period))
+    open_drill = _list_drill(f, window.drill)
+    owner_name = await user_names(db, [r.si.owner_id for r in rows])
     return PipelineDashboard(
         reporting_currency=REPORTING_CURRENCY, period_label=period.label, period_start=period.start.isoformat(),
-        period_end=period.end.isoformat(), forecast_quarter_label=forecast_q.label,
+        period_end=period.end.isoformat(), forecast_quarter_label=forecast_q.label, close_label=window.label,
         target_note=basis.note, target_basis=basis.kind,
         kpis=[
-            Kpi(key="open", label="Open Opportunities", value=len(rows), kind="count", drill=open_drill),
-            Kpi(key="pipeline", label="Total Pipeline Value", value=_sum(rows), drill=open_drill),
-            Kpi(key="weighted", label="Weighted Pipeline", value=_sum(rows, True), drill=open_drill),
-            Kpi(key="forecast", label="Quarterly Forecast", value=hero.weighted, hint=forecast_q.label, drill=hero.drill),
-            Kpi(key="over90", label="Open Over 90 Days", value=len(over_90), kind="count",
-                drill=_list_drill(f, quarters, long_open="true")),
-            Kpi(key="avg_deal", label="Average Deal Size", value=_sum(rows) / len(rows) if rows else None,
-                drill=open_drill),
-            Kpi(key="largest", label="Largest Opportunity", value=max((r.value for r in rows), default=None),
-                drill=open_drill),
+            Kpi(key="open", label="Open Opportunities", value=len(top), kind="count", drill=top_drill),
+            Kpi(key="pipeline", label="Total Pipeline Value", value=_sum(top), drill=top_drill),
+            Kpi(key="weighted", label="Weighted Pipeline", value=_sum(top, True), drill=top_drill),
+            Kpi(key="forecast", label="Quarterly Forecast", value=kpi_q.weighted, hint=forecast_q.label, drill=kpi_q.drill),
+            Kpi(key="over90", label="Open Over 90 Days", kind="count",
+                value=sum(1 for r in top if si_svc.days_open(r.si, today) > si_svc.LONG_OPEN_DAYS),
+                drill=_list_drill(DashFilters(), {}, long_open="true")),
+            Kpi(key="avg_deal", label="Average Deal Size", value=_sum(top) / len(top) if top else None,
+                drill=top_drill),
+            Kpi(key="largest", label="Largest Opportunity", value=max((r.value for r in top), default=None),
+                drill=top_drill),
             Kpi(key="past_due", label="Past Expected Close", kind="count",
-                value=sum(1 for r in rows if r.overdue_days(today) is not None)),
+                value=sum(1 for r in top if r.overdue_days(today) is not None)),
         ],
+        in_view=PipelineView(count=len(rows), value=_sum(rows), weighted=_sum(rows, True), over90=len(over_90),
+                             over90_drill=_list_drill(f, window.drill, long_open="true")),
         hero=hero,
         quarters=quarter_rows,
         funnel=funnel, funnel_codes=codes,
         closed=[
             Bucket(key="won", label="Closed Won", count=len(won_in_period), value=_sum(won_in_period),
-                   drill=f.drill(state="won", closed_period=period.key)),
+                   drill=f.drill(state="won", booked_period=period.key)),
             Bucket(key="lost", label="Closed Lost", count=len(lost_in_period), value=_sum(lost_in_period),
                    drill=f.drill(state="lost", closed_period=period.key)),
         ],
-        by_team=group_by(team_rows, lambda r: str(r.si.sales_team_id or ""), lambda k: team_name.get(k, "No team"),
-                         lambda k: _list_drill(f, quarters, sales_team_id=k or None)),
-        ageing=ageing_buckets(rows, f),
-        no_close_date=Bucket(key="none", label="No expected close date", count=len(no_date), value=_sum(no_date),
+        # Follows the filter row, Owner filter included (decision 2026-12-02; it used to ignore the Owner filter).
+        by_owner=group_by(rows, lambda r: str(r.si.owner_id), lambda k: owner_name.get(UUID(k), "Unknown"),
+                          lambda k: _list_drill(f, window.drill, owner_id=k)),
+        by_category=category_buckets(rows, f, window.drill),
+        by_geography=geography_buckets(cfg, rows, f, window.drill),
+        ageing=ageing_buckets(rows, f, window.drill),
+        outside_fy=Bucket(key="outside", label="Revenue outside the financial year", count=len(outside),
+                          value=_sum(outside), weighted=_sum(outside, True)),
+        no_close_date=Bucket(key="none", label="Not scheduled", count=len(no_date), value=_sum(no_date),
                              weighted=_sum(no_date, True),
-                             drill=f.drill(main_status="Opportunity", state="active", no_close_date="true")),
+                             drill=f.drill(state="active", not_scheduled="true")),
         attention=await deal_rows(db, cfg, attention[:5]),
         attention_count=len(attention),
         list_drill=open_drill,
@@ -370,13 +592,15 @@ _SORTS = {
     PipelineSort.VALUE: lambda r: (-r.value,),
     PipelineSort.CLOSE: lambda r: (r.si.expected_close_date is None, r.si.expected_close_date or date.max, -r.value),
     PipelineSort.DAYS: lambda r: (-r.days, -r.value),
+    PipelineSort.NAME: lambda r: (r.si.name.casefold(), -r.value),
+    PipelineSort.WEIGHTED: lambda r: (-r.weighted, -r.value),
 }
 
 
 async def pipeline_opportunities(
     db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilters, *, sub_stage_id: UUID | None,
     ageing: AgeingBucket | None, attention: bool, sort: PipelineSort, page: PaginationParams,
-    long_open: bool = False,
+    long_open: bool = False, funnel_code: FunnelCode | None = None,
 ) -> Page[DealRow]:
     """The dashboard's opportunity list: the dashboard's rows narrowed by the picked stage, ageing bucket or
     needs-attention flag. Sorted and paged here so the client never receives the whole pipeline."""
@@ -384,7 +608,8 @@ async def pipeline_opportunities(
     rows = [
         r for r in await pipeline_base(db, cfg, scope, f)
         if (sub_stage_id is None or r.si.sub_stage_id == sub_stage_id)
-        and (ageing is None or si_svc.ageing_bucket(r.days) == ageing)
+        and (funnel_code is None or r.category == forecast_category(funnel_code.value))
+        and (ageing is None or common.ageing_bucket(r.days) == ageing)
         and (not attention or r.needs_attention(today))
         and (not long_open or si_svc.days_open(r.si, today) > si_svc.LONG_OPEN_DAYS)
     ]
@@ -399,11 +624,11 @@ async def pipeline_opportunities(
 @dataclass
 class TargetIndex:
     """Targets keyed by their exact dimension signature, in USD per (fy, quarter), plus the
-    structure needed to roll them up (regions under a geography, members under a team)."""
+    structure needed to roll them up (regions under a geography, a manager's reporting branch)."""
 
     by_signature: dict[tuple, dict[tuple[UUID, int], float]]
     region_geography: dict[UUID, UUID] = field(default_factory=dict)
-    team_members: dict[UUID, set[UUID]] = field(default_factory=dict)
+    branches: dict[UUID, set[UUID]] = field(default_factory=dict)  # sales user -> self + all reportees
 
     def total(self, signature: tuple, periods: list[tuple[UUID, int]], company: bool = False) -> float | None:
         """Exact lookup (reports). company=True: the unfiltered signature resolves to the sum of the geography targets."""
@@ -420,8 +645,8 @@ class TargetIndex:
         return [s for s in self.by_signature if s[position] is not None]
 
 
-def signature(geography_id=None, region_id=None, salesperson_id=None, sales_team_id=None, classes: dict | None = None) -> tuple:
-    return (geography_id, region_id, salesperson_id, sales_team_id, tuple(sorted((classes or {}).items())))
+def signature(geography_id=None, region_id=None, salesperson_id=None, manager_id=None, classes: dict | None = None) -> tuple:
+    return (geography_id, region_id, salesperson_id, manager_id, tuple(sorted((classes or {}).items())))
 
 
 NO_FILTER = signature()
@@ -432,7 +657,7 @@ class TargetBasis:
     """Which targets make up the Sales Target for one filter combination (docs/REQUIREMENTS.md, Target roll-up).
     Resolved once per FY so every quarter, the period total and the pace use the same targets."""
 
-    kind: str  # exact | company | salesperson | team | region | geography | classification | people | none
+    kind: str  # exact | company | salesperson | manager | region | geography | classification | people | none
     note: str
     signatures: list[tuple]
 
@@ -446,18 +671,18 @@ class TargetBasis:
 def resolve_target(index: TargetIndex, sig: tuple, scope: Scope, fy_slots: list[tuple[UUID, int]]) -> TargetBasis:
     """Decision 2026-11-04 (replaces "applicable target only, else N/A"): use the target defined for exactly the
     filter combination; otherwise roll up the targets underneath it. With several filters the most specific
-    person filter (salesperson, then team) wins, then region, geography, classification; the other filters then
+    person filter (salesperson, then reporting manager) wins, then region, geography, classification; the other filters then
     narrow the bookings only. The first candidate with a target anywhere in the FY is used."""
-    geo, reg, person, team, classes = sig
+    geo, reg, person, manager, classes = sig
     candidates: list[tuple[str, list[tuple], str]] = []
     if sig != NO_FILTER:
         candidates.append(("exact", [sig], "Sales Target is the target defined for exactly this filter combination."))
     if person:
         candidates.append(("salesperson", [signature(salesperson_id=person)], "Sales Target is the salesperson's own target."))
-    if team:
-        members = sorted(index.team_members.get(team, set()))
-        candidates.append(("team", [signature(salesperson_id=m) for m in members],
-                           "Sales Target rolls up the salesperson targets of the team's members (there are no team targets)."))
+    if manager:
+        members = sorted(index.branches.get(manager, {manager}))
+        candidates.append(("manager", [signature(salesperson_id=m) for m in members],
+                           "Sales Target rolls up the salesperson targets of the manager and everyone reporting to them."))
     if reg:
         candidates.append(("region", [signature(region_id=reg)], "Sales Target is the region's target."))
     if geo:
@@ -467,7 +692,7 @@ def resolve_target(index: TargetIndex, sig: tuple, scope: Scope, fy_slots: list[
     if len(classes) == 1:
         candidates.append(("classification", [signature(classes=dict(classes))],
                            "Sales Target is the classification value's target."))
-    if sig == NO_FILTER and scope.is_oversight:
+    if sig == NO_FILTER and scope.whole_org:
         candidates += [
             ("company", index.of_dimension(0), "Sales Target is the company target: the sum of the geography targets."),
             ("company", index.of_dimension(1), "Sales Target is the company target: the sum of the region targets."),
@@ -475,8 +700,8 @@ def resolve_target(index: TargetIndex, sig: tuple, scope: Scope, fy_slots: list[
         ]
     elif sig == NO_FILTER:
         candidates.append(("people", [signature(salesperson_id=p) for p in sorted(scope.people)],
-                           "Sales Target rolls up the salesperson targets of the people in your view."))
-    narrowed = sum(1 for v in (geo, reg, person, team) if v) + len(classes) > 1
+                           "Sales Target rolls up the salesperson targets of you and everyone reporting to you."))
+    narrowed = sum(1 for v in (geo, reg, person, manager) if v) + len(classes) > 1
     for kind, sigs, note in candidates:
         if index.sum_of(sigs, fy_slots) is not None:
             if narrowed and kind != "exact":
@@ -486,7 +711,7 @@ def resolve_target(index: TargetIndex, sig: tuple, scope: Scope, fy_slots: list[
 
 
 async def target_index(db: AsyncSession, cfg: ConfigSnapshot, fy_ids: set[UUID]) -> TargetIndex:
-    """Targets are single-dimension (no team targets), so a signature carries one value."""
+    """Targets are single-dimension (no manager or team targets), so a signature carries one value."""
     targets = list((await db.execute(select(Target).where(Target.fy_id.in_(fy_ids)))).scalars())
     index: dict[tuple, dict[tuple[UUID, int], float]] = {}
     for t in targets:
@@ -494,16 +719,13 @@ async def target_index(db: AsyncSession, cfg: ConfigSnapshot, fy_ids: set[UUID])
         sig = signature(t.geography_id, t.region_id, t.salesperson_id, None, classes)
         slot = index.setdefault(sig, {})
         slot[(t.fy_id, t.quarter)] = slot.get((t.fy_id, t.quarter), 0) + cfg.to_usd(t.target_value, t.currency)
-    members: dict[UUID, set[UUID]] = {}
-    for team_id, user_id in (await db.execute(select(SalesTeamMember.team_id, SalesTeamMember.user_id))).tuples():
-        members.setdefault(team_id, set()).add(user_id)
     return TargetIndex(by_signature=index, region_geography={r.id: r.geography_id for r in cfg.regions.values()},
-                       team_members=members)
+                       branches=await branches(db))
 
 
 def filter_signature(f: DashFilters, **override) -> tuple:
     values = {"geography_id": f.geography_id, "region_id": f.region_id, "salesperson_id": f.owner_id,
-              "sales_team_id": f.sales_team_id, "classes": f.classifications, **override}
+              "manager_id": f.manager_id, "classes": f.classifications, **override}
     return signature(**values)
 
 
@@ -549,35 +771,46 @@ def _lost(rows: list[Row]) -> list[Row]:
 
 def people_under(index: TargetIndex, f: DashFilters, scope: Scope) -> set[UUID]:
     """Salespeople the Salespeople tab lists even without a closure: the filtered person, the filtered
-    team's members, everyone with a target (oversight) or the people in the caller's view."""
+    manager's branch, everyone with a target (whole organization) or the caller's reporting branch."""
     if f.owner_id:
         return {f.owner_id}
-    if f.sales_team_id:
-        return set(index.team_members.get(f.sales_team_id, set()))
-    if scope.is_oversight:
+    if f.manager_id:
+        return set(index.branches.get(f.manager_id, {f.manager_id}))
+    if scope.whole_org:
         return {s[2] for s in index.of_dimension(2)}
     return set(scope.people)
 
 
-def teams_under(cfg: ConfigSnapshot, f: DashFilters, scope: Scope) -> set[UUID]:
-    """Teams the Teams tab lists even without a closure."""
-    if f.sales_team_id:
-        return {f.sales_team_id}
-    if scope.is_oversight:
-        return {t.id for t in cfg.teams.values() if t.is_active}
-    return set(scope.managed_team_ids)
+async def branch_roots(db: AsyncSession, f: DashFilters, scope: Scope) -> tuple[UUID | None, list[UUID]]:
+    """(anchor, roots) for the By reporting manager tab: one row per direct reportee of the anchor, which is the
+    filtered manager, else the caller when they have reportees, else (a whole-organization view without a place
+    in the hierarchy) the Sales Heads' direct reportees."""
+    anchor = f.manager_id or (scope.user_id if scope.has_reportees else None)
+    if anchor is not None:
+        managers = [anchor]
+    elif scope.whole_org:
+        heads = select(SalesOrganization.head_user_id).where(SalesOrganization.head_user_id.is_not(None))
+        if not scope.sees_all:
+            heads = heads.where(SalesOrganization.id.in_([o for o in scope.all_data_orgs if o] + [scope.sales_org_id]))
+        managers = list((await db.execute(heads)).scalars())
+    else:
+        return None, []
+    roots = (await db.execute(select(User.id).where(User.reports_to_id.in_(managers)))).scalars()
+    return anchor, sorted(roots)
 
 
-def attainment_rows(closed: list[Row], keys: set[str], key_fn, label_fn, sub_fn, target_fn) -> list[AttainmentRow]:
+def attainment_rows(closed: list[Row], period: Period, keys: set[str], key_fn, label_fn, sub_fn, target_fn) -> list[AttainmentRow]:
     out = []
     for k in keys | {key_fn(r) for r in closed}:
         mine = [r for r in closed if key_fn(r) == k]
         won, lost = _won(mine), _lost(mine)
-        booked = _sum(won)
+        value = _sum(won)  # L0 + L0-X booked in the period
+        wins = [r for r in won if r.closed_in(period)]  # an L0-X year is not a new win
+        decided = len(wins) + len(lost)
         out.append(AttainmentRow(
-            key=k, label=label_fn(k), sub=sub_fn(k, mine), target=target_fn(k), booked=booked, won=len(won),
-            lost=len(lost), win_rate=pct(len(won), len(mine)) if mine else None,
-            avg_deal=booked / len(won) if won else None,
+            key=k, label=label_fn(k), sub=sub_fn(k, mine), target=target_fn(k), booked=value, won=len(wins),
+            lost=len(lost), win_rate=pct(len(wins), decided) if decided else None,
+            avg_deal=value / len(wins) if wins else None,
         ))
     # Best attainment first; rows without a target after, by bookings.
     return sorted(out, key=lambda a: (a.target is None, -(a.booked / a.target) if a.target else -a.booked))
@@ -591,24 +824,27 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     previous = next((p for p in reversed(cfg.financial_years) if p.end_date < fy.start_date), None)
     index = await target_index(db, cfg, {fy_id} | ({previous.id} if previous else set()))
     sig = filter_signature(f)
-    closed_all = await fetch(db, cfg, scope, f, state=InitiativeState.CLOSED)
+    closed_all = await fetch_closed(db, cfg, scope, f)
     won_all = _won(closed_all)
-    closed = [r for r in closed_all if in_period(r.si.actual_close_date, period)]
+    # Won value counts L0 (close year, at the close date) and L0-X (later years, at their revenue dates): `closed`
+    # holds each deal as it counts in the period. Won / lost counts and win rates use only deals closed in it.
+    closed = booked(closed_all, period)
     won, lost = _won(closed), _lost(closed)
-    booked = _sum(won)
+    won_closed = [r for r in won if r.closed_in(period)]
+    booked_value = _sum(won)
     slots, all_slots = period_slots(period, quarters), fy_slots(quarters)
     basis = resolve_target(index, sig, scope, all_slots)
     target = basis.amount(index, slots)
-    won_drill = f.drill(state="won", closed_period=period.key)
+    won_drill = f.drill(state="won", booked_period=period.key)
     lost_drill = f.drill(state="lost", closed_period=period.key)
 
     elapsed, total_days, remaining = _pace(period, today)
     quarterly = []
     for i, q in enumerate(quarters, start=1):
-        q_won = [r for r in won_all if in_period(r.si.actual_close_date, q)]
+        q_won = booked(won_all, q)
         quarterly.append(PeriodBucket(
             key=q.key, label=q.label, count=len(q_won), value=_sum(q_won), target=basis.amount(index, [(fy_id, i)]),
-            drill=f.drill(state="won", closed_period=q.key), start=q.start.isoformat(), end=q.end.isoformat(),
+            drill=f.drill(state="won", booked_period=q.key), start=q.start.isoformat(), end=q.end.isoformat(),
             is_past=q.end < today, is_current=q.start <= today <= q.end,
         ))
 
@@ -617,40 +853,64 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     if previous:
         previous_quarters = fy_quarters(previous)
         for q in previous_quarters:
-            q_won = [r for r in won_all if in_period(r.si.actual_close_date, q)]
+            q_won = booked(won_all, q)
             previous_quarterly.append(Bucket(key=q.key, label=q.label, count=len(q_won), value=_sum(q_won),
-                                             drill=f.drill(state="won", closed_period=q.key)))
+                                             drill=f.drill(state="won", booked_period=q.key)))
         # The same stretch of last year: same quarter (or the whole FY), same number of elapsed days.
         same_start = previous_quarters[f.quarter - 1].start if f.quarter else previous.start_date
         window = Period(key="", label="", start=same_start, end=same_start + timedelta(days=elapsed - 1))
-        previous_to_date = _sum([r for r in won_all if elapsed and in_period(r.si.actual_close_date, window)])
+        previous_to_date = _sum(booked(won_all, window)) if elapsed else 0.0
 
     people = people_under(index, f, scope)
-    names = await user_names(db, list({r.si.owner_id for r in closed} | people))
-    team_name = {str(t.id): t.name for t in cfg.teams.values()}
+    anchor, roots = await branch_roots(db, f, scope)
+    names = await user_names(db, list({r.si.owner_id for r in closed} | people | set(roots) | {anchor}))
+    managers = await manager_names(db, {r.si.owner_id for r in closed} | people)
+    # Owner -> the branch row it rolls up into; the anchor's own deals get their own row.
+    branch_of = {o: str(root) for root in roots for o in index.branches.get(root, {root})}
+    own_key = f"own:{anchor}" if anchor else ""
 
-    def owner_team(_k: str, mine: list[Row]) -> str:
-        teams = [team_name.get(str(r.si.sales_team_id), "") for r in mine if r.si.sales_team_id]
-        return max(set(teams), key=teams.count) if teams else ""
+    def owner_manager(k: str, _mine: list[Row]) -> str:
+        return managers.get(UUID(k), "")
 
-    def team_people(_k: str, mine: list[Row]) -> str:
-        n = len({r.si.owner_id for r in mine})
-        return f"{n} salesperson" if n == 1 else f"{n} salespeople"
+    def branch_people(k: str, _mine: list[Row]) -> str:
+        if k.startswith("own:"):
+            return "Own deals"
+        n = len(index.branches.get(UUID(k), {UUID(k)}))
+        return f"{n} person" if n == 1 else f"{n} people"
+
+    def branch_key(r: Row) -> str:
+        return branch_of.get(r.si.owner_id) or (own_key if r.si.owner_id == anchor else "other")
+
+    def branch_label(k: str) -> str:
+        if k.startswith("own:"):
+            return names.get(anchor, "")
+        return names.get(UUID(k), "") if k != "other" else "Others"
+
+    def branch_target(k: str) -> float | None:
+        if k.startswith("own:"):
+            return row_target(salesperson_id=anchor, manager_id=None)
+        return row_target(manager_id=UUID(k), salesperson_id=None) if k != "other" else None
 
     def row_target(**override) -> float | None:
         return resolve_target(index, filter_signature(f, **override), scope, all_slots).amount(index, slots)
 
     by_person = attainment_rows(
-        closed, {str(k) for k in people}, lambda r: str(r.si.owner_id),
-        lambda k: names.get(UUID(k), ""), owner_team, lambda k: row_target(salesperson_id=UUID(k)),
+        closed, period, {str(k) for k in people}, lambda r: str(r.si.owner_id),
+        lambda k: names.get(UUID(k), ""), owner_manager, lambda k: row_target(salesperson_id=UUID(k)),
     )
-    by_team = attainment_rows(
-        closed, {str(k) for k in teams_under(cfg, f, scope)}, lambda r: str(r.si.sales_team_id or ""),
-        lambda k: team_name.get(k, "No team"), team_people, lambda k: row_target(sales_team_id=UUID(k)) if k else None,
+    branch_keys = {str(k) for k in roots} | ({own_key} if anchor else set())
+    if f.owner_id:
+        # A salesperson is selected: only the branch row they roll up into, not every branch with zero bookings
+        # (decision 2026-12-02).
+        own = branch_of.get(f.owner_id) or (own_key if f.owner_id == anchor else None)
+        branch_keys = {own} if own else set()
+    by_manager = attainment_rows(
+        [r for r in closed if branch_key(r) != "other"] if roots or anchor else [], period,
+        branch_keys, branch_key, branch_label, branch_people, branch_target,
     )
     loss = group_by(lost, lambda r: str(r.si.loss_reason_id or ""), lambda k: cfg.lookup_label(UUID(k)) if k else "Not recorded",
                     lambda k: f.drill(state="lost", closed_period=period.key, loss_reason_id=k or None))
-    closed_count = len(won) + len(lost)
+    closed_count = len(won_closed) + len(lost)
     lost_value = _sum(lost)
     return PerformanceDashboard(
         reporting_currency=REPORTING_CURRENCY, period_label=period.label, period_start=period.start.isoformat(),
@@ -662,24 +922,26 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
             today,
         ) if target is not None else None,
         kpis=[
-            Kpi(key="booked", label="Booking Achievement", value=booked, drill=won_drill),
+            Kpi(key="booked", label="Booking Achievement", value=booked_value, drill=won_drill),
             Kpi(key="target", label="Sales Target", value=target),
-            Kpi(key="achievement", label="Achievement %", value=pct(booked, target), kind="pct"),
-            Kpi(key="variance", label="Target Variance", value=booked - target if target is not None else None),
-            Kpi(key="won", label="Opportunities Won", value=len(won), kind="count", drill=won_drill),
+            Kpi(key="achievement", label="Achievement %", value=pct(booked_value, target), kind="pct"),
+            Kpi(key="variance", label="Target Variance", value=booked_value - target if target is not None else None),
+            Kpi(key="won", label="Opportunities Won", value=len(won_closed), kind="count",
+                drill=f.drill(state="won", closed_period=period.key)),
             Kpi(key="lost", label="Opportunities Lost", value=len(lost), kind="count", drill=lost_drill),
-            Kpi(key="win_rate", label="Win Rate", value=pct(len(won), closed_count) if closed_count else None, kind="pct"),
-            Kpi(key="avg_deal", label="Average Deal Size", value=booked / len(won) if won else None, drill=won_drill),
+            Kpi(key="win_rate", label="Win Rate", value=pct(len(won_closed), closed_count) if closed_count else None, kind="pct"),
+            Kpi(key="avg_deal", label="Average Deal Size", value=booked_value / len(won_closed) if won_closed else None,
+                drill=won_drill),
             Kpi(key="lost_value", label="Lost Value", value=lost_value, drill=lost_drill),
             Kpi(key="win_rate_value", label="Win Rate by Value", kind="pct",
-                value=pct(booked, booked + lost_value) if closed_count else None),
+                value=pct(booked_value, booked_value + lost_value) if closed_count else None),
             Kpi(key="largest_win", label="Largest Win", value=max((r.value for r in won), default=None), drill=won_drill),
         ],
         quarterly=quarterly, previous_fy_label=previous.label if previous else None,
         previous_quarterly=previous_quarterly, previous_to_date=previous_to_date,
-        by_salesperson=by_person, by_team=by_team,
+        by_salesperson=by_person, by_manager=by_manager,
         won_lost=[
-            Bucket(key="won", label="Won", count=len(won), value=booked, drill=won_drill),
+            Bucket(key="won", label="Won", count=len(won_closed), value=booked_value, drill=won_drill),
             Bucket(key="lost", label="Lost", count=len(lost), value=lost_value, drill=lost_drill),
         ],
         loss_reasons=sorted(loss, key=lambda b: -b.value),
@@ -688,27 +950,31 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
 
 async def performance_closed(
     db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilters, *, outcome: ClosedOutcome | None,
-    loss_reason_id: UUID | None, page: PaginationParams,
+    loss_reason_id: UUID | None, page: PaginationParams, sort: ClosedSort = ClosedSort.CLOSED,
 ) -> Page[ClosedRow]:
     """The closed records behind the Sales Performance figures, newest closure first, paged here."""
     period, _ = resolve_period(cfg, f)
     rows = [
-        r for r in await fetch(db, cfg, scope, f, state=InitiativeState.CLOSED)
-        if in_period(r.si.actual_close_date, period)
-        and (outcome is None or (r.stage_type == StageType.WON.value) == (outcome == ClosedOutcome.WON))
+        r for r in booked(await fetch_closed(db, cfg, scope, f), period)  # won: valued at its L0 / L0-X part
+        if (outcome is None or (r.stage_type == StageType.WON.value) == (outcome == ClosedOutcome.WON))
         and (loss_reason_id is None or r.si.loss_reason_id == loss_reason_id)
     ]
-    rows.sort(key=lambda r: (r.si.actual_close_date, r.value), reverse=True)
+    if sort == ClosedSort.NAME:
+        rows.sort(key=lambda r: (r.si.name.casefold(), -r.value))
+    elif sort == ClosedSort.VALUE:
+        rows.sort(key=lambda r: (-r.value, r.si.name.casefold()))
+    else:
+        rows.sort(key=lambda r: (r.si.actual_close_date, r.value), reverse=True)
     chunk = rows[page.skip : page.skip + page.limit]
     names = await user_names(db, [r.si.owner_id for r in chunk])
+    managers = await manager_names(db, {r.si.owner_id for r in chunk})
     accounts = dict((await db.execute(select(Account.id, Account.name).where(
         Account.id.in_({r.si.account_id for r in chunk})
     ))).tuples().all()) if chunk else {}
     items = [
         ClosedRow(
             id=r.si.id, code=r.si.code, name=r.si.name, account_name=accounts.get(r.si.account_id, ""),
-            owner_name=names.get(r.si.owner_id, ""),
-            sales_team_name=cfg.teams[r.si.sales_team_id].name if r.si.sales_team_id in cfg.teams else "",
+            owner_name=names.get(r.si.owner_id, ""), manager_name=managers.get(r.si.owner_id, ""),
             outcome=ClosedOutcome.WON.value if r.stage_type == StageType.WON.value else ClosedOutcome.LOST.value,
             loss_reason=cfg.lookup_label(r.si.loss_reason_id) or None, value=r.value,
             actual_close_date=r.si.actual_close_date.isoformat() if r.si.actual_close_date else None,
@@ -718,69 +984,80 @@ async def performance_closed(
     return Page[ClosedRow](items=items, total=len(rows), skip=page.skip, limit=page.limit)
 
 
-# --- Sales Initiative funnel (list "Funnel" view) ---------------------------------------
-# Decision 2026-11-03 (redesign): "reached" comes from stage history. Stages may be skipped,
-# so an initiative reached a band when its FURTHEST stage ever recorded is that band or a
-# later one (monotonic: a funnel never widens). Lost and discontinued records count up to the
-# band they reached and are reported separately; they are never "here now".
+# --- Funnels (list "Funnel" views) -------------------------------------------------------
+# Decision 2026-11-03 (redesign): "reached" comes from stage history. Stages may be skipped, so a record reached a
+# band when its FURTHEST stage ever recorded is that band or a later one (monotonic: a funnel never widens). Lost /
+# disqualified records count up to the band they reached and are reported separately; they are never "here now".
+# Leads and Opportunities have one funnel each (decision 2026-11-27); the Lead funnel ends in "Converted".
 
-FUNNEL_BANDS: list[tuple[str, str, dict[str, str]]] = [
-    ("prospect", "Prospect", {"state": "open", "main_status": "Prospect"}),
-    ("lead", "Lead", {"state": "open", "main_status": "Lead"}),
-    ("l3", "Opportunity · L3", {"state": "open", "funnel_code": "L3"}),
-    ("l2", "Opportunity · L2", {"state": "open", "funnel_code": "L2"}),
-    ("l1", "Opportunity · L1", {"state": "open", "funnel_code": "L1"}),
+OPPORTUNITY_BANDS: list[tuple[str, str, dict[str, str]]] = [
+    ("l3", "L3", {"state": "open", "funnel_code": "L3"}),
+    ("l2", "L2", {"state": "open", "funnel_code": "L2"}),
+    ("l1", "L1", {"state": "open", "funnel_code": "L1"}),
     ("won", "Closed won", {"state": "won"}),
 ]
-_WON_BAND = len(FUNNEL_BANDS) - 1
+_WON_BAND = len(OPPORTUNITY_BANDS) - 1
 
 
 def funnel_band(cfg: ConfigSnapshot, sub_stage_id: UUID) -> int | None:
-    """Band index of a sub-stage; None for Closed Lost (no position in the funnel)."""
+    """Band index of an Opportunity sub-stage; None for Closed Lost (no position in the funnel)."""
     stage = cfg.sub_stages.get(sub_stage_id)
     if stage is None or stage.stage_type == StageType.LOST.value:
         return None
     if stage.stage_type == StageType.WON.value:
         return _WON_BAND
-    if stage.main_status == MainStatus.PROSPECT.value:
-        return 0
-    if stage.main_status == MainStatus.LEAD.value:
-        return 1
-    return {FunnelCode.L2.value: 3, FunnelCode.L1.value: 4}.get(stage.funnel_code or "", 2)
+    return {FunnelCode.L2.value: 1, FunnelCode.L1.value: 2}.get(stage.funnel_code or "", 0)
 
 
-async def initiative_funnel(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: si_svc.InitiativeFilters, today: date | None = None) -> dict:
+def _avg(values: list[int]) -> int | None:
+    return round(sum(values) / len(values)) if values else None
+
+
+def _bands(spec, reached, now_count, now_value, now_days, last_is_outcome: bool) -> list[dict]:
+    n = len(spec)
+    return [
+        {
+            "key": key, "label": label, "reached": reached[k],
+            "conversion": (reached[k + 1] / reached[k] if reached[k] else 0.0) if k < n - 1 else None,
+            "now_count": now_count[k], "now_value_usd": now_value[k],
+            "avg_days_in_stage": _avg(now_days[k]) if not (last_is_outcome and k == n - 1) else None, "drill": drill,
+        }
+        for k, (key, label, drill) in enumerate(spec)
+    ]
+
+
+async def opportunity_funnel(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: si_svc.OpportunityFilters, today: date | None = None) -> dict:
     today = today or date.today()
     # The funnel spans every stage, so the list's stage / state filters don't apply here.
-    f = replace(f, state=None, main_status=None, sub_stage_id=None, funnel_code=None, attention=False)
+    f = replace(f, state=None, sub_stage_id=None, funnel_code=None, attention=False)
     conditions = si_svc.scoped_conditions(cfg, scope, f)
-    rows = list((await db.execute(select(SalesInitiative).where(*conditions))).scalars())
+    rows = list((await db.execute(select(Opportunity).where(*conditions))).scalars())
     furthest: dict[UUID, int] = {}
     history = await db.execute(
-        select(InitiativeHistory.initiative_id, InitiativeHistory.to_sub_stage_id)
-        .where(InitiativeHistory.initiative_id.in_(select(SalesInitiative.id).where(*conditions)))
+        select(OpportunityHistory.opportunity_id, OpportunityHistory.to_sub_stage_id)
+        .where(OpportunityHistory.opportunity_id.in_(select(Opportunity.id).where(*conditions)))
     )
-    for si_id, stage_id in history.tuples():
+    for opp_id, stage_id in history.tuples():
         band = funnel_band(cfg, stage_id)
         if band is not None:
-            furthest[si_id] = max(furthest.get(si_id, -1), band)
+            furthest[opp_id] = max(furthest.get(opp_id, -1), band)
 
-    n = len(FUNNEL_BANDS)
+    n = len(OPPORTUNITY_BANDS)
     reached = [0] * n
     now_count, now_value = [0] * n, [0.0] * n
     now_days: list[list[int]] = [[] for _ in range(n)]
-    won = lost = disposed = 0
+    won = lost = held = 0
     won_value = lost_value = open_value = open_weighted = 0.0
     open_days: list[int] = []
     attention = 0
-    for si in rows:
-        usd = cfg.to_usd(si.estimated_value, si.currency)
-        current = funnel_band(cfg, si.sub_stage_id)
-        top = max(furthest.get(si.id, -1), -1 if current is None else current)
+    for opp in rows:
+        usd = cfg.to_usd(opp.estimated_value, opp.currency)
+        current = funnel_band(cfg, opp.sub_stage_id)
+        top = max(furthest.get(opp.id, -1), -1 if current is None else current)
         for k in range(top + 1):
             reached[k] += 1
-        stage_type = cfg.stage(si.sub_stage_id).stage_type
-        days = max((today - si.stage_effective_date).days, 0)
+        stage_type = cfg.stage(opp.sub_stage_id).stage_type
+        days = max((today - opp.stage_effective_date).days, 0)
         if stage_type == StageType.WON.value:
             won += 1
             won_value += usd
@@ -789,32 +1066,79 @@ async def initiative_funnel(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope,
         elif stage_type == StageType.LOST.value:
             lost += 1
             lost_value += usd
-        elif si.disposition is not None:
-            disposed += 1
+        elif opp.on_hold:
+            held += 1  # counts nowhere until resumed (decision 2026-11-27)
         elif current is not None:
             now_count[current] += 1
             now_value[current] += usd
             now_days[current].append(days)
             open_value += usd
-            open_weighted += usd * si.probability / 100
+            open_weighted += usd * opp.probability / 100
             open_days.append(days)
-            attention += si_svc.needs_attention(cfg, si, today)
+            attention += si_svc.needs_attention(cfg, opp, today)
 
-    def avg(values: list[int]) -> int | None:
-        return round(sum(values) / len(values)) if values else None
-
-    bands = [
-        {
-            "key": key, "label": label, "reached": reached[k],
-            "conversion": (reached[k + 1] / reached[k] if reached[k] else 0.0) if k < n - 1 else None,
-            "now_count": now_count[k], "now_value_usd": now_value[k],
-            "avg_days_in_stage": avg(now_days[k]) if k < _WON_BAND else None, "drill": drill,
-        }
-        for k, (key, label, drill) in enumerate(FUNNEL_BANDS)
-    ]
     return {
-        "bands": bands, "won_count": won, "won_value_usd": won_value, "lost_count": lost, "lost_value_usd": lost_value,
-        "win_rate": won / (won + lost) if won + lost else None, "discontinued_count": disposed,
+        "bands": _bands(OPPORTUNITY_BANDS, reached, now_count, now_value, now_days, True),
+        "won_count": won, "won_value_usd": won_value, "lost_count": lost, "lost_value_usd": lost_value,
+        "win_rate": won / (won + lost) if won + lost else None, "on_hold_count": held,
         "open_count": sum(now_count[:_WON_BAND]), "open_value_usd": open_value, "open_weighted_usd": open_weighted,
-        "avg_days_in_stage": avg(open_days), "attention_count": attention,
+        "avg_days_in_stage": _avg(open_days), "attention_count": attention,
+    }
+
+
+async def lead_funnel(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: lead_svc.LeadFilters, today: date | None = None) -> dict:
+    """One band per Lead sub-stage (in configured order) plus "Converted"; reached from Lead stage history.
+    Conversion rate = converted / (converted + disqualified), by count. Values are indicative (never pipeline)."""
+    today = today or date.today()
+    f = replace(f, status=None, sub_stage_id=None, attention=False)
+    conditions = lead_svc.scoped_conditions(scope, f)
+    stages = [s for s in cfg.stages_of(MainStatus.LEAD) if s.is_active]
+    index = {s.id: k for k, s in enumerate(stages)}
+    spec = [(str(s.id), s.name, {"status": "open", "sub_stage_id": str(s.id)}) for s in stages]
+    spec.append(("converted", "Converted", {"status": LeadStatus.CONVERTED.value}))
+    converted_band = len(spec) - 1
+    rows = list((await db.execute(select(Lead).where(*conditions))).scalars())
+    furthest: dict[UUID, int] = {}
+    history = await db.execute(
+        select(LeadHistory.lead_id, LeadHistory.to_sub_stage_id).where(LeadHistory.lead_id.in_(select(Lead.id).where(*conditions)))
+    )
+    for lead_id, stage_id in history.tuples():
+        if stage_id in index:
+            furthest[lead_id] = max(furthest.get(lead_id, -1), index[stage_id])
+
+    n = len(spec)
+    reached = [0] * n
+    now_count, now_value = [0] * n, [0.0] * n
+    now_days: list[list[int]] = [[] for _ in range(n)]
+    converted = disqualified = attention = 0
+    open_value = 0.0
+    open_days: list[int] = []
+    for lead in rows:
+        usd = cfg.to_usd(lead.indicative_value, lead.currency)
+        current = index.get(lead.sub_stage_id)
+        top = max(furthest.get(lead.id, -1), -1 if current is None else current)
+        if lead.status == LeadStatus.CONVERTED.value:
+            top = converted_band
+            converted += 1
+            now_count[converted_band] += 1
+            now_value[converted_band] += usd
+        elif lead.status == LeadStatus.DISQUALIFIED.value:
+            disqualified += 1
+        elif current is not None:
+            days = max((today - lead.stage_effective_date).days, 0)
+            now_count[current] += 1
+            now_value[current] += usd
+            now_days[current].append(days)
+            open_value += usd
+            open_days.append(days)
+            attention += lead_svc.needs_attention(lead, today)
+        for k in range(top + 1):
+            reached[k] += 1
+
+    return {
+        "bands": _bands(spec, reached, now_count, now_value, now_days, True),
+        "converted_count": converted, "disqualified_count": disqualified,
+        "conversion_rate": converted / (converted + disqualified) if converted + disqualified else None,
+        "open_count": sum(now_count[:converted_band]), "open_value_usd": open_value,
+        "avg_days_in_stage": _avg(open_days), "attention_count": attention,
     }

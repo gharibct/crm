@@ -1,194 +1,174 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 
-import { EmptyState } from "@/components/forms/empty-state";
-import { PaginationBar } from "@/components/forms/pagination-bar";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import type { UrlFilter } from "@/hooks/use-url-filter";
-import { usePerformanceClosed, type ClosedOutcome } from "@/lib/api/analytics";
-import { initiativesHref } from "@/lib/api/initiatives";
+import { usePerformanceClosed, type ClosedOutcome, type ClosedRow, type ClosedSort, type PeriodBucket } from "@/lib/api/analytics";
+import { opportunitiesHref } from "@/lib/api/opportunities";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { Empty, Pager, PillTabs, Person, ROW, SortTh, TD } from "@/components/shared/glass-kit";
 
-export const CLOSED_LIST_ID = "performance-closed";
-const TH = "px-3 py-2.5 font-bold";
+const PER_PAGE = 8;
+export type ClosedTab = "all" | ClosedOutcome;
 
-const OUTCOMES: [ClosedOutcome | "", string][] = [
-  ["", "All"],
-  ["won", "Won"],
-  ["lost", "Lost"],
-];
+/** "Q3" for a close date, from the FY's quarters (blank outside them). */
+export function quarterOf(iso: string | null, quarters: PeriodBucket[]) {
+  if (!iso) return "";
+  const i = quarters.findIndex((q) => q.start <= iso && iso <= q.end);
+  return i < 0 ? "" : `Q${i + 1}`;
+}
 
-/** The closed records behind every figure on the page, newest first; paged on the server. */
+export function ResultCell({ r }: { r: ClosedRow }) {
+  return r.outcome === "won" ? (
+    <span className="inline-flex items-center gap-[7px] text-sm font-medium text-ink-body">
+      <i aria-hidden className="size-2 flex-none rounded-full bg-ink" />
+      Won
+    </span>
+  ) : (
+    <>
+      <span className="inline-flex items-center gap-[7px] text-sm text-ink-muted">
+        <i aria-hidden className="size-2 flex-none rounded-full bg-forecast-pipeline" />
+        Lost
+      </span>
+      <div className="mt-0.5 truncate text-xs text-ink-muted">{r.loss_reason ?? "No reason recorded"}</div>
+    </>
+  );
+}
+
+/** Zone 4: the closed records behind every number above; tabs, sortable headers, server-side paging. */
 export function ClosedTable({
   filter,
-  outcome,
-  lossReasonId,
+  tab,
+  counts,
+  summary,
+  sort,
   skip,
-  periodLabel,
-  closedDrill,
-  onOutcome,
+  quarters,
+  tabDrill,
+  onTab,
+  onSort,
   onPage,
+  onReset,
 }: {
   filter: UrlFilter;
-  outcome?: ClosedOutcome;
-  lossReasonId?: string;
+  tab: ClosedTab;
+  counts: Record<ClosedTab, number>;
+  summary: string;
+  sort: ClosedSort;
   skip: number;
-  periodLabel: string;
-  closedDrill: Record<string, string>; // initiative-list query for this period's closures
-  onOutcome: (o: ClosedOutcome | "") => void;
+  quarters: PeriodBucket[];
+  tabDrill: Record<ClosedTab, Record<string, string>>;
+  onTab: (t: ClosedTab) => void;
+  onSort: (s: ClosedSort) => void;
   onPage: (skip: number) => void;
+  onReset: () => void;
 }) {
-  const PAGE_SIZE = useFitPageSize(58);
+  const router = useRouter();
   const q = usePerformanceClosed(filter, {
-    outcome,
-    loss_reason_id: lossReasonId,
+    outcome: tab === "all" ? undefined : tab,
+    sort,
     skip,
-    limit: PAGE_SIZE,
+    limit: PER_PAGE,
   });
-  const page = q.data;
 
   return (
     <section
-      id={CLOSED_LIST_ID}
-      aria-label="Closed opportunities"
-      className="min-w-0 rounded-xl border border-line bg-surface pt-5 pb-2"
+      aria-labelledby="cl-h"
+      className="col-span-full flex min-w-0 flex-col rounded-card border border-glass-line bg-glass-card pt-5 pb-4 shadow-card backdrop-blur-[var(--blur-card)] sm:pt-6"
     >
-      <div className="flex flex-wrap items-end justify-between gap-3 px-6 pb-3">
-        <div>
-          <h2 className="text-base font-semibold text-ink">
-            Closed opportunities{" "}
-            {page ? (
-              <span className="font-medium text-ink-muted tabular-nums">
-                ({page.total})
-              </span>
-            ) : null}
+      <div className="mb-4 flex flex-wrap items-start gap-3 px-5 sm:px-6">
+        <div className="min-w-0">
+          <h2 id="cl-h" className="text-md font-semibold text-ink">
+            Closed opportunities
           </h2>
-          <p className="text-[13px] text-ink-muted">
-            The records behind every number above · {periodLabel}
-          </p>
+          <p className="mt-1 text-xs text-ink-muted">{summary} · select a row to open the record</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            href={initiativesHref({
-              ...closedDrill,
-              state: outcome ?? "closed",
-              loss_reason_id: lossReasonId ?? "",
-            })}
-            className="text-[13px] font-semibold text-link hover:underline"
-          >
-            Open in Sales Initiatives
-          </Link>
-          <div role="group" aria-label="Outcome" className="flex gap-1">
-            {OUTCOMES.map(([key, label]) => (
-              <button
-                key={key || "all"}
-                type="button"
-                aria-pressed={(outcome ?? "") === key}
-                onClick={() => onOutcome(key)}
-                className={cn(
-                  "h-8 rounded-md border px-2.5 text-xs",
-                  (outcome ?? "") === key
-                    ? "border-brand bg-chip-bg font-semibold text-forecast-commit-fg"
-                    : "border-line bg-surface font-medium text-slate-700 hover:border-field-border",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <Link
+          href={opportunitiesHref(tabDrill[tab])}
+          className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-link hover:underline hover:underline-offset-3"
+        >
+          Open in opportunities <ArrowRight className="size-4" aria-hidden />
+        </Link>
       </div>
-
+      <PillTabs
+        label="Which deals"
+        className="px-5 pb-3 sm:px-6"
+        value={tab}
+        onChange={onTab}
+        tabs={[
+          { key: "all", label: "All closed", count: counts.all },
+          { key: "won", label: "Won", count: counts.won },
+          { key: "lost", label: "Lost", count: counts.lost },
+        ]}
+      />
       {q.isLoading ? (
         <LoadingState />
-      ) : q.isError ? (
-        <div className="px-6 pb-4">
-          <QueryErrorState error={q.error} onRetry={() => q.refetch()} />
-        </div>
-      ) : !page?.items.length ? (
-        <div className="px-6 pb-4">
-          <EmptyState>No closed opportunities match these filters.</EmptyState>
-        </div>
+      ) : q.isError || !q.data ? (
+        <QueryErrorState error={q.error} onRetry={() => q.refetch()} />
+      ) : q.data.items.length === 0 ? (
+        <Empty>
+          Nothing closed in this period for these filters.{" "}
+          <button type="button" onClick={onReset} className="font-medium text-link hover:underline">
+            Reset filters
+          </button>
+        </Empty>
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-collapse text-[13px]">
-              <thead>
-                <tr className="border-b border-table-head-border bg-table-head-bg text-left text-[11px] tracking-wide text-table-head-fg uppercase">
-                  <th className={cn(TH, "pl-6")}>Opportunity</th>
-                  <th className={TH}>Owner / Team</th>
-                  <th className={TH}>Outcome</th>
-                  <th className={TH}>Loss reason</th>
-                  <th className={cn(TH, "text-right")}>Value</th>
-                  <th className={cn(TH, "pr-6")}>Closed</th>
+            <table className="w-full min-w-[760px] table-fixed border-collapse text-sm">
+              <colgroup>
+                <col className="w-[30%]" />
+                <col className="w-[20%]" />
+                <col className="w-[20%]" />
+                <col className="w-[10%]" />
+                <col className="w-[12%]" />
+                <col className="w-[8%]" />
+              </colgroup>
+              <thead className="border-b border-line">
+                <tr>
+                  <SortTh label="Opportunity" active={sort === "name"} dir="asc" onSort={() => onSort("name")} />
+                  <SortTh label="Owner / manager" />
+                  <SortTh label="Result" />
+                  <SortTh label="Value" active={sort === "value"} dir="desc" onSort={() => onSort("value")} right />
+                  <SortTh label="Closed" active={sort === "closed"} dir="desc" onSort={() => onSort("closed")} />
+                  <SortTh label="Quarter" right />
                 </tr>
               </thead>
               <tbody>
-                {page.items.map((r) => (
-                  <tr
-                    key={r.id}
-                    className="border-t border-table-divider text-ink hover:bg-table-row-hover"
-                  >
-                    <td className="py-2.5 pr-3 pl-6">
-                      <Link
-                        href={`/initiatives/${r.id}`}
-                        className="font-semibold text-link hover:underline"
-                      >
-                        {r.name}
-                      </Link>
-                      <div className="text-xs text-ink-muted">
-                        {r.account_name}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {r.owner_name}
-                      <div className="text-xs text-ink-muted">
-                        {r.sales_team_name || "No team"}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span
-                        className={cn(
-                          "inline-block rounded-full px-2 py-0.5 text-xs font-semibold",
-                          r.outcome === "won"
-                            ? "bg-success-soft text-success"
-                            : "bg-danger-soft text-danger",
-                        )}
-                      >
-                        {r.outcome === "won" ? "Won" : "Lost"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {r.loss_reason ?? (
-                        <span className="text-ink-muted">—</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                      {formatMoney(r.value)}
-                    </td>
-                    <td className="py-2.5 pr-6 pl-3 tabular-nums">
-                      {r.actual_close_date
-                        ? formatDayMonYear(r.actual_close_date)
-                        : "—"}
-                    </td>
-                  </tr>
-                ))}
+                {q.data.items.map((r) => {
+                  const open = () => router.push(`/opportunities/${r.id}`);
+                  return (
+                    <tr key={r.id} tabIndex={0} onClick={open} onKeyDown={(e) => e.key === "Enter" && open()} className={ROW}>
+                      <td className={TD}>
+                        <div className="truncate font-medium text-ink" title={r.name}>
+                          {r.name}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-ink-muted">
+                          {r.code} · {r.account_name}
+                        </div>
+                      </td>
+                      <td className={TD}>
+                        <Person name={r.owner_name} sub={r.manager_name || "No reporting manager"} />
+                      </td>
+                      <td className={TD}>
+                        <ResultCell r={r} />
+                      </td>
+                      <td className={cn(TD, "text-right font-semibold text-ink tabular-nums")}>{formatMoney(r.value)}</td>
+                      <td className={cn(TD, "tabular-nums")}>{r.actual_close_date ? formatDayMonYear(r.actual_close_date) : "—"}</td>
+                      <td className={cn(TD, "text-right tabular-nums")}>{quarterOf(r.actual_close_date, quarters)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <div className="px-6">
-            <PaginationBar
-              skip={page.skip}
-              limit={page.limit}
-              total={page.total}
-              onPageChange={onPage}
-            />
-          </div>
+          <Pager skip={skip} limit={PER_PAGE} total={q.data.total} onPage={onPage} />
         </>
       )}
     </section>

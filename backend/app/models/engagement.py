@@ -12,7 +12,7 @@ from app.models.mixins import TimestampColumns, UUIDPrimaryKey
 
 class Activity(Base, UUIDPrimaryKey, TimestampColumns):
     """A recorded customer interaction with exactly one primary context: an
-    Account, or a Sales Initiative (account_id is then the initiative's account)."""
+    Account, a Lead or an Opportunity (account_id is then that record's account)."""
 
     __tablename__ = "activities"
 
@@ -22,7 +22,8 @@ class Activity(Base, UUIDPrimaryKey, TimestampColumns):
     subject: Mapped[str]
     context_type: Mapped[str]  # schemas.enums.ContextType
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
-    initiative_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sales_initiatives.id"))
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("leads.id"), default=None)
+    opportunity_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("opportunities.id"), default=None)
     activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     notes: Mapped[str | None]
@@ -48,7 +49,8 @@ class Task(Base, UUIDPrimaryKey, TimestampColumns):
     title: Mapped[str]
     description: Mapped[str | None]
     account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounts.id"))
-    initiative_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sales_initiatives.id"))
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("leads.id"), default=None)
+    opportunity_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("opportunities.id"), default=None)
     source_activity_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("activities.id"))
     parent_task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id"))
     assignee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

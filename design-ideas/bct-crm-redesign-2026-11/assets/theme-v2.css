@@ -1,0 +1,227 @@
+/* Blue-glass theme (v2, 2026-11-16) — scoped to body.v2. Used by Pipeline & forecast, Sales performance, Sales initiatives
+   and the initiative record page (manager's choice; the original Pipeline layout is pipeline_archieve.html).
+   Direction: soft blue glass. A pale blue gradient canvas, translucent white cards (no dark accent card: it pulled focus),
+   one tinted card, pill-shaped controls, big light numbers in the header with small ice-blue badges.
+   Palette stays in the blue family: midnight #052870 · deep #0042B7 · cyan #00A0E4 · sky #7cc6ff · ice #d9f1ff · periwinkle #e3e6ff.
+   Forecast-category colours keep their meaning: Closed won = midnight, Commit = deep, Best case = cyan, Pipeline = blue-gray. */
+
+body.v2 {
+  /* Theme values moved to design-system/tokens.css (2026-11-17): the v2 theme is the standard. */
+  background: var(--grad-canvas);
+  background-attachment: fixed;
+}
+body.v2 .c-won { background: var(--c-won); }
+body.v2 .legend i.c-won, body.v2 .sum-legend i.c-won { background: var(--c-won); }
+/* Performance: booked / won marks use the same midnight as Closed won on Pipeline */
+body.v2 .wl-bar .won, body.v2 .pq-pair i.ty, body.v2 .attn-track i { background: var(--c-won); }
+body.v2 .pq-pair i.ty.prog, body.v2 .attn-track i.under { background: var(--chart-under); }
+body.v2 .pq-pair i { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+
+/* Shell: glass sidebar */
+body.v2 .side { background: var(--glass-side); border-right: 1px solid var(--glass); backdrop-filter: var(--blur-side); -webkit-backdrop-filter: var(--blur-side); }
+body.v2 .nav-item.active { background: var(--surface); box-shadow: var(--shadow-soft); }
+
+/* Header: greeting + big KPI numbers */
+.v2-head { display: flex; align-items: flex-end; gap: 24px; padding-top: 36px; margin-bottom: 22px; }
+.v2-hello { flex: 1; min-width: 0; }
+.v2-top { display: flex; align-items: center; gap: 12px; }
+.v2-eyebrow { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border-radius: var(--radius-pill); background: var(--glass-soft); border: 1px solid var(--surface); font-size: var(--text-xs); font-weight: 500; color: var(--deep); }
+.v2-hello h1 { margin: 14px 0 8px; font-size: var(--text-4xl); font-weight: 400; letter-spacing: -.03em; line-height: 1.1; color: var(--ink); white-space: nowrap; }
+.v2-hello p { margin: 0; font-size: var(--text-sm); color: var(--t3); }
+.v2-kpis { display: flex; gap: 24px; flex: none; }
+.v2-kpi { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; }
+/* Header KPIs: each slot keeps a fixed minimum width (the widest non-empty value on that page), so switching
+   quarter / team / owner doesn't shift the row. When every value is empty the slots collapse, so "$0 / N/A" isn't spread out. */
+.kpis-pipe .v2-kpi:nth-child(1) { min-width: 192px; } .kpis-pipe .v2-kpi:nth-child(2) { min-width: 176px; }
+.kpis-pipe .v2-kpi:nth-child(3) { min-width: 132px; } .kpis-pipe .v2-kpi:nth-child(4) { min-width: 170px; }
+.kpis-perf .v2-kpi:nth-child(1) { min-width: 128px; } .kpis-perf .v2-kpi:nth-child(2) { min-width: 112px; }
+.kpis-perf .v2-kpi:nth-child(3) { min-width: 168px; } .kpis-perf .v2-kpi:nth-child(4) { min-width: 132px; }
+.v2-kpis.is-empty .v2-kpi { min-width: 0; }
+.v2-kpi.click { cursor: pointer; padding: 8px 12px; margin: -8px -12px; border-radius: var(--radius-card); transition: background .15s; }
+.v2-kpi.click:hover { background: var(--glass-soft); }
+.v2-kpi.on { background: var(--surface); box-shadow: var(--ring-select); }
+.v2-kv { display: flex; align-items: baseline; gap: 6px; font-size: var(--text-4xl); font-weight: 400; line-height: 1; letter-spacing: -.035em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v2-kv sup { font-size: var(--text-lg); font-weight: 500; letter-spacing: 0; line-height: 1; color: var(--t3); margin-left: -4px; } /* on the baseline, 2px from the number (6px gap − 4px) */
+.v2-kv .v2-badge { align-self: flex-start; } /* the badge stays at the top */
+.v2-kpi.alert .v2-kv { color: var(--danger); }
+.v2-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; margin-top: 4px; border-radius: var(--radius-pill); background: var(--ice); color: var(--deep); font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0; }
+.v2-badge.hot { background: var(--danger-bg); color: var(--danger); }
+.v2-kl { margin-top: 8px; font-size: var(--text-sm); font-weight: 500; color: var(--t1); white-space: nowrap; }
+.v2-ks { margin-top: 2px; font-size: var(--text-xs); color: var(--t3); white-space: nowrap; }
+.v2-ks b { font-weight: 500; color: var(--t1); }
+
+/* Filter bar: pills */
+body.v2 .filters { background: transparent; gap: 8px; }
+body.v2 .filters.stuck { background: var(--glass-bar); backdrop-filter: var(--blur-bar); -webkit-backdrop-filter: var(--blur-bar); }
+body.v2 .filters::after { background: var(--line-2); }
+
+body.v2 .select { border-radius: var(--radius-pill); border-color: var(--surface); background: var(--glass); box-shadow: var(--shadow-card); }
+body.v2 .select:hover { background: var(--surface); }
+body.v2 .card .select { box-shadow: none; border-color: var(--line-2); } /* inside a card, controls stay flat; the card carries the shadow */
+body.v2 .select .lbl { padding-left: 14px; }
+body.v2 .select.set, body.v2 .select.open { border-color: var(--deep); background: var(--surface); }
+
+body.v2 .seg { border-radius: var(--radius-pill); padding: 3px; background: var(--glass); box-shadow: var(--shadow-card); }
+body.v2 .seg button { border-radius: var(--radius-pill); padding: 0 14px; }
+body.v2 .seg button.on { background: var(--midnight); color: var(--on-dark); box-shadow: none; }
+body.v2 .seg button.on small { color: var(--sky); }
+body.v2 .pop, body.v2 .sel-pop { border-radius: var(--radius-card); border-color: var(--surface); }
+body.v2 .updated { margin-right: 4px; white-space: nowrap; }
+
+/* Zones */
+body.v2 .zone { margin-top: 22px; }
+body.v2 .zone-t::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 10px; border-radius: var(--radius-full); background: linear-gradient(135deg, var(--cyan), var(--deep)); transform: translateY(-2px); }
+
+/* Cards: translucent white glass */
+body.v2 .card { background: var(--glass-card); border: 1px solid var(--glass-line); backdrop-filter: var(--blur-card); -webkit-backdrop-filter: var(--blur-card); }
+body.v2 .card.tint { background: var(--grad-tint); }
+body.v2 .code { border-color: transparent; background: var(--ice); color: var(--deep); border-radius: var(--radius-pill); padding: 0 7px; }
+
+/* Forecast hero (tinted) */
+body.v2 .fc .hero-num .big { font-size: var(--text-display); }
+body.v2 .fc .hero-num .big sup { font-size: var(--text-2xl); }
+.v2-of { margin-top: 6px; font-size: var(--text-sm); color: var(--t2); }
+.v2-of b { font-weight: 600; color: var(--ink); }
+body.v2 .fc .sum-what { margin-top: 12px; }
+body.v2 .fc .fbar { margin-top: auto; padding-top: 34px; }
+body.v2 .fc .fbar-target, body.v2 .fc .fbar-exp { top: 28px; } /* both marker labels sit on one line */
+/* Legend becomes four small tiles so the card reads as a summary, not a bar with empty space above it */
+body.v2 .fc .sum-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin-top: 18px; }
+body.v2 .fc .sum-legend .lg { display: grid; grid-template-columns: 10px 1fr; align-items: center; column-gap: 8px; row-gap: 2px; padding: 0; font-size: var(--text-xs); color: var(--t3); }
+body.v2 .fc .sum-legend .lg b { grid-column: 2; margin: 0; font-size: var(--text-lg); font-weight: 500; color: var(--ink); }
+body.v2 .fbar-track { gap: 0; border-radius: var(--radius-lg); background: var(--grad-hatch-soft); } /* soft hatch, lighter than the pipeline segment, so the distance to target reads on tinted cards */
+body.v2 .fbar-track i { box-shadow: inset -2px 0 0 var(--surface); } /* white seam between segments (the track no longer shows through a gap) */
+body.v2 .fbar-track i:first-child { border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+body.v2 .fbar-track i:last-child { border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
+body.v2 .fbar-target { border-left-color: var(--midnight); }
+body.v2 .fbar-target span { color: var(--midnight); }
+
+/* Ring card: light, same glass as the other cards, so it doesn't pull focus (user, 2026-11-16) */
+.ring { position: relative; width: 176px; height: 176px; margin: 4px auto 0; }
+.ring-card .ring { margin: auto; } /* centred in the space between the heading and the minis */
+.ring-card .ring + .minis, .ring-card .minis { margin-top: 0; }
+.ring svg { width: 100%; height: 100%; overflow: visible; }
+.ring .ticks line { stroke: var(--line-2); stroke-width: 2; stroke-linecap: round; }
+.ring .ticks line.on { stroke: var(--sky); }
+.ring .trk { fill: none; stroke: var(--chart-track); stroke-width: 10; }
+.ring .val { fill: none; stroke: var(--deep); stroke-width: 10; stroke-linecap: round; transition: stroke-dasharray .6s var(--ease); }
+.ring .exp { fill: var(--surface); stroke: var(--midnight); stroke-width: 2.5; cursor: help; }
+.ring-c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.ring-c b { font-size: var(--text-4xl); font-weight: 400; letter-spacing: -.03em; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ring-c span { margin-top: 6px; max-width: 110px; font-size: var(--text-xs); color: var(--t3); }
+/* Ring card minis share the forecast card's legend rhythm (label line, 2px, value; 14px between rows), so both rows line up across the two cards.
+   On Pipeline the labels stay on one line (.one-line): the wide column holds weighted forecast / open deals, the narrow one gap / coverage. */
+.ring-card .minis { grid-template-columns: 1fr 1fr; gap: 14px 12px; margin-top: auto; padding-top: 18px; }
+.ring-card .mini .k { white-space: normal; line-height: 18px; }
+.ring-card .mini .v { margin-top: 2px; }
+/* Pipeline: one-line labels so the rows line up with the forecast card's legend */
+.ring-card .minis.one-line { grid-template-columns: max-content max-content; justify-content: space-between; }
+.ring-card .minis.one-line .mini .k { white-space: nowrap; }
+
+/* Quarter chart */
+body.v2 .qstack i:last-child { border-radius: var(--radius-control) var(--radius-control) 0 0; }
+body.v2 .qstack i:first-child:last-child { border-radius: var(--radius-control) var(--radius-control) 0 0; }
+body.v2 .qtarget { border-top-color: var(--midnight); }
+body.v2 .legend i.line { border-top-color: var(--midnight); }
+body.v2 .qcol { border-radius: var(--radius-card); }
+
+/* Pipeline now: stacked mix + ageing beside the map */
+.v2-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.v2-stack > .card { flex: 1; }
+.mp-row { display: flex; gap: 6px; margin-top: 4px; }
+.mp { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: opacity .15s; }
+.mp-p { font-size: var(--text-sm); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mp-b { display: block; height: 44px; border-radius: var(--radius-lg); transition: filter .15s; }
+.mp-b.c-pipe { background: var(--grad-hatch); }
+.mp:hover .mp-b { filter: brightness(.94); }
+.mp.on .mp-b { box-shadow: var(--ring-focus-mark); }
+.mp.dim { opacity: .35; }
+.v2-mix .mix-cols { margin-top: 20px; }
+.v2-mix .mix-v { font-size: var(--text-xl); }
+
+.v2-age .legend .ad-key { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--cyan); }
+.ad-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ad { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px; margin: 0; border: 0; border-radius: var(--radius-card); background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .15s, opacity .15s; }
+.ad:hover { background: var(--hover); }
+.ad.on { background: var(--info-bg); }
+.ad.dim { opacity: .4; }
+.ad-g { display: grid; gap: 5px; width: 100%; margin-bottom: 10px; }
+.ad-g i { display: block; aspect-ratio: 1; border-radius: var(--radius-full); background: var(--line-2); }
+.ad-g i.f { background: var(--cyan); }
+.ad.key .ad-g i.f { background: var(--midnight); }
+.ad-l { font-size: var(--text-xs); color: var(--t3); }
+.ad-v { font-size: var(--text-lg); font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ad-s { font-size: var(--text-xs); color: var(--t3); }
+.ad-s.hot { color: var(--danger); }
+.v2-age .so-what { margin-top: auto; }
+
+/* Map card */
+body.v2 .geo-map { border-radius: var(--radius-card); background: var(--grad-geo); }
+body.v2 .tm-r { border-radius: var(--radius-lg); }
+
+/* Table */
+body.v2 .tbl th { background: transparent; }
+body.v2 .tbl tbody tr:hover td { background: color-mix(in srgb, var(--hover) 70%, transparent); }
+body.v2 .tabs { flex-wrap: wrap; border-bottom: 0; gap: 6px; padding: 0 24px 12px; } /* one tab style site-wide: pills at the top of the card they filter */
+body.v2 .tab { height: 32px; padding: 0 14px; border-radius: var(--radius-pill); background: var(--glass-soft); border: 1px solid var(--line); }
+body.v2 .tab.on { background: var(--midnight); border-color: var(--midnight); color: var(--on-dark); }
+body.v2 .tab.on::after { display: none; }
+body.v2 .tab.on .tab-n { background: var(--on-dark-soft); color: var(--on-dark); }
+body.v2 .tab.on .tab-n.hot { background: var(--danger-soft); color: var(--danger); }
+.own { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.own-t { min-width: 0; }
+.av { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: var(--radius-full); font-size: var(--text-2xs); font-weight: 600; letter-spacing: .02em; }
+.av-a { background: var(--av-a-bg); color: var(--av-a-fg); }
+.av-b { background: var(--av-b-bg); color: var(--av-b-fg); }
+.av-c { background: var(--av-c-bg); color: var(--av-c-fg); }
+.av-d { background: var(--av-d-bg); color: var(--av-d-fg); }
+.av-e { background: var(--av-e-bg); color: var(--av-e-fg); }
+.av.ph { overflow: hidden; background: var(--field); } /* photo avatar */
+.av.ph img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+body.v2 .pager button.on { background: var(--midnight); color: var(--on-dark); border-color: var(--midnight); }
+
+/* Drill panel */
+body.v2 .drill { border-left-color: var(--surface); border-radius: var(--radius-xl) 0 0 var(--radius-xl); }
+
+/* Ring card: light sky blue + faint concentric rings
+   centred on the % ring, so it separates from the blue cards without pulling focus (user, 2026-11-16) */
+body.v2 .card.ring-card { position: relative; overflow: hidden; isolation: isolate;
+  background: var(--grad-ring); } /* light sky blue */
+body.v2 .ring-card .ring::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 560px; height: 560px; transform: translate(-50%, -50%); border-radius: var(--radius-full);
+  background: repeating-radial-gradient(circle, transparent 0 22px, color-mix(in srgb, var(--ring-blue) 9%, transparent) 22px 23px);
+  /* no lines inside the % ring or between it and its ticks (0–72px), so the number sits on a clean field (Candace, 2026-11-18) */
+  -webkit-mask: radial-gradient(circle, transparent 0 72px, #000 72px 30%, transparent 70%); mask: radial-gradient(circle, transparent 0 72px, #000 72px 30%, transparent 70%); pointer-events: none; }
+body.v2 .ring-card .ring .trk { stroke: color-mix(in srgb, var(--surface) 90%, transparent); }
+body.v2 .ring-card .ring .ticks line { stroke: color-mix(in srgb, var(--ring-blue) 16%, transparent); }
+body.v2 .ring-card .ring .ticks line.on { stroke: var(--ring-blue); }
+body.v2 .ring-card .minis { border-top: 0; }
+
+
+/* Segmented toggle inside a white card: tinted track so it reads against the card */
+body.v2 .card:not(.tint) .seg { background: var(--track); box-shadow: none; } /* same tone as the page canvas, no border */
+body.v2 .card:not(.tint) .seg button:not(.on) { color: var(--t1); }
+body.v2 .kb-col { background: var(--track); } /* same tone as the toggle track and page canvas */
+/* Search field off cards: same pill, border and shadow as the filter selects (2026-11-17) */
+body.v2 .search { border-radius: var(--radius-pill); border-color: var(--surface); background: var(--glass); box-shadow: var(--shadow-card); }
+body.v2 .search:focus-within { border-color: var(--deep); }
+body.v2 .card .search { box-shadow: none; }
+
+
+/* ---------- Buttons: three kinds, plus text links (2026-11-19) ----------
+   Primary    .btn.primary  midnight fill, white text. One per area: the main action.
+   Secondary  .btn          white, 1px line-2 border, ink text; hover darkens the border. Same on the canvas, white cards,
+                            tinted cards, dialogs and the sticky bars; only on the page canvas does it carry the card shadow.
+   Ghost      .btn.ghost    no fill or border, t2 text; hover shows a soft fill (Cancel, Reset). .btn.quiet = ghost in red.
+   Link       .link, text links in content  deep blue text, underline on hover. Not a button: it goes somewhere. */
+body.v2 .btn { border-radius: var(--radius-pill); border: 1px solid var(--line-2); background: var(--surface); color: var(--t1); box-shadow: var(--shadow-card); }
+body.v2 .btn:hover { background: var(--surface); border-color: var(--line-3); color: var(--ink); }
+body.v2 .card .btn, body.v2 .dlg .btn, body.v2 .ed-bar .btn, body.v2 .pop .btn, body.v2 .qa .btn, body.v2 .tk-form .btn { box-shadow: none; }
+body.v2 .btn.primary { background: var(--midnight); border-color: var(--midnight); color: var(--on-dark); }
+body.v2 .btn.primary:hover { background: var(--deep); border-color: var(--deep); color: var(--on-dark); }
+body.v2 .btn.ghost, body.v2 .btn.quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--t2); }
+body.v2 .btn.ghost:hover { background: var(--hover); border-color: transparent; color: var(--ink); }
+body.v2 .btn.quiet { color: var(--danger); }
+body.v2 .btn:disabled, body.v2 .btn:disabled:hover, body.v2 .btn[aria-disabled="true"] { color: var(--t3); background: var(--field); border-color: var(--line); box-shadow: none; cursor: not-allowed; }
+body.v2 .btn.primary:disabled, body.v2 .btn.primary:disabled:hover { color: var(--on-dark); background: var(--primary-disabled); border-color: var(--primary-disabled); }
+body.v2 .link, body.v2 .rec-meta a, body.v2 .acc a, body.v2 .cp-in a, body.v2 .rel a { color: var(--deep); font-weight: 500; text-decoration: none; cursor: pointer; }
+body.v2 .link:hover, body.v2 .rec-meta a:hover, body.v2 .acc a:hover, body.v2 .cp-in a:hover, body.v2 .rel a:hover { text-decoration: underline; text-underline-offset: 3px; }

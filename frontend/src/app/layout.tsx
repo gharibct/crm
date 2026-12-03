@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import { Toaster } from "sonner";
+import { Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 
 import { APP_NAME, APP_TAGLINE } from "@/lib/app-config";
 import { QueryProvider } from "@/lib/api/query-provider";
+import { AppToaster } from "@/components/shell/app-toaster";
 import { GlobalMutationOverlay } from "@/components/shell/global-mutation-overlay";
 import { PageBannerNavigationListener } from "@/components/shell/page-banner-navigation-listener";
 
-const geistSans = Geist({
+const inter = Inter({
   variable: "--font-sans",
   subsets: ["latin"],
 });
@@ -38,30 +38,15 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full flex flex-col bg-canvas bg-fixed">
         <QueryProvider>
           {children}
           <GlobalMutationOverlay />
         </QueryProvider>
         <PageBannerNavigationListener />
-        <Toaster
-          position="top-center"
-          duration={3000}
-          style={{ "--width": "520px" } as React.CSSProperties}
-          toastOptions={{
-            classNames: {
-              toast:
-                "!gap-3 !rounded-xl !border-0 !px-6 !py-5 !text-base !font-medium !text-white !shadow-2xl",
-              title: "!text-base !font-semibold",
-              success: "!bg-emerald-800",
-              error: "!bg-red-800",
-              warning: "!bg-amber-700",
-              info: "!bg-slate-800",
-            },
-          }}
-        />
+        <AppToaster />
       </body>
     </html>
   );

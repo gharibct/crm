@@ -13,7 +13,7 @@ Load order matters: later items depend on earlier ones.
 | Roles | Administrator, Sales Head, Sales Manager, Salesperson, Presales, Delivery, Finance, Legal |
 | Sub-stages | 16 stages across Prospect / Lead / Opportunity, with probability, funnel code (L3/L2/L1/L0/L0-X/Lost) and colour |
 | Lookup lists | Loss reasons, activity types and purposes, lead sources, lead types, business categories, contributor roles, contact roles, account types, hold reasons, sales item categories, revenue streams, departments, task templates |
-| Classification headers | SBU (mandatory), Practice, Offering (depends on Practice), Technology, Vertical. No values yet |
+| Classification headers | SBU (mandatory), Practice, Offering (independent of Practice), Vertical. SBU, Practice, Service Offerings and the twelve Verticals seeded (company lists) |
 | Currencies | USD only (rate 1) |
 | App settings | Company name "My Company" (placeholder), current FY not set, inactivity 6 months, stale account 60 days |
 
@@ -29,13 +29,13 @@ Load order matters: later items depend on earlier ones.
 | 6 | **Geographies** | Code, name, Head (a user), description | Head sees everything in the geography. |
 | 7 | **Regions** | Code, name, parent geography, Head (a user), description | Each region belongs to one geography. |
 | 8 | **Sales teams** | Code, name, Manager (a user, mandatory), description, member list | Flat structure, no parent team. A user in one team gets the team set automatically on initiatives; a user in several must choose. |
-| 9 | **Classification values** | For SBU, Practice, Offering, Technology, Vertical: code, name, description, sort order. Offering values also need their linked Practice(s) | SBU must have values because it is mandatory on every Sales Initiative. A value with no link applies to every parent. |
+| 9 | **Classification values** | For SBU, Practice, Offering, Vertical: code, name, description, sort order | SBU must have values because it is mandatory on every Sales Initiative. Offering does not depend on Practice. |
 
 ## C. Needed for the dashboards to show meaning
 
 | # | Input | Fields to collect | Notes |
 |---|---|---|---|
-| 10 | **Targets** | FY, quarter (1 to 4), dimension (geography / region / salesperson / classification), the dimension value, target amount, currency | One target per value per quarter. Without them the forecast and attainment cards have no target to compare against. |
+| 10 | **Targets** | FY, month (1 to 12, 1 = the FY's first month), dimension (geography / region / salesperson / classification), the dimension value, target amount, currency | One target per value per month; quarters and the year are their sums (an annual figure can be split equally on the Sales Targets screen). Without them the forecast and attainment cards have no target to compare against. |
 | 11 | **Business-specific lookup values** | Any extra loss reasons, lead sources and so on | Optional additions to the seeded lists. |
 | 12 | **Stage rules (optional tuning)** | Probability, funnel code, "close date required", "business category required", "line items required" per sub-stage | Confirm the defaults with Sales leadership. |
 

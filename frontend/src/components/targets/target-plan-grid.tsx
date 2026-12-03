@@ -3,20 +3,20 @@
 import Link from "next/link";
 import { Pencil } from "lucide-react";
 
-import { attainmentTone } from "@/components/dashboard/shared/parts";
-import { Button } from "@/components/ui/button";
+import { GatedButton } from "@/components/forms/gated-button";
+import { SortTh, TD } from "@/components/shared/glass-kit";
 import type { Period } from "@/lib/api/config";
-import { initiativesHref } from "@/lib/api/initiatives";
-import type { PlanCell, PlanRow, TargetDimension } from "@/lib/api/targets";
+import { opportunitiesHref } from "@/lib/api/opportunities";
+import type { PlanQuarter, PlanRow, TargetDimension } from "@/lib/api/targets";
 import { formatMoney, formatPct } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
-const TH = "px-3 py-2.5 font-bold";
 
-/** Sales Initiative list of the Closed Won bookings behind a value's achievement (one quarter or the FY). */
+/** Opportunity list of the Closed Won bookings behind a value's achievement: one quarter ("Q2"), one FY
+ *  month ("M5") or, with null, the whole FY. */
 export function achievementHref(
   fyId: string,
-  quarter: number | null,
+  part: string | null,
   dimension: TargetDimension,
   valueId: string,
   classificationId?: string,
@@ -29,9 +29,9 @@ export function achievementHref(
         : dimension === "salesperson"
           ? { owner_id: valueId }
           : { cls: `${classificationId}:${valueId}` };
-  return initiativesHref({
+  return opportunitiesHref({
     state: "won",
-    closed_period: quarter ? `${fyId}|Q${quarter}` : fyId,
+    booked_period: part ? `${fyId}|${part}` : fyId, // L0 + L0-X booked in it (2026-12-03)
     ...dim,
   });
 }
@@ -46,61 +46,52 @@ export function quarterState(
   };
 }
 
-function Cell({
-  cell,
-  href,
-  started,
-  current,
-}: {
-  cell: PlanCell;
-  href: string;
-  started: boolean;
-  current: boolean;
-}) {
-  const ratio =
-    cell.achievement_pct === null ? null : cell.achievement_pct / 100;
+/** The design's attainment colours: green from 90%, amber from 50%, red below. */
+export function pctTone(pct: number | null) {
+  if (pct === null) return "text-ink-muted";
+  return pct >= 90 ? "text-success-strong" : pct >= 50 ? "text-warning" : "text-danger";
+}
+
+function Cell({ cell, href, started }: { cell: PlanQuarter; href: string; started: boolean }) {
+  const won = (
+    <Link href={href} className="hover:underline" title={`${cell.won_count} won`}>
+      {formatMoney(cell.achievement_usd)} won
+    </Link>
+  );
+  if (cell.target_value === null) {
+    return (
+      <>
+        <b className="block font-medium text-ink-muted">—</b>
+        <small className="mt-0.5 block truncate text-xs text-ink-muted">{cell.achievement_usd ? won : "No target"}</small>
+      </>
+    );
+  }
   return (
     <>
-      <div
-        className={cn(
-          "font-semibold tabular-nums",
-          cell.target_value === null ? "text-ink-muted" : "text-ink",
+      <b className="block font-medium text-ink tabular-nums">{formatMoney(cell.target_value, cell.currency ?? undefined)}</b>
+      <small className="mt-0.5 block truncate text-xs text-ink-muted tabular-nums">
+        {!started && !cell.achievement_usd ? (
+          "Not started"
+        ) : (
+          <>
+            {won}
+            {cell.achievement_pct !== null ? (
+              <>
+                {" · "}
+                <span className={cn("font-semibold", pctTone(cell.achievement_pct))}>{formatPct(cell.achievement_pct)}</span>
+              </>
+            ) : null}
+          </>
         )}
-      >
-        {cell.target_value === null
-          ? "—"
-          : formatMoney(cell.target_value, cell.currency ?? undefined)}
-      </div>
-      {!started && !cell.achievement_usd ? (
-        <div className="mt-0.5 text-[11px] text-ink-muted">Not started</div>
-      ) : (
-        <div className="mt-0.5 flex items-baseline gap-1.5 text-[11px] tabular-nums">
-          <Link
-            href={href}
-            className="text-ink-muted hover:underline"
-            title={`${cell.won_count} won`}
-          >
-            {formatMoney(cell.achievement_usd)} achieved
-          </Link>
-          {ratio !== null ? (
-            <span
-              className={cn(
-                "font-semibold",
-                attainmentTone(ratio, current ? 0 : 0.9),
-              )}
-            >
-              {formatPct(cell.achievement_pct)}
-              {current ? " so far" : ""}
-            </span>
-          ) : null}
-        </div>
-      )}
+      </small>
     </>
   );
 }
 
-/** The plan grid (read-only): one row per dimension value, each quarter's target with that value's bookings
- *  under it, the annual totals, and Edit, which opens the row drawer. */
+/** The plan grid (UX blue-glass redesign, targets.html): fixed layout, 64px rows, one row per dimension value with
+ *  each quarter's target (the sum of its months; months are planned in the row drawer) and what it has won (current
+ *  quarter shaded), the annual target, achieved, % and Edit.
+ *  The value's name opens the row drawer read-only; Edit opens it to plan. */
 export function TargetPlanGrid({
   rows,
   quarters,
@@ -118,108 +109,80 @@ export function TargetPlanGrid({
   valueHeader: string;
   onOpen: (row: PlanRow, edit: boolean) => void;
 }) {
+  const current = quarters.findIndex((q) => quarterState(q).current);
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-      <table className="w-full min-w-[1040px] border-collapse text-[13px]">
-        <thead>
-          <tr className="border-b border-table-head-border bg-table-head-bg text-left text-[11px] tracking-wide text-table-head-fg uppercase">
-            <th className={cn(TH, "pl-5")}>{valueHeader}</th>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[980px] table-fixed border-collapse text-sm">
+        <colgroup>
+          <col className="w-[16%]" />
+          {quarters.map((q) => (
+            <col key={q.key} className="w-[13.5%]" />
+          ))}
+          <col className="w-[11%]" />
+          <col className="w-[9%]" />
+          <col className="w-[5%]" />
+          <col className="w-[5%]" />
+        </colgroup>
+        <thead className="border-b border-line">
+          <tr>
+            <SortTh label={valueHeader} />
             {quarters.map((q, i) => (
-              <th key={q.key} className={TH}>
+              <th key={q.key} className="px-2.5 py-2.5 text-left text-xs font-medium whitespace-nowrap text-ink-muted">
                 Q{i + 1}
-                {quarterState(q).current ? " · now" : ""}
+                {i === current ? <span className="font-normal"> · now</span> : null}
               </th>
             ))}
-            <th className={cn(TH, "text-right")}>Annual target</th>
-            <th className={cn(TH, "text-right")}>Achieved</th>
-            <th className={cn(TH, "text-right")}>%</th>
-            <th className={cn(TH, "pr-5")}>
-              <span className="sr-only">Actions</span>
-            </th>
+            <SortTh label="Annual target" right />
+            <SortTh label="Achieved" right />
+            <SortTh label="%" right />
+            <th aria-label="Edit" />
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr
-              key={r.value_id}
-              className="border-t border-table-divider align-top text-ink hover:bg-table-row-hover"
-            >
-              <td className="py-3 pr-3 pl-5">
-                <button
-                  type="button"
-                  onClick={() => onOpen(r, false)}
-                  className="text-left font-semibold text-link hover:underline"
-                >
+            <tr key={r.value_id} className="last:[&>td]:border-b-0 hover:[&>td]:bg-brand-wash/70">
+              <td className={cn(TD, "h-16 py-2.5")}>
+                <button type="button" onClick={() => onOpen(r, false)} title={r.label} className="block max-w-full truncate text-left font-medium text-ink hover:text-link">
                   {r.label}
                 </button>
-                {r.sub ? (
-                  <div className="text-xs text-ink-muted">{r.sub}</div>
-                ) : null}
-                {!r.is_active ? (
-                  <div className="text-xs text-warning">Inactive</div>
+                {r.sub || !r.is_active ? (
+                  <div className="mt-0.5 truncate text-xs text-ink-muted">
+                    {r.sub}
+                    {!r.is_active ? <span className="text-warning">{r.sub ? " · " : ""}Inactive</span> : null}
+                  </div>
                 ) : null}
               </td>
               {r.quarters.map((c) => (
-                <td key={c.quarter} className="px-3 py-3">
+                <td key={c.quarter} className={cn(TD, "h-16 py-2.5 pr-1.5", c.quarter - 1 === current && "bg-surface-subtle")}>
                   <Cell
                     cell={c}
-                    href={achievementHref(
-                      fyId,
-                      c.quarter,
-                      dimension,
-                      r.value_id,
-                      classificationId,
-                    )}
-                    {...quarterState(quarters[c.quarter - 1])}
+                    href={achievementHref(fyId, `Q${c.quarter}`, dimension, r.value_id, classificationId)}
+                    started={quarterState(quarters[c.quarter - 1]).started}
                   />
                 </td>
               ))}
-              <td className="px-3 py-3 text-right font-semibold tabular-nums">
-                {r.annual_target_usd === null ? (
-                  <span className="text-ink-muted">—</span>
-                ) : (
-                  formatMoney(r.annual_target_usd)
-                )}
+              <td className={cn(TD, "h-16 py-2.5 text-right tabular-nums")}>
+                {r.annual_target_usd === null ? <b className="font-medium text-ink-muted">No target</b> : <b className="font-medium text-ink">{formatMoney(r.annual_target_usd)}</b>}
               </td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                <Link
-                  href={achievementHref(
-                    fyId,
-                    null,
-                    dimension,
-                    r.value_id,
-                    classificationId,
-                  )}
-                  className="hover:underline"
-                >
+              <td className={cn(TD, "h-16 py-2.5 text-right tabular-nums text-ink-body")}>
+                <Link href={achievementHref(fyId, null, dimension, r.value_id, classificationId)} className="hover:underline">
                   {formatMoney(r.annual_achievement_usd)}
                 </Link>
               </td>
-              <td
-                className={cn(
-                  "px-3 py-3 text-right font-bold tabular-nums",
-                  attainmentTone(
-                    r.achievement_pct === null ? null : r.achievement_pct / 100,
-                    0,
-                  ),
-                )}
-              >
-                {formatPct(r.achievement_pct)}
+              <td className={cn(TD, "h-16 py-2.5 text-right font-semibold tabular-nums", pctTone(r.achievement_pct))}>
+                {r.achievement_pct === null ? "—" : formatPct(r.achievement_pct)}
               </td>
-              <td className="py-2 pr-5 pl-3 text-right">
-                <Button
+              <td className={cn(TD, "h-16 py-2.5 text-right")}>
+                <GatedButton
                   variant="outline"
-                  size="sm"
-                  disabled={!r.can_edit}
-                  title={
-                    r.can_edit
-                      ? `Edit ${r.label} targets`
-                      : "Your role cannot plan this target."
-                  }
+                  size="icon"
+                  reason={r.can_edit ? null : "Your role cannot plan this target."}
                   onClick={() => onOpen(r, true)}
+                  aria-label={`Edit targets for ${r.label}`}
+                  title="Edit targets"
                 >
-                  <Pencil className="size-3.5" /> Edit
-                </Button>
+                  <Pencil className="size-4" />
+                </GatedButton>
               </td>
             </tr>
           ))}

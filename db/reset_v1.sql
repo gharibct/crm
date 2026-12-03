@@ -23,7 +23,7 @@ DROP TABLE IF EXISTS tasks, activities, target_dimension_values, targets,
 \ir tables/05_configuration.sql
 \ir tables/06_sales_structure.sql
 \ir tables/07_accounts_contacts.sql
-\ir tables/08_sales_initiatives.sql
+\ir tables/08_leads_opportunities.sql
 \ir tables/09_customer_orders.sql
 \ir tables/10_targets.sql
 \ir tables/11_activities_tasks.sql

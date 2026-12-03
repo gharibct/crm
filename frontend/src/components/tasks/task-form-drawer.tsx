@@ -5,9 +5,9 @@ import * as React from "react";
 import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { ButtonSpinner, Field, Segmented } from "@/components/forms/form-primitives";
-import { InitiativeCombo } from "@/components/forms/initiative-combo";
+import { LeadCombo } from "@/components/forms/lead-combo";
+import { OpportunityCombo } from "@/components/forms/opportunity-combo";
 import { ResourcePicker } from "@/components/forms/resource-picker";
-import { StatusBadge } from "@/components/forms/status-badge";
 import { HistoryPanel } from "@/components/shared/history-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,14 +18,16 @@ import { TASK_STATUSES, useCreateTask, useUpdateTask, type Task, type TaskPayloa
 import { isoDaysFromToday } from "@/lib/format-date";
 import { usePageBanner } from "@/stores/page-banner";
 import { DuePresets, TaskTemplateChips, UsualAssigneeHint } from "./task-form-parts";
+import { TaskStatusChip } from "./task-status-chip";
 
 // The one Task drawer (decision 2026-11-04, design sales-activities-tasks/TaskForm). Any page
-// opens it with its context set: an initiative, an account, or a source activity.
+// opens it with its context set: a lead, an opportunity, an account, or a source activity.
 export type TaskPreset = {
   account_id?: string;
   account_name?: string;
-  initiative_id?: string;
-  initiative_label?: string;
+  lead_id?: string;
+  opportunity_id?: string;
+  record_label?: string;
   source_activity_id?: string;
   source_label?: string;
 };
@@ -33,7 +35,7 @@ export type TaskPreset = {
 export function TaskFormDrawer({ open, task, preset, onClose }: { open: boolean; task: Task | null; preset?: TaskPreset; onClose: () => void }) {
   return (
     <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <SheetContent className="lg:w-[44%]">{open ? <TaskForm key={task?.id ?? "new"} task={task} preset={preset} onClose={onClose} /> : null}</SheetContent>
+      <SheetContent className="rounded-l-panel border-surface shadow-panel sm:w-[520px] lg:w-[520px]">{open ? <TaskForm key={task?.id ?? "new"} task={task} preset={preset} onClose={onClose} /> : null}</SheetContent>
     </Sheet>
   );
 }
@@ -52,10 +54,11 @@ function TaskForm({ task, preset, onClose }: { task: Task | null; preset?: TaskP
     status: (task?.status ?? "Not Started") as TaskStatus,
     closing_note: "",
     account_id: task?.account_id ?? preset?.account_id ?? null,
-    initiative_id: task?.initiative_id ?? preset?.initiative_id ?? null,
+    lead_id: task?.lead_id ?? preset?.lead_id ?? null,
+    opportunity_id: task?.opportunity_id ?? preset?.opportunity_id ?? null,
   });
   const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }));
-  const [changing, setChanging] = React.useState(!task && !preset?.source_activity_id && !preset?.initiative_id && !preset?.account_id);
+  const [changing, setChanging] = React.useState(!task && !preset?.source_activity_id && !preset?.opportunity_id && !preset?.lead_id && !preset?.account_id);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
   const closed = !!task && (task.status === "Completed" || task.status === "Cancelled");
@@ -89,7 +92,7 @@ function TaskForm({ task, preset, onClose }: { task: Task | null; preset?: TaskP
       create.mutate(
         {
           title: d.title.trim(), description: d.description || null, assignee_id: d.assignee_id!, due_date: d.due_date,
-          account_id: d.account_id, initiative_id: d.initiative_id, source_activity_id: preset?.source_activity_id ?? null,
+          account_id: d.account_id, lead_id: d.lead_id, opportunity_id: d.opportunity_id, source_activity_id: preset?.source_activity_id ?? null,
         },
         { onSuccess: (t) => { banner.showSuccess(`${t.code} assigned to ${t.assignee_name}.`); onClose(); }, onError }
       );
@@ -97,40 +100,54 @@ function TaskForm({ task, preset, onClose }: { task: Task | null; preset?: TaskP
   };
 
   const contextLabel = task
-    ? task.initiative_label || task.account_name
-    : (d.initiative_id && d.initiative_id === preset?.initiative_id ? preset.initiative_label : undefined) ?? (d.account_id === preset?.account_id ? preset?.account_name : undefined);
+    ? task.record_label || task.account_name
+    : ((d.opportunity_id && d.opportunity_id === preset?.opportunity_id) || (d.lead_id && d.lead_id === preset?.lead_id) ? preset?.record_label : undefined) ?? (d.account_id === preset?.account_id ? preset?.account_name : undefined);
   const sourceLabel = task?.source_activity_label || preset?.source_label;
   const editable = full && !closed;
+  // Its opportunity is closed: nothing on the task changes, details and files included (decision 2026-12-03).
+  const frozen = !!task?.locked_reason;
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-      <SheetHeader>
-        <SheetTitle>{task ? `Edit task ${task.code}` : "New task"}</SheetTitle>
-        <SheetDescription>
+      {/* Header of the redesign's side panel (`.drill`): kind, title, then status chips and who assigned it. */}
+      <SheetHeader className="gap-0 px-6 pt-6 pb-4">
+        <p className="text-xs text-ink-muted">{task ? task.code : "Tasks"}</p>
+        <SheetTitle className="mt-1 mb-1 pr-8 text-xl font-medium tracking-tight">{task ? task.title : "New task"}</SheetTitle>
+        <SheetDescription asChild={!!task} className="text-xs">
           {task ? (
-            <span className="flex items-center gap-2">
-              <StatusBadge value={task.status} /> {task.is_overdue ? <StatusBadge value="Overdue" /> : null} Assigned by {task.assigned_by_name}
-            </span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <TaskStatusChip status={task.status} />
+              {task.is_overdue ? <span className="inline-flex h-5 items-center rounded-badge bg-danger-soft px-[7px] text-2xs font-semibold text-danger">Overdue</span> : null}
+              <span>
+                {task.code} · assigned by {task.assigned_by_name}
+              </span>
+            </div>
           ) : (
-            "Anyone can get a task: Sales, Presales, Delivery, Finance or Legal. They get a notification."
+            "Follow-ups for anyone: Sales, Presales, Delivery, Finance, Legal. They get a notification."
           )}
         </SheetDescription>
       </SheetHeader>
       <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
+        {frozen ? (
+          <p className="rounded-lg border border-warning-border bg-warning-soft p-3 text-xs text-warning-strong">{task?.locked_reason}</p>
+        ) : null}
         {changing ? (
           <div className="grid grid-cols-1 gap-4 rounded-lg border border-line p-3 sm:grid-cols-2">
             <Field label="Account" hint="Optional.">
-              <AccountCombo value={d.account_id} onChange={(id) => set({ account_id: id, initiative_id: null })} selectableOnly={false} initialLabel={d.account_id === preset?.account_id ? preset?.account_name : undefined} />
+              <AccountCombo value={d.account_id} onChange={(id) => set({ account_id: id, lead_id: null, opportunity_id: null })} selectableOnly={false} initialLabel={d.account_id === preset?.account_id ? preset?.account_name : undefined} />
             </Field>
-            <Field label="Sales Initiative" hint="Optional; sets the account.">
-              <InitiativeCombo value={d.initiative_id} onChange={(id) => set({ initiative_id: id })} accountId={d.account_id} initialLabel={d.initiative_id === preset?.initiative_id ? preset?.initiative_label : undefined} />
+            <Field label="Opportunity" hint="Optional; sets the account.">
+              <OpportunityCombo value={d.opportunity_id} onChange={(id) => set({ opportunity_id: id, lead_id: id ? null : d.lead_id })} accountId={d.account_id} initialLabel={d.opportunity_id === preset?.opportunity_id ? preset?.record_label : undefined} />
+            </Field>
+            <Field label="Lead" hint="Optional, instead of an opportunity; sets the account.">
+              <LeadCombo value={d.lead_id} onChange={(id) => set({ lead_id: id, opportunity_id: id ? null : d.opportunity_id })} accountId={d.account_id} initialLabel={d.lead_id === preset?.lead_id ? preset?.record_label : undefined} />
             </Field>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-brand-border-soft bg-brand-wash px-3 py-2 text-sm">
-            <span className="text-slate-500">For</span>
-            <span className="font-semibold text-slate-900">{contextLabel || "no account or initiative"}</span>
-            {sourceLabel ? <span className="text-slate-500">· from {sourceLabel}</span> : null}
+            <span className="text-ink-muted">For</span>
+            <span className="font-semibold text-ink">{contextLabel || "no account, lead or opportunity"}</span>
+            {sourceLabel ? <span className="text-ink-muted">· from {sourceLabel}</span> : null}
             {!task && !preset?.source_activity_id ? (
               <Button type="button" variant="link" className="ml-auto h-auto p-0" onClick={() => setChanging(true)}>Change</Button>
             ) : null}
@@ -171,29 +188,32 @@ function TaskForm({ task, preset, onClose }: { task: Task | null; preset?: TaskP
           </Field>
         ) : closed && task?.closing_note ? (
           <Field label={task.status === "Cancelled" ? "Why it was cancelled" : "Outcome"}>
-            <p className="text-sm whitespace-pre-wrap text-slate-700">{task.closing_note}</p>
+            <p className="text-sm whitespace-pre-wrap text-ink-body">{task.closing_note}</p>
           </Field>
         ) : null}
 
         <Field label="Details" htmlFor="task-desc" hint="Optional: context, progress notes.">
-          <Textarea id="task-desc" rows={3} value={d.description} onChange={(e) => set({ description: e.target.value })} />
+          <Textarea id="task-desc" rows={3} value={d.description} disabled={frozen} onChange={(e) => set({ description: e.target.value })} />
         </Field>
 
         {task ? (
-          <div className="space-y-4 border-t border-slate-100 pt-4">
-            <AttachmentsPanel entityType="task" entityId={task.id} />
+          <div className="space-y-4 border-t border-line-soft pt-4">
+            <AttachmentsPanel entityType="task" entityId={task.id} readOnly={frozen} />
             <div>
-              <h3 className="mb-2 text-sm font-bold text-slate-900">History</h3>
+              <h3 className="mb-2 text-sm font-bold text-ink">History</h3>
               <HistoryPanel entityType="task" entityId={task.id} />
             </div>
           </div>
         ) : null}
       </div>
-      <SheetFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
+      {/* UX DESIGN.md (2026-11-23): right-aligned, Cancel then the primary action last. */}
+      <SheetFooter className="gap-2">
+        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+          Cancel
+        </Button>
         <Button type="submit" disabled={pending || (!!task && !task.can_edit && !task.can_progress)}>
           {pending ? <ButtonSpinner /> : null}
-          {task ? "Save changes" : "Assign task"}
+          {task ? "Save" : "Create task"}
         </Button>
       </SheetFooter>
     </form>

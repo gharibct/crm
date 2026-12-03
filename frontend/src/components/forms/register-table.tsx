@@ -36,6 +36,7 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
   onRowClick,
   headerClassName,
   pageSize,
+  className,
 }: {
   items: T[];
   columns: RegisterColumn<T>[];
@@ -48,6 +49,8 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
   headerClassName?: string;
   // When set, rows are paginated client-side with a PaginationBar below the grid.
   pageSize?: number;
+  // Wrapper override, e.g. no border of its own when the table sits edge to edge inside a glass card.
+  className?: string;
 }) {
   const showActions = !!(onEdit || onDelete);
   const [pendingDelete, setPendingDelete] = React.useState<T | null>(null);
@@ -57,12 +60,12 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
   const visibleItems = pageSize ? items.slice(effectiveSkip, effectiveSkip + pageSize) : items;
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-table-border">
+    <div className={cn("overflow-x-auto rounded-lg border border-table-border", className)}>
       <table className="w-full text-sm">
         <thead>
           <tr
             className={cn(
-              "border-b border-table-head-border bg-table-head-bg text-left text-xs font-bold tracking-wide text-table-head-fg uppercase",
+              "text-left",
               headerClassName
             )}
           >
@@ -94,7 +97,7 @@ export function RegisterTable<T extends { id: string } & Record<string, unknown>
                 data-row-key={item.id}
                 onClick={onRowClick ? () => onRowClick(item) : undefined}
                 className={cn(
-                  "bg-white even:bg-table-row-alt hover:bg-table-row-hover",
+                  "bg-surface even:bg-table-row-alt hover:bg-table-row-hover",
                   onRowClick && "cursor-pointer"
                 )}
               >

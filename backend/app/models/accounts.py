@@ -1,9 +1,9 @@
 """Accounts and Contacts. See db/tables/07_accounts_contacts.sql."""
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -34,6 +34,11 @@ class Account(Base, UUIDPrimaryKey, TimestampColumns):
     engagement_status: Mapped[str]  # schemas.enums.EngagementStatus
     last_interaction_date: Mapped[date | None]
     verified_customer_since: Mapped[date | None]
+    # Imported lead-company stubs: kept (leads point at them) but out of every register, count and lookup.
+    is_hidden: Mapped[bool] = mapped_column(default=False)
+    # Approval workflow: when it was last sent for approval, and the reviewer's last remark (why it was sent back).
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    review_remarks: Mapped[str | None] = mapped_column(default=None)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
 
 

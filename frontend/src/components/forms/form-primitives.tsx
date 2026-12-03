@@ -26,10 +26,10 @@ export function SectionCard({
   aside?: React.ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-line bg-white p-8 shadow-card">
+    <section className="rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)] p-8">
       <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-3 text-xl font-bold text-slate-900">
-          <Icon className="size-5 text-slate-700" />
+        <h2 className="flex items-center gap-3 text-xl font-bold text-ink">
+          <Icon className="size-5 text-ink-body" />
           {title}
         </h2>
         {aside}
@@ -68,7 +68,7 @@ export function Field({
       <div className="flex items-center justify-between">
         <Label
           htmlFor={htmlFor}
-          className="text-sm font-bold tracking-wide text-slate-800"
+          className="text-sm font-bold tracking-wide text-ink"
         >
           {label}
           {required ? (
@@ -85,7 +85,7 @@ export function Field({
       {error ? (
         <p className="mt-1.5 text-xs font-medium text-red-600">{error}</p>
       ) : hint ? (
-        <p className="mt-1.5 text-xs text-slate-400 italic">{hint}</p>
+        <p className="mt-1.5 text-xs text-field-placeholder italic">{hint}</p>
       ) : null}
     </div>
   );
@@ -93,7 +93,7 @@ export function Field({
 
 export function MandatoryBadge() {
   return (
-    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold tracking-wider text-slate-600 uppercase">
+    <span className="rounded bg-line-soft px-2 py-0.5 text-2xs font-bold tracking-wider text-ink-body uppercase">
       Mandatory
     </span>
   );
@@ -120,11 +120,11 @@ export function FieldInfoButton({
           Explain
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-96 text-xs text-slate-600">
+      <PopoverContent className="w-96 text-xs text-ink-body">
         <dl className="flex flex-col gap-3">
           {entries.map((entry) => (
             <div key={entry.label}>
-              <dt className="w-fit rounded-full bg-label-pill px-2.5 py-0.5 text-[11px] font-bold text-white">
+              <dt className="w-fit rounded-full bg-label-pill px-2.5 py-0.5 text-2xs font-bold text-white">
                 {entry.label}
               </dt>
               <dd className="mt-1">
@@ -148,7 +148,7 @@ export function FieldInfoButton({
 
 export function AutoBadge({ label = "Auto" }: { label?: string }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+    <span className="inline-flex items-center gap-1 rounded bg-line-soft px-2 py-0.5 text-2xs font-bold tracking-wider text-ink-muted uppercase">
       <Lock className="size-2.5" />
       {label}
     </span>
@@ -175,7 +175,7 @@ export function Segmented<T extends string>({
       role="radiogroup"
       aria-disabled={disabled || undefined}
       className={cn(
-        "inline-flex h-11 items-center gap-1 rounded-lg border border-field-border bg-field-bg p-1",
+        "inline-flex h-10 items-center gap-1 rounded-control border border-glass-line bg-glass p-1",
         disabled && "border-field-disabled-border bg-field-disabled-bg",
         className
       )}
@@ -192,10 +192,10 @@ export function Segmented<T extends string>({
             "h-full rounded-md px-4 text-sm font-semibold whitespace-nowrap transition-colors",
             disabled && "cursor-not-allowed",
             value === option.value
-              ? (activeClassName ?? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200")
+              ? (activeClassName ?? "bg-brand text-white")
               : disabled
-                ? "text-slate-400"
-                : "text-slate-500 hover:text-slate-800"
+                ? "text-field-placeholder"
+                : "text-ink-muted hover:text-ink"
           )}
         >
           {option.label}

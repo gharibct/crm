@@ -4,7 +4,6 @@ import * as React from "react";
 import { Download, Loader2, Paperclip, Trash2, Upload } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
-import { EmptyState } from "@/components/forms/empty-state";
 import { GatedButton } from "@/components/forms/gated-button";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
@@ -56,19 +55,22 @@ const TILE: Record<string, string> = {
 
 // Drop-in file list + uploader for any entity that registered with the backend
 // attachments service. Uploads happen immediately, so the entity must already
-// exist (render it only for a saved record). `readOnly` hides upload and remove.
+// exist (render it only for a saved record). `readOnly` hides upload and remove; `removeLock` keeps upload but
+// disables remove with that reason (e.g. a Closed Won opportunity).
 // `variant="full"` is the redesign 2026-11 layout for detail-page tabs (drop zone,
 // file-type filter, file tiles); "compact" suits drawers.
 export function AttachmentsPanel({
   entityType,
   entityId,
   readOnly = false,
+  removeLock = null,
   variant = "compact",
   description,
 }: {
   entityType: string;
   entityId: string;
   readOnly?: boolean;
+  removeLock?: string | null;
   variant?: "compact" | "full";
   // Full layout only: one line under the heading.
   description?: string;
@@ -81,7 +83,8 @@ export function AttachmentsPanel({
   const [removing, setRemoving] = React.useState<Attachment | null>(null);
 
   const removeReason = (a: Attachment): string | null =>
-    !me || (a.uploaded_by !== me.id && !OVERSIGHT.includes(me.role.code)) ? REMOVE_REASON : null;
+    removeLock ??
+    (!me || (a.uploaded_by !== me.id && !OVERSIGHT.includes(me.role.code)) ? REMOVE_REASON : null);
 
   const uploadFiles = async (files: File[]) => {
     for (const file of files) {
@@ -160,7 +163,7 @@ function CompactLayout({ query, readOnly, uploading, removingPending, uploadFile
   return (
     <section aria-label="Attachments" className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 text-sm font-bold tracking-wide text-slate-800">
+        <h3 className="flex items-center gap-2 text-sm font-bold tracking-wide text-ink">
           <Paperclip className="size-4" />
           Attachments
         </h3>
@@ -178,15 +181,15 @@ function CompactLayout({ query, readOnly, uploading, removingPending, uploadFile
       {isError ? (
         <p className="text-sm text-red-600">{errorMessage(error, "Could not load attachments.")}</p>
       ) : isPending ? (
-        <p className="text-sm text-slate-500">Loading…</p>
+        <p className="text-sm text-ink-muted">Loading…</p>
       ) : attachments.length === 0 ? (
-        <p className="text-sm text-slate-500">No attachments.</p>
+        <p className="text-sm text-ink-muted">No attachments.</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-slate-100 text-sm text-slate-700">
+        <ul className="flex flex-col divide-y divide-line-soft text-sm text-ink-body">
           {attachments.map((a) => (
             <li key={a.id} className="flex items-center gap-3 py-2.5">
               <span className="min-w-0 flex-1 truncate">{a.file_name}</span>
-              <span className="text-xs text-slate-400">{formatFileSize(a.file_size)}</span>
+              <span className="text-xs text-field-placeholder">{formatFileSize(a.file_size)}</span>
               <button type="button" onClick={() => onOpen(a)} className="font-semibold text-link hover:underline">
                 View
               </button>
@@ -196,7 +199,7 @@ function CompactLayout({ query, readOnly, uploading, removingPending, uploadFile
                   aria-label={`Remove ${a.file_name}`}
                   disabled={removingPending}
                   onClick={() => onRemove(a)}
-                  className="text-slate-400 hover:text-red-600"
+                  className="text-field-placeholder hover:text-red-600"
                 >
                   <Trash2 className="size-4" />
                 </button>
@@ -248,16 +251,16 @@ function FullLayout({
 
   const chip = (on: boolean) =>
     cn(
-      "h-7.5 rounded-full border px-3 text-[13px] font-semibold",
-      on ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink-body hover:border-field-hover-border"
+      "inline-flex h-8 items-center gap-[7px] rounded-pill border px-3.5 text-sm",
+      on ? "border-brand bg-brand font-semibold text-white" : "border-line bg-glass-soft text-ink-body hover:text-ink"
     );
 
   return (
-    <section aria-label="Attachments" className="flex flex-col gap-3.5 rounded-xl border border-line bg-surface px-5 pt-4 pb-5">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+    <section aria-label="Attachments" className="flex flex-col gap-4 rounded-card border border-glass-line bg-glass-card p-5 shadow-card backdrop-blur-[var(--blur-card)] sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-semibold text-ink">Attachments</h2>
-          {description ? <p className="text-xs text-ink-muted">{description}</p> : null}
+          <h2 className="text-md font-semibold text-ink">Attachments</h2>
+          {description ? <p className="mt-1 text-xs text-ink-muted">{description}</p> : null}
         </div>
         {attachments.length > 0 ? (
           <div role="group" aria-label="Filter by file type" className="flex flex-wrap gap-1.5">
@@ -283,22 +286,22 @@ function FullLayout({
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           className={cn(
-            "flex cursor-pointer items-center justify-center gap-2.5 rounded-[10px] border-2 border-dashed p-4.5 text-sm text-brand-dark",
-            dragging ? "border-brand bg-brand-soft" : "border-brand-border bg-brand-wash",
+            "grid cursor-pointer place-items-center gap-1.5 rounded-tile border-[1.5px] border-dashed px-4 py-8 text-center text-sm text-ink-muted transition-colors hover:border-forecast-commit hover:text-forecast-commit",
+            dragging ? "border-forecast-commit bg-info-soft text-forecast-commit" : "border-table-header-border bg-field-disabled-bg",
             uploading && "cursor-wait opacity-75"
           )}
         >
-          {uploading ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Upload className="size-5" aria-hidden />}
-          <span>
-            {uploading ? (
-              <b>Uploading…</b>
-            ) : (
-              <>
-                <b>Drop files here</b> or <span className="underline">browse</span>
-                <span className="text-ink-muted"> · PDF, Word, Excel, PowerPoint, CSV, text or images</span>
-              </>
-            )}
-          </span>
+          {uploading ? <Loader2 className="size-[22px] animate-spin" aria-hidden /> : <Upload className="size-[22px]" aria-hidden />}
+          {uploading ? (
+            <b className="font-medium text-forecast-commit">Uploading…</b>
+          ) : (
+            <>
+              <span>
+                Drop files here or <b className="font-medium text-forecast-commit">browse</b>
+              </span>
+              <small className="text-xs">PDF, Word, Excel, PowerPoint, CSV, text or images</small>
+            </>
+          )}
           <input id={inputId} type="file" multiple accept={ATTACHMENT_ACCEPT} className="sr-only" disabled={uploading} onChange={onPick} />
         </label>
       )}
@@ -308,29 +311,29 @@ function FullLayout({
       ) : query.isError ? (
         <QueryErrorState error={query.error} onRetry={() => query.refetch()} />
       ) : shown.length === 0 ? (
-        <EmptyState>
+        <p className="px-3 pt-1 pb-2 text-center text-sm text-ink-muted">
           {attachments.length === 0
             ? "No attachments yet."
             : `No ${KINDS.find((k) => k.kind === kind)?.label.toLowerCase()} attached.`}
-        </EmptyState>
+        </p>
       ) : (
-        <ul className="overflow-hidden rounded-[10px] border border-line">
+        <ul>
           {shown.map((a) => {
             const ext = extOf(a.file_name);
             const reason = removeReason(a);
             return (
-              <li key={a.id} className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line-soft px-3 py-2.5 first:border-t-0">
+              <li key={a.id} className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3 first:border-t-0 first:pt-0">
                 <span
                   aria-hidden
                   className={cn(
-                    "flex size-10 items-center justify-center rounded-lg text-[10px] font-bold uppercase",
+                    "flex size-10 items-center justify-center rounded-control text-2xs font-semibold uppercase",
                     TILE[ext] ?? "bg-brand-soft text-brand-dark"
                   )}
                 >
                   {ext || "file"}
                 </span>
                 <span className="min-w-0">
-                  <button type="button" onClick={() => onOpen(a)} className="block max-w-full truncate text-left font-semibold text-ink hover:underline">
+                  <button type="button" onClick={() => onOpen(a)} className="block max-w-full truncate text-left text-sm font-medium text-ink hover:underline">
                     {a.file_name}
                   </button>
                   <span className="block text-xs text-ink-muted tabular-nums">

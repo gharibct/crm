@@ -4,29 +4,31 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import PaginationParams, get_current_user, pagination_params, require_role
+from app.api.deps import PaginationParams, get_current_user, pagination_params, require_permission
 from app.core.db import get_db
 from app.core.security import hash_password
-from app.crud.audit import record_audit
+from app.crud.audit import diff, record_audit
 from app.crud.users import role_crud, user_crud
+from app.core.permissions import PERMISSIONS
+from app.models.access import RolePermission
 from app.models.users import Role, User
 from app.schemas.common import Page
-from app.schemas.enums import RoleCode
-from app.schemas.users import PasswordSet, RoleRead, UserCreate, UserRead, UserUpdate
+from app.schemas.enums import UserType
+from app.schemas.users import PasswordSet, UserCreate, UserRead, UserUpdate
+from app.services import access as access_svc
+from app.services import opportunities as opp_svc
 
 router = APIRouter()
 
-_admin_only = [Depends(require_role(RoleCode.ADMIN))]
+_admin_only = [Depends(require_permission("admin.users"))]
 
 # Max ids resolvable in one `?ids=` call: a list page shows at most a few dozen
 # rows, so this is a generous defensive cap, not a real limit.
 _MAX_RESOLVE_IDS = 200
 
-
-@router.get("/roles", response_model=list[RoleRead], tags=["Users"])
-async def list_roles(db: AsyncSession = Depends(get_db)):
-    items, _ = await role_crud.list(db, limit=200, order_by=Role.name)
-    return items
+# Fields that decide data visibility: a change rebuilds effective access (services/access.py) and is audited
+# with previous / new values.
+_ACCESS_FIELDS = ("role_id", "is_active", "user_type", "sales_org_id", "reports_to_id", "visibility_profile_id")
 
 
 # User list stays readable by every authenticated caller: owner/assignee pickers
@@ -36,8 +38,20 @@ async def list_roles(db: AsyncSession = Depends(get_db)):
 async def list_users(
     search: str | None = Query(default=None, description="ILIKE over full_name, email, ldap_username."),
     is_active: bool | None = Query(default=None),
-    role_code: list[RoleCode] | None = Query(
+    role_code: list[str] | None = Query(
         default=None, description="Repeatable; a user matches if their role is any of the given codes."
+    ),
+    user_type: UserType | None = Query(default=None),
+    permission: str | None = Query(
+        default=None,
+        description="Users whose role grants this permission, e.g. opportunity.create: who can own opportunities, "
+        "whatever their user type (a CRM Admin creating opportunities is an owner too).",
+    ),
+    sales_org_id: UUID | None = Query(default=None, description="Sales Users of this organization."),
+    hierarchy_candidate_for: UUID | None = Query(
+        default=None,
+        description="Users who can be added to this organization's hierarchy: unclassified users and Sales Users "
+        "of other organizations (Corporate Users are reclassified in User Management).",
     ),
     ids: str | None = Query(
         default=None, description="Comma-separated user UUIDs; returns exactly those, ignoring search/paging."
@@ -61,7 +75,23 @@ async def list_users(
         if is_active is not None:
             conditions.append(User.is_active.is_(is_active))
         if role_code:
-            conditions.append(User.role_id.in_(select(Role.id).where(Role.code.in_([c.value for c in role_code]))))
+            conditions.append(User.role_id.in_(select(Role.id).where(Role.code.in_(role_code))))
+        if user_type is not None:
+            conditions.append(User.user_type == user_type.value)
+        if permission is not None:
+            if permission not in PERMISSIONS:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown permission: {permission}")
+            conditions.append(
+                User.role_id.in_(select(RolePermission.role_id).where(RolePermission.permission_code == permission))
+            )
+        if sales_org_id is not None:
+            conditions.append(User.sales_org_id == sales_org_id)
+        if hierarchy_candidate_for is not None:
+            conditions.append(or_(
+                User.user_type.is_(None),
+                (User.user_type == UserType.SALES.value)
+                & or_(User.sales_org_id.is_(None), User.sales_org_id != hierarchy_candidate_for),
+            ))
 
     total = (await db.execute(select(func.count()).select_from(User).where(*conditions))).scalar_one()
     stmt = select(User).where(*conditions).order_by(User.full_name)
@@ -79,14 +109,19 @@ async def get_user(user_id: UUID, db: AsyncSession = Depends(get_db)):
     return obj
 
 
+async def _check_role(db: AsyncSession, role_id: UUID, current: UUID | None = None) -> None:
+    role = await role_crud.get(db, role_id)
+    if role is None or (not role.is_active and role_id != current):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Select an active role.")
+
+
 @router.post(
     "/users", response_model=UserRead, status_code=status.HTTP_201_CREATED, dependencies=_admin_only, tags=["Users"]
 )
 async def create_user(
     payload: UserCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    if await role_crud.get(db, payload.role_id) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown role_id")
+    await _check_role(db, payload.role_id)
     duplicate = await db.execute(
         select(User.id).where(
             or_(
@@ -97,10 +132,15 @@ async def create_user(
     )
     if duplicate.first() is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "A user with that email or username already exists.")
+    await access_svc.validate_user_access(
+        db, None, user_type=payload.user_type, sales_org_id=payload.sales_org_id,
+        reports_to_id=payload.reports_to_id, visibility_profile_id=payload.visibility_profile_id,
+    )
     obj = await user_crud.create(db, payload)
+    await access_svc.rebuild_effective_access(db)
     await record_audit(
         db, user_id=current_user.id, action="user.create", entity_type="user", entity_id=obj.id,
-        details={"email": obj.email},
+        details={"email": obj.email, **{f: str(getattr(obj, f)) for f in _ACCESS_FIELDS if getattr(obj, f) is not None}},
     )
     return obj
 
@@ -120,27 +160,35 @@ async def update_user(
     for required in ("full_name", "email", "role_id", "is_active"):
         if required in changes and changes[required] is None:
             changes.pop(required)
-    if "role_id" in changes and await role_crud.get(db, changes["role_id"]) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown role_id")
+    if "role_id" in changes:
+        await _check_role(db, changes["role_id"], obj.role_id)
     if "email" in changes:
         clash = await db.execute(
             select(User.id).where(func.lower(User.email) == changes["email"].lower(), User.id != obj.id)
         )
         if clash.first() is not None:
             raise HTTPException(status.HTTP_409_CONFLICT, "A user with that email already exists.")
-    # An admin must not be able to lock themselves out of the admin screen.
+    # An administrator must not be able to lock themselves out of the user screen.
     if obj.id == current_user.id and (
         changes.get("is_active") is False or changes.get("role_id", obj.role_id) != obj.role_id
     ):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "You cannot deactivate yourself or change your own role."
         )
-    # Role changes are the hook for side effects (e.g. clearing role-specific
-    # allocations); add them here, not in the generic CRUD layer.
+    proposed = {f: changes.get(f, getattr(obj, f)) for f in ("user_type", "sales_org_id", "reports_to_id", "visibility_profile_id")}
+    if any(f in changes for f in proposed):
+        await access_svc.validate_user_access(db, obj, **proposed)
+    delta = diff(obj, changes)
     obj = await user_crud.update(db, obj, UserUpdate(**changes))
+    if set(delta) & set(_ACCESS_FIELDS):
+        # Same transaction as the change: access removal takes effect when this request commits.
+        await access_svc.rebuild_effective_access(db)
+    if changes.get("is_active") is False and delta.get("is_active"):
+        # Their open opportunities go on hold in the same transaction (no live deal without an active owner).
+        await opp_svc.park_for_inactive_owner(db, obj.id, current_user.id)
     await record_audit(
         db, user_id=current_user.id, action="user.update", entity_type="user", entity_id=obj.id,
-        details={"fields": sorted(changes)},
+        details={"changes": delta},
     )
     return obj
 

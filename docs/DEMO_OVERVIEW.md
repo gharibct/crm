@@ -167,7 +167,7 @@ A **Sales Initiative** is one deal. Key features, in the order they are shown:
 
 **Pipeline and Forecast**
 - Open pipeline, weighted pipeline (value × win chance), number of open opportunities. On-hold and discontinued deals are excluded.
-- Charts: Sales Funnel, deals by stage, forecast by quarter, pipeline ageing (0-30, 31-60, 61-90, over 90 days), pipeline by team, top opportunities.
+- Charts: Sales Funnel, deals by stage, forecast by quarter, pipeline ageing (0-30, 31-60, 61-90, over 90 days), pipeline by sales owner and geography, top opportunities.
 - Click any bar to open the matching list of deals. Filters recalculate everything.
 
 **Sales Performance**

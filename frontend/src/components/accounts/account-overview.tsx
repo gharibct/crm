@@ -1,34 +1,29 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { Check, Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
-import { StatusBadge } from "@/components/forms/status-badge";
-import { MainStatusBadge, SubStageBadge } from "@/components/shared/stage-badges";
-import { LoadingState } from "@/components/shared/page-shell";
+import { SectionEditButton, useSectionEdit, type SectionEdit } from "@/components/forms/section-edit";
+import { InfoList, LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useContacts, type Account, type Contact } from "@/lib/api/accounts";
 import { lookupsOf, useConfig } from "@/lib/api/config";
-import type { Initiative } from "@/lib/api/initiatives";
-import { useOrders } from "@/lib/api/orders";
-import type { Page } from "@/lib/api/client";
+import { useSalesStructure } from "@/lib/api/sales-structure";
 import { formatDayMonYear } from "@/lib/format-date";
-import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/stores/session";
+import { AccountPageForm, type AccountSection } from "./account-page-form";
 
-// Review item 11: the Overview tab. People we know here with key-role coverage, then the most
-// recent initiatives and orders; each section links to its full tab.
-
-const PREVIEW = 5;
-
-type Query<T> = { isLoading: boolean; isError: boolean; error: unknown; data?: T; refetch: () => unknown };
+// The Overview tab (user decision 2026-11-24, replaces review item 11's previews): the account's details as
+// read-only cards mirroring the edit page's sections, then People we know here with key-role coverage.
 
 function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section aria-label={title} className="overflow-hidden rounded-xl border border-line bg-surface">
+    <section aria-label={title} className="overflow-hidden rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">
       <div className="flex items-baseline justify-between gap-2.5 px-5 pt-3.5 pb-2">
-        <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+        <h2 className="text-md font-semibold text-ink">{title}</h2>
         {action}
       </div>
       {children}
@@ -69,7 +64,7 @@ function People({ account, canAddContact, onAddContact }: { account: Account; ca
               <Link key={c.id} href={`/contacts/${c.id}`} className="flex items-center gap-2.5 rounded-lg border border-line px-3 py-2.5 hover:border-brand-border">
                 <span
                   aria-hidden
-                  className={cn("flex size-9 flex-none items-center justify-center rounded-full text-[13px] font-bold", i === 0 ? "bg-brand text-white" : "bg-brand-soft text-brand-dark")}
+                  className={cn("flex size-9 flex-none items-center justify-center rounded-full text-sm font-bold", i === 0 ? "bg-brand text-white" : "bg-brand-soft text-brand-dark")}
                 >
                   {initials(c)}
                 </span>
@@ -78,7 +73,7 @@ function People({ account, canAddContact, onAddContact }: { account: Account; ca
                   <span className="block truncate text-xs text-ink-muted">{c.designation || "No designation"}</span>
                 </span>
                 {c.account_role ? (
-                  <span className="flex-none rounded-full bg-brand-soft px-2 py-px text-[11px] font-bold text-brand-dark">{c.account_role}</span>
+                  <span className="flex-none rounded-full bg-brand-soft px-2 py-px text-2xs font-bold text-brand-dark">{c.account_role}</span>
                 ) : null}
               </Link>
             ))}
@@ -113,99 +108,155 @@ function People({ account, canAddContact, onAddContact }: { account: Account; ca
   );
 }
 
-function closeNote(si: Initiative): string {
-  if (si.stage_type === "won") return si.actual_close_date ? `Won ${formatDayMonYear(si.actual_close_date)}` : "Won";
-  if (si.stage_type === "lost") return si.actual_close_date ? `Lost ${formatDayMonYear(si.actual_close_date)}` : "Lost";
-  return si.expected_close_date ? `Close ${formatDayMonYear(si.expected_close_date)}` : "No close date";
-}
+const ASSIGNERS = "an account approver";
 
-const ROW = "grid grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_110px_130px] items-center gap-3 border-t border-line-soft px-5 py-2.5 text-[13px]";
-
-function Initiatives({ query, onViewAll }: { query: Query<Page<Initiative>>; onViewAll: () => void }) {
-  const items = query.data?.items ?? [];
+/** A read-only card mirroring one section of the account edit page. */
+export function InfoCard({ title, note, edit, children }: { title: string; note?: string; edit?: SectionEdit; children: React.ReactNode }) {
   return (
-    <Section title="Sales initiatives" action={query.data?.total ? <LinkButton onClick={onViewAll}>View all {query.data.total}</LinkButton> : null}>
-      {query.isLoading ? (
-        <LoadingState />
-      ) : query.isError ? (
-        <div className="px-5 pb-4"><QueryErrorState error={query.error} onRetry={() => query.refetch()} /></div>
-      ) : items.length === 0 ? (
-        <div className="px-5 pb-4"><EmptyState>No Sales Initiatives yet.</EmptyState></div>
-      ) : (
-        <ul className="overflow-x-auto">
-          {items.slice(0, PREVIEW).map((si) => (
-            <li key={si.id} className={cn(ROW, "min-w-[560px]")}>
-              <span className="min-w-0">
-                <Link href={`/initiatives/${si.id}`} className="block truncate font-semibold text-ink hover:text-link hover:underline">{si.name}</Link>
-                <span className="block truncate text-xs text-ink-muted">{si.code} · {si.owner_name}</span>
-              </span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                {si.stage_type === "open" ? <MainStatusBadge status={si.main_status} /> : null}
-                <SubStageBadge name={si.sub_stage_name} stageType={si.stage_type} />
-              </span>
-              <span className="text-right font-semibold tabular-nums">{formatMoney(si.estimated_value_usd)}</span>
-              <span className="text-right text-ink-muted tabular-nums">{closeNote(si)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+    <section aria-label={title} className="rounded-card border border-glass-line bg-glass-card px-5 py-4 shadow-card backdrop-blur-[var(--blur-card)]">
+      <div className="flex items-start justify-between gap-2">
+        <h2 className="text-md font-semibold text-ink">{title}</h2>
+        {edit ? <SectionEditButton edit={edit} /> : null}
+      </div>
+      {note ? <p className="mt-0.5 text-xs text-ink-muted">{note}</p> : null}
+      <div className="mt-3">{children}</div>
+    </section>
   );
 }
 
-function Orders({ accountId, onViewAll }: { accountId: string; onViewAll: () => void }) {
-  const query = useOrders({ account_id: accountId }, 0, PREVIEW);
-  const items = query.data?.items ?? [];
+/** The edit page's sections (Organisation, Location, Contact details, Ownership, Set by assigning roles, Notes; the legacy
+ *  "Customer since" date is loaded by scripts and not shown) as
+ *  read-only content, so the details are read here without opening Edit (user decision 2026-11-24). */
+// Each card has its own pencil (inline section editing, user decision 2026-12-03); the header has no Edit button (user decision 2026-12-03); the Edit page route stays for later.
+// The pencil follows the Edit page's rules: the account's edit reason (waiting for approval, not the owner's branch);
+// ownership and the Strategic flag are an approver's; once approved, the Organisation fields are too.
+function AccountInformation({ a, editReason }: { a: Account; editReason: string | null }) {
+  const privileged = useCan("account.approve");
+  const sections = useSectionEdit<AccountSection>();
+  const approvedLocked = !privileged && (a.account_status === "Approved" || a.account_status === "Inactive");
+  const approverOnly = `Only ${ASSIGNERS} changes this.`;
+  const own: Partial<Record<AccountSection, string | null>> = {
+    organisation: approvedLocked ? `Approved account: only ${ASSIGNERS} changes these.` : null,
+    ownership: privileged ? null : `Only ${ASSIGNERS} transfers ownership.`,
+    strategic: privileged ? null : approverOnly,
+  };
+  const edit = (key: AccountSection, title: string): SectionEdit => ({
+    label: `Edit ${title}`,
+    reason: editReason ?? sections.blocked(key) ?? own[key] ?? null,
+    onEdit: () => sections.start(key),
+  });
+  const editing = (key: AccountSection, title: string, card: React.ReactNode) =>
+    sections.editing === key ? (
+      // Full width while editing: the form needs two fields per row.
+      <div className="xl:col-span-2">
+        <SectionEditor a={a} section={key} title={title} onDone={sections.done} />
+      </div>
+    ) : (
+      card
+    );
+  const website = a.website ? (
+    <a href={a.website} target="_blank" rel="noreferrer" className="text-link hover:underline [overflow-wrap:anywhere]">
+      {a.website.replace(/^https?:\/\//, "")}
+    </a>
+  ) : null;
   return (
-    <Section title="Customer orders" action={query.data?.total ? <LinkButton onClick={onViewAll}>View all {query.data.total}</LinkButton> : null}>
-      {query.isLoading ? (
-        <LoadingState />
-      ) : query.isError ? (
-        <div className="px-5 pb-4"><QueryErrorState error={query.error} onRetry={() => query.refetch()} /></div>
-      ) : items.length === 0 ? (
-        <div className="px-5 pb-4"><EmptyState>No customer orders yet.</EmptyState></div>
-      ) : (
-        <ul className="overflow-x-auto">
-          {items.map((o) => (
-            <li key={o.id} className={cn(ROW, "min-w-[560px]")}>
-              <span className="min-w-0">
-                <span className="block font-mono text-xs font-semibold">{o.code}</span>
-                <span className="block truncate text-xs text-ink-muted">
-                  {[o.customer_reference || "No PO yet", o.initiative_id ? `from ${o.initiative_name}` : "historical"].join(" · ")}
-                </span>
-              </span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={o.status} />
-                <span className="text-xs text-ink-muted">{o.order_date ? `Ordered ${formatDayMonYear(o.order_date)}` : "Not ordered yet"}</span>
-              </span>
-              <span className="text-right font-semibold tabular-nums">{formatMoney(o.order_value, o.currency)}</span>
-              <span className="text-right text-ink-muted tabular-nums">{o.currency === "USD" ? "USD" : formatMoney(o.order_value_usd)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+    <div className="grid gap-3.5 xl:grid-cols-2">
+      {editing("organisation", "Organisation", <InfoCard title="Organisation" edit={edit("organisation", "Organisation")}>
+        <InfoList
+          rows={[
+            ["Account Type", a.account_type],
+            ["Industry / Vertical", a.vertical_name],
+            [
+              "Parent Account",
+              a.parent_account_id ? (
+                <Link key="p" href={`/accounts/${a.parent_account_id}`} className="text-link hover:underline">
+                  {a.parent_account_name}
+                </Link>
+              ) : null,
+            ],
+            ["Account Code", a.code],
+          ]}
+        />
+      </InfoCard>)}
+      {editing("location", "Location", <InfoCard title="Location" edit={edit("location", "Location")}>
+        <InfoList
+          rows={[
+            ["Geography", a.geography_name],
+            ["Region", a.region_name],
+            ["HQ city", a.hq],
+            ["Account Currency", a.currency],
+          ]}
+        />
+      </InfoCard>)}
+      {editing("contact", "Contact details", <InfoCard title="Contact details" edit={edit("contact", "Contact details")}>
+        <InfoList
+          rows={[
+            ["Phone", a.phone],
+            ["Website", website],
+            ["Billing Address", a.billing_address ? <span key="b" className="whitespace-pre-line">{a.billing_address}</span> : null],
+          ]}
+        />
+      </InfoCard>)}
+      {editing("ownership", "Ownership", <InfoCard title="Ownership" edit={edit("ownership", "Ownership")}>
+        <InfoList
+          rows={[
+            ["Account Owner", a.owner_name],
+            ["Engagement", a.engagement_status],
+            [
+              "Last interaction",
+              // Decision D6 / A9: derived from activities; the screen says what counts.
+              <span key="li" title="Customer interactions dated today or earlier; internal meetings and planned activities don't count">
+                {a.last_interaction_date ? formatDayMonYear(a.last_interaction_date) : "None logged"}
+              </span>,
+            ],
+            ["Created", formatDayMonYear(a.created_at)],
+          ]}
+        />
+      </InfoCard>)}
+      {editing("strategic", `Set by ${ASSIGNERS}`, <InfoCard title={`Set by ${ASSIGNERS}`} edit={edit("strategic", `Set by ${ASSIGNERS}`)}>
+        <InfoList
+          rows={[
+            ["Strategic Account", a.is_strategic ? "Strategic" : "No"],
+          ]}
+        />
+      </InfoCard>)}
+      {editing("notes", "Notes", <InfoCard title="Notes" edit={edit("notes", "Notes")}>
+        <InfoList rows={[["Description / Remarks", a.description ? <span key="d" className="whitespace-pre-line">{a.description}</span> : null]]} />
+      </InfoCard>)}
+    </div>
   );
+}
+
+/** Overview tab: the account's details (as on the edit page, read-only), then the people we know with key-role
+ *  coverage. Opportunities and orders have their own tabs (and totals in the summary strip), so they aren't
+ *  previewed here. */
+/** One card in edit mode: the Edit page's form, limited to this card's fields. */
+function SectionEditor({ a, section, title, onDone }: { a: Account; section: AccountSection; title: string; onDone: () => void }) {
+  const config = useConfig();
+  const structure = useSalesStructure();
+  if (config.isLoading || structure.isLoading) return <LoadingState />;
+  if (!config.data || !structure.data) {
+    const failed = config.isError ? config : structure;
+    return <QueryErrorState error={failed.error} onRetry={() => failed.refetch()} />;
+  }
+  return <AccountPageForm cfg={config.data} structure={structure.data} account={a} section={{ key: section, title, onDone }} />;
 }
 
 export function AccountOverview({
   account,
-  initiatives,
+  editReason,
   canAddContact,
   onAddContact,
-  onShowTab,
 }: {
   account: Account;
-  initiatives: Query<Page<Initiative>>;
+  editReason: string | null;
   canAddContact: boolean;
   onAddContact: () => void;
-  onShowTab: (tab: "initiatives" | "orders") => void;
 }) {
   return (
     <div className="flex flex-col gap-3.5">
+      <AccountInformation a={account} editReason={editReason} />
       <People account={account} canAddContact={canAddContact} onAddContact={onAddContact} />
-      <Initiatives query={initiatives} onViewAll={() => onShowTab("initiatives")} />
-      <Orders accountId={account.id} onViewAll={() => onShowTab("orders")} />
     </div>
   );
 }

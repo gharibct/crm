@@ -1,6 +1,6 @@
 """Read-side helpers shared by the CRM services: a snapshot of the configuration
 (sub-stages, currencies, financial years, classifications, lookups, geographies,
-regions, teams), fiscal-period arithmetic, USD conversion and id -> name lookups."""
+regions), fiscal-period arithmetic, USD conversion and id -> name lookups."""
 
 import calendar
 from dataclasses import dataclass, field
@@ -18,10 +18,9 @@ from app.models.sales_structure import (
     ClassificationValueLink,
     Geography,
     Region,
-    SalesTeam,
 )
 from app.models.users import User
-from app.schemas.enums import LookupCategory, MainStatus, RoleCode, StageType
+from app.schemas.enums import BUILT_IN_LINE_CLASSIFICATIONS, ClassificationLevel, LookupCategory, MainStatus, StageType
 
 # Every monetary figure in dashboards, reports, targets and Customer Value is in USD
 # (decision A1, docs/V1-GAP-ANALYSIS.md). Transactions keep their own currency.
@@ -41,8 +40,6 @@ async def get_settings(db: AsyncSession) -> AppSettings:
             id=uuid4(),
             company_name="My Company",
             current_fy_id=None,
-            probability_override_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER, RoleCode.SALESPERSON],
-            planning_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER],
             engagement_inactivity_months=6,
             account_stale_days=60,
             updated_at=datetime.now(UTC),
@@ -76,6 +73,21 @@ def fy_quarters(fy: FinancialYear) -> list[Period]:
     return out
 
 
+def fy_months(fy: FinancialYear) -> list[Period]:
+    """Twelve consecutive months from the FY start; month 1 is the FY's first month (targets are monthly)."""
+    out = []
+    for m in range(12):
+        start = add_months(fy.start_date, m)
+        end = add_months(fy.start_date, m + 1) - timedelta(days=1)
+        out.append(Period(key=f"{fy.id}|M{m + 1}", label=start.strftime("%b %Y"), start=start, end=end))
+    return out
+
+
+def quarter_of_month(month: int) -> int:
+    """The FY quarter (1..4) holding FY month 1..12."""
+    return (month - 1) // 3 + 1
+
+
 @dataclass
 class ConfigSnapshot:
     settings: AppSettings
@@ -88,7 +100,6 @@ class ConfigSnapshot:
     lookups: dict[UUID, LookupValue] = field(default_factory=dict)
     geographies: dict[UUID, Geography] = field(default_factory=dict)
     regions: dict[UUID, Region] = field(default_factory=dict)
-    teams: dict[UUID, SalesTeam] = field(default_factory=dict)
 
     # --- stages ---
     def stage(self, stage_id: UUID) -> SubStage:
@@ -122,8 +133,15 @@ class ConfigSnapshot:
             raise unprocessable("Unknown financial year or quarter.")
         return fy_quarters(fy)[quarter - 1]
 
+    def month_period(self, fy_id: UUID, month: int) -> Period:
+        fy = self.fy(fy_id)
+        if fy is None or not 1 <= month <= 12:
+            raise unprocessable("Unknown financial year or month.")
+        return fy_months(fy)[month - 1]
+
     def resolve_period(self, key: str | None) -> Period | None:
-        """'all'/None -> None; '<fy id>' -> the year; '<fy id>|Q2' -> that quarter."""
+        """'all'/None -> None; '<fy id>' -> the year; '<fy id>|Q2' -> that quarter; '<fy id>|M5' -> that FY
+        month (the Sales Targets drill-down from a monthly target)."""
         if not key or key == "all":
             return None
         fy_part, _, quarter = key.partition("|")
@@ -135,7 +153,7 @@ class ConfigSnapshot:
             raise unprocessable(f"Unknown period '{key}'")
         if not quarter:
             return Period(key=key, label=fy.label, start=fy.start_date, end=fy.end_date)
-        quarters = {p.key: p for p in fy_quarters(fy)}
+        quarters = {p.key: p for p in [*fy_quarters(fy), *fy_months(fy)]}
         if key not in quarters:
             raise unprocessable(f"Unknown period '{key}'")
         return quarters[key]
@@ -159,6 +177,18 @@ class ConfigSnapshot:
 
     def classification_by_code(self, code: str) -> Classification | None:
         return next((c for c in self.classifications if c.code == code), None)
+
+    def is_line_level(self, cls: Classification) -> bool:
+        """Captured on each opportunity line (not on the header)."""
+        return cls.code in BUILT_IN_LINE_CLASSIFICATIONS or cls.capture_level == ClassificationLevel.LINE_ITEM.value
+
+    def line_codes(self) -> tuple[str, ...]:
+        return tuple(c.code for c in self.classifications if self.is_line_level(c))
+
+    def extra_line_classifications(self, *, active_only: bool = True) -> list[Classification]:
+        """Line-level classifications other than SBU / Offering / Product: stored in opportunity_line_classification_values."""
+        return [c for c in self.classifications
+                if self.is_line_level(c) and c.code not in BUILT_IN_LINE_CLASSIFICATIONS and (c.is_active or not active_only)]
 
     def lookup_label(self, lookup_id: UUID | None) -> str:
         row = self.lookups.get(lookup_id) if lookup_id else None
@@ -185,7 +215,6 @@ async def load_config(db: AsyncSession) -> ConfigSnapshot:
         lookups={lv.id: lv for lv in (await db.execute(select(LookupValue))).scalars()},
         geographies={g.id: g for g in (await db.execute(select(Geography))).scalars()},
         regions={r.id: r for r in (await db.execute(select(Region))).scalars()},
-        teams={t.id: t for t in (await db.execute(select(SalesTeam))).scalars()},
     )
 
 
@@ -240,6 +269,12 @@ async def check_currency(db: AsyncSession, currency: str, *, existing: str | Non
         raise unprocessable(f"Unknown or inactive currency '{currency}'.")
 
 
+# Classifications chosen per opportunity line, not on the opportunity header (decision 2026-11-27): what is sold.
+# Leads keep SBU (and may keep an offering of interest) on their header.
+# From 2026-12-02 the level is a setting on each classification (capture_level); SBU, Offering and Product stay
+# line-level always (BUILT_IN_LINE_CLASSIFICATIONS).
+
+
 def check_classifications(
     cfg: ConfigSnapshot,
     chosen: dict[UUID, UUID | None],
@@ -247,13 +282,16 @@ def check_classifications(
     *,
     enforce_mandatory: bool = True,
     check_links: bool = True,
+    skip_codes: tuple[str, ...] = (),
 ) -> dict[UUID, UUID]:
     """Validates {classification: value} choices and returns the cleaned map.
     An inactive value is allowed only if the record already had it; a dependent
     value must apply to the chosen parent value. Targets pass enforce_mandatory=False and
-    check_links=False: any subset, and no validation of dimension combinations."""
+    check_links=False: any subset, and no validation of dimension combinations. Classifications whose code is in
+    `skip_codes` (the line-level ones on an opportunity header) are neither accepted nor required."""
     existing = existing or {}
-    cleaned = {c: v for c, v in chosen.items() if v is not None}
+    skipped = {c.id for c in cfg.classifications if c.code in skip_codes}
+    cleaned = {c: v for c, v in chosen.items() if v is not None and c not in skipped}
     classes = {c.id: c for c in cfg.classifications}
     for cls_id, value_id in cleaned.items():
         cls = classes.get(cls_id)
@@ -271,6 +309,6 @@ def check_classifications(
                 )
     if enforce_mandatory:
         for cls in cfg.classifications:
-            if cls.is_active and cls.is_mandatory and cls.id not in cleaned:
+            if cls.is_active and cls.is_mandatory and cls.id not in cleaned and cls.id not in skipped:
                 raise unprocessable(f"{cls.name} is required.")
     return cleaned

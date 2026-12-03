@@ -1,6 +1,7 @@
-"""Sales Structure Management: geographies (with Heads), regions (with Heads),
-flat sales teams (Team Manager + members) and the Sales Classification framework.
-Readable by every signed-in user (shared reference data); Administrator-only writes.
+"""Sales Structure Management: geographies, regions and the Sales Classification framework ("What We Sell").
+Sales teams and geography / region Heads were retired (docs/user-access-data-visibility.md): who sees what
+comes from the reporting hierarchy, Data Visibility Profiles and Corporate Teams.
+Readable by every signed-in user (shared reference data); writes need sales_structure.edit.
 Every change is audited with previous / new values."""
 
 from datetime import UTC, datetime
@@ -10,23 +11,21 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_role
+from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.crud.audit import diff, record_audit
 from app.models.accounts import Account
-from app.models.initiative import InitiativeClassificationValue
+from app.models.lead import LeadClassificationValue
+from app.models.opportunity import OpportunityClassificationValue, OpportunityLineClassificationValue
 from app.models.sales_structure import (
     Classification,
     ClassificationValue,
     ClassificationValueLink,
     Geography,
     Region,
-    SalesTeam,
-    SalesTeamMember,
 )
 from app.models.target import Target
 from app.models.users import User
-from app.schemas.enums import RoleCode
 from app.schemas.sales_structure import (
     ClassificationCreate,
     ClassificationRead,
@@ -41,15 +40,13 @@ from app.schemas.sales_structure import (
     RegionRead,
     RegionUpdate,
     SalesStructureBundle,
-    SalesTeamCreate,
-    SalesTeamRead,
-    SalesTeamUpdate,
 )
-from app.services.reference import require_active_user, unprocessable, user_names
+from app.schemas.enums import BUILT_IN_LINE_CLASSIFICATIONS, ClassificationLevel
+from app.services.reference import unprocessable
 
 router = APIRouter(prefix="/sales-structure", tags=["Sales Structure"])
 
-_admin_only = [Depends(require_role(RoleCode.ADMIN))]
+_admin_only = [Depends(require_permission("sales_structure.edit"))]
 
 
 def _not_found(what: str) -> HTTPException:
@@ -96,25 +93,7 @@ def _now() -> datetime:
 
 
 async def _geo_reads(db: AsyncSession, rows, model_read) -> list:
-    names = await user_names(db, [r.head_id for r in rows])
-    return [model_read.model_validate(r).model_copy(update={"head_name": names.get(r.head_id, "")}) for r in rows]
-
-
-async def _team_reads(db: AsyncSession, teams: list[SalesTeam]) -> list[SalesTeamRead]:
-    members: dict[UUID, list[UUID]] = {t.id: [] for t in teams}
-    if teams:
-        for m in (await db.execute(select(SalesTeamMember).where(SalesTeamMember.team_id.in_(members)))).scalars():
-            members[m.team_id].append(m.user_id)
-    names = await user_names(db, [t.manager_id for t in teams] + [u for ids in members.values() for u in ids])
-    out = []
-    for t in teams:
-        ids = sorted(members[t.id], key=lambda u: names.get(u, ""))
-        out.append(
-            SalesTeamRead.model_validate(t).model_copy(
-                update={"manager_name": names.get(t.manager_id, ""), "member_ids": ids, "member_names": [names.get(u, "") for u in ids]}
-            )
-        )
-    return out
+    return [model_read.model_validate(r) for r in rows]
 
 
 async def _value_reads(db: AsyncSession, values: list[ClassificationValue]) -> list[ClassificationValueRead]:
@@ -142,12 +121,10 @@ async def _classification_reads(db: AsyncSession, classes: list[Classification])
 async def get_sales_structure(db: AsyncSession = Depends(get_db)):
     geos = list((await db.execute(select(Geography).order_by(Geography.name))).scalars())
     regions = list((await db.execute(select(Region).order_by(Region.name))).scalars())
-    teams = list((await db.execute(select(SalesTeam).order_by(SalesTeam.name))).scalars())
     classes = list((await db.execute(select(Classification).order_by(Classification.sort_order))).scalars())
     return SalesStructureBundle(
         geographies=await _geo_reads(db, geos, GeographyRead),
         regions=await _geo_reads(db, regions, RegionRead),
-        teams=await _team_reads(db, teams),
         classifications=await _classification_reads(db, classes),
     )
 
@@ -161,7 +138,6 @@ async def create_geography(
 ):
     if await _code_taken(db, Geography, payload.code):
         raise _conflict("That geography code already exists.")
-    await require_active_user(db, payload.head_id, "Geography Head")
     now = _now()
     obj = Geography(
         id=uuid4(), **payload.model_dump(), created_by=current_user.id, updated_by=current_user.id, created_at=now,
@@ -170,7 +146,7 @@ async def create_geography(
     db.add(obj)
     await db.flush()
     await record_audit(db, user_id=current_user.id, action="geography.create", entity_type="geography", entity_id=obj.id,
-                       details={"code": obj.code, "head_id": str(obj.head_id)})
+                       details={"code": obj.code})
     return (await _geo_reads(db, [obj], GeographyRead))[0]
 
 
@@ -184,9 +160,7 @@ async def update_geography(
     changes = payload.model_dump(exclude_unset=True)
     if changes.get("code") and await _code_taken(db, Geography, changes["code"], obj.id):
         raise _conflict("That geography code already exists.")
-    if changes.get("head_id"):
-        await require_active_user(db, changes["head_id"], "Geography Head")
-    await _patch(db, current_user, obj, changes, ("code", "name", "head_id", "is_active"), "geography")
+    await _patch(db, current_user, obj, changes, ("code", "name", "is_active"), "geography")
     return (await _geo_reads(db, [obj], GeographyRead))[0]
 
 
@@ -201,7 +175,6 @@ async def create_region(
         raise _conflict("That region code already exists.")
     if await db.get(Geography, payload.geography_id) is None:
         raise unprocessable("Unknown geography.")
-    await require_active_user(db, payload.head_id, "Region Head")
     now = _now()
     obj = Region(
         id=uuid4(), **payload.model_dump(), created_by=current_user.id, updated_by=current_user.id, created_at=now,
@@ -210,7 +183,7 @@ async def create_region(
     db.add(obj)
     await db.flush()
     await record_audit(db, user_id=current_user.id, action="region.create", entity_type="region", entity_id=obj.id,
-                       details={"code": obj.code, "head_id": str(obj.head_id)})
+                       details={"code": obj.code})
     return (await _geo_reads(db, [obj], RegionRead))[0]
 
 
@@ -226,72 +199,8 @@ async def update_region(
         raise _conflict("That region code already exists.")
     if changes.get("geography_id") and await db.get(Geography, changes["geography_id"]) is None:
         raise unprocessable("Unknown geography.")
-    if changes.get("head_id"):
-        await require_active_user(db, changes["head_id"], "Region Head")
-    await _patch(db, current_user, obj, changes, ("code", "name", "geography_id", "head_id", "is_active"), "region")
+    await _patch(db, current_user, obj, changes, ("code", "name", "geography_id", "is_active"), "region")
     return (await _geo_reads(db, [obj], RegionRead))[0]
-
-
-# --- Sales teams ----------------------------------------------------------------
-
-
-async def _set_members(db: AsyncSession, team: SalesTeam, member_ids: list[UUID]) -> dict:
-    """Replaces membership. Removing someone never changes existing initiatives'
-    owner or team attribution (they store sales_team_id themselves)."""
-    wanted = list(dict.fromkeys(member_ids))
-    current = {m.user_id: m for m in (await db.execute(select(SalesTeamMember).where(SalesTeamMember.team_id == team.id))).scalars()}
-    for uid in wanted:
-        if uid not in current:
-            await require_active_user(db, uid, "Team member")
-            db.add(SalesTeamMember(id=uuid4(), team_id=team.id, user_id=uid))
-    removed = [uid for uid in current if uid not in wanted]
-    for uid in removed:
-        await db.delete(current[uid])
-    await db.flush()
-    added = [uid for uid in wanted if uid not in current]
-    return {"added": [str(u) for u in added], "removed": [str(u) for u in removed]}
-
-
-@router.post("/teams", response_model=SalesTeamRead, status_code=201, dependencies=_admin_only)
-async def create_team(
-    payload: SalesTeamCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
-    if await _code_taken(db, SalesTeam, payload.code):
-        raise _conflict("That team code already exists.")
-    await require_active_user(db, payload.manager_id, "Team Manager")
-    now = _now()
-    obj = SalesTeam(
-        id=uuid4(), code=payload.code, name=payload.name.strip(), manager_id=payload.manager_id,
-        description=payload.description, is_active=payload.is_active, created_at=now, updated_at=now,
-    )
-    db.add(obj)
-    await db.flush()
-    members = await _set_members(db, obj, payload.member_ids)
-    await record_audit(db, user_id=current_user.id, action="sales_team.create", entity_type="sales_team", entity_id=obj.id,
-                       details={"code": obj.code, "manager_id": str(obj.manager_id), "members": members})
-    return (await _team_reads(db, [obj]))[0]
-
-
-@router.patch("/teams/{team_id}", response_model=SalesTeamRead, dependencies=_admin_only)
-async def update_team(
-    team_id: UUID, payload: SalesTeamUpdate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
-    obj = await db.get(SalesTeam, team_id)
-    if obj is None:
-        raise _not_found("Sales team")
-    changes = payload.model_dump(exclude_unset=True)
-    member_ids = changes.pop("member_ids", None)
-    if changes.get("code") and await _code_taken(db, SalesTeam, changes["code"], obj.id):
-        raise _conflict("That team code already exists.")
-    if changes.get("manager_id"):
-        await require_active_user(db, changes["manager_id"], "Team Manager")
-    await _patch(db, current_user, obj, changes, ("code", "name", "manager_id", "is_active"), "sales_team")
-    if member_ids is not None:
-        members = await _set_members(db, obj, member_ids)
-        if members["added"] or members["removed"]:
-            await record_audit(db, user_id=current_user.id, action="sales_team.members", entity_type="sales_team",
-                               entity_id=obj.id, details={"members": members})
-    return (await _team_reads(db, [obj]))[0]
 
 
 # --- Classifications ---------------------------------------------------------
@@ -313,6 +222,27 @@ async def _check_depends_on(db: AsyncSession, cls_id: UUID | None, depends_on_id
         raise unprocessable("Unknown parent classification.")
 
 
+def _type_list(csv: str | None) -> list[str]:
+    return [p for p in (csv or "").split(",") if p]
+
+
+def _check_type(cls: Classification, value_type: str | None) -> str | None:
+    """A value's Type (master screen): required and one of the classification's options when it has any (stored in the
+    option's own spelling); not allowed when the classification has no Type values."""
+    options = _type_list(cls.type_options)
+    given = " ".join((value_type or "").split())
+    if not options:
+        if given:
+            raise unprocessable(f"{cls.name} has no Type values: add them to the classification first.")
+        return None
+    if not given:
+        raise unprocessable(f"Select the Type ({', '.join(options)}).")
+    match = next((o for o in options if o.lower() == given.lower()), None)
+    if match is None:
+        raise unprocessable(f"'{given}' is not a Type of {cls.name}: use {', '.join(options)}.")
+    return match
+
+
 async def _classification_read(db: AsyncSession, obj: Classification) -> ClassificationRead:
     values = list(
         (await db.execute(select(ClassificationValue).where(ClassificationValue.classification_id == obj.id)
@@ -329,7 +259,10 @@ async def create_classification(
         raise _conflict("That classification code already exists.")
     await _check_depends_on(db, None, payload.depends_on_id)
     order = (await db.scalar(select(func.max(Classification.sort_order)))) or 0
-    obj = Classification(id=uuid4(), **payload.model_dump(), sort_order=order + 1)
+    data = payload.model_dump()
+    if payload.code in BUILT_IN_LINE_CLASSIFICATIONS:
+        data["capture_level"] = ClassificationLevel.LINE_ITEM
+    obj = Classification(id=uuid4(), **data, sort_order=order + 1)
     db.add(obj)
     await db.flush()
     await record_audit(db, user_id=current_user.id, action="classification.create", entity_type="classification",
@@ -345,8 +278,19 @@ async def update_classification(
     if obj is None:
         raise _not_found("Classification")
     changes = payload.model_dump(exclude_unset=True)
+    if obj.code in BUILT_IN_LINE_CLASSIFICATIONS and changes.get("code") not in (None, obj.code):
+        raise unprocessable(f"{obj.name} is system-defined: its code cannot change.")
     if changes.get("code") and await _code_taken(db, Classification, changes["code"], obj.id):
         raise _conflict("That classification code already exists.")
+    if "type_options" in changes:
+        kept = {o.lower() for o in _type_list(changes["type_options"])}
+        for option in _type_list(obj.type_options):
+            if option.lower() in kept:
+                continue
+            used = await db.scalar(select(func.count()).select_from(ClassificationValue).where(
+                ClassificationValue.classification_id == obj.id, ClassificationValue.value_type == option))
+            if used:
+                raise _conflict(f"Type '{option}' is still used by {used} {obj.name} value(s): change those first.")
     if "depends_on_id" in changes:
         await _check_depends_on(db, obj.id, changes["depends_on_id"])
         if changes["depends_on_id"] != obj.depends_on_id:
@@ -354,14 +298,26 @@ async def update_classification(
             value_ids = select(ClassificationValue.id).where(ClassificationValue.classification_id == obj.id)
             for link in (await db.execute(select(ClassificationValueLink).where(ClassificationValueLink.value_id.in_(value_ids)))).scalars():
                 await db.delete(link)
-    await _patch(db, current_user, obj, changes, ("code", "name", "sort_order", "is_mandatory", "is_active"), "classification")
+    if changes.get("capture_level") is not None and changes["capture_level"].value != obj.capture_level:
+        if obj.code in BUILT_IN_LINE_CLASSIFICATIONS:
+            raise unprocessable(f"{obj.name} is always captured on the opportunity line.")
+        on_line = changes["capture_level"] == ClassificationLevel.HEADER  # moving away from the lines
+        used = OpportunityLineClassificationValue if on_line else OpportunityClassificationValue
+        if await db.scalar(select(exists().where(used.classification_id == obj.id))):
+            raise _conflict(f"{obj.name} already has values recorded on opportunity {'lines' if on_line else 'headers'}: "
+                            "they would be left behind. Deactivate it and add a new classification instead.")
+        changes["capture_level"] = changes["capture_level"].value
+    else:
+        changes.pop("capture_level", None)
+    await _patch(db, current_user, obj, changes, ("code", "name", "sort_order", "is_mandatory", "is_active", "capture_level"), "classification")
     return await _classification_read(db, obj)
 
 
 def _referenced(value_ids):
-    """Classification values used by initiatives, targets or accounts (vertical)."""
+    """Classification values used by leads, opportunities, targets or accounts (vertical)."""
     return or_(
-        exists().where(InitiativeClassificationValue.value_id.in_(value_ids)),
+        exists().where(LeadClassificationValue.value_id.in_(value_ids)),
+        exists().where(OpportunityClassificationValue.value_id.in_(value_ids)),
         exists().where(Target.classification_value_id.in_(value_ids)),
         exists().where(Account.vertical_value_id.in_(value_ids)),
     )
@@ -372,6 +328,8 @@ async def delete_classification(cls_id: UUID, current_user: User = Depends(get_c
     obj = await db.get(Classification, cls_id)
     if obj is None:
         raise _not_found("Classification")
+    if obj.code in BUILT_IN_LINE_CLASSIFICATIONS:
+        raise unprocessable(f"{obj.name} is system-defined and cannot be deleted.")
     value_ids = select(ClassificationValue.id).where(ClassificationValue.classification_id == cls_id)
     if await db.scalar(select(_referenced(value_ids))) or await db.scalar(
         select(exists().where(Classification.depends_on_id == cls_id))
@@ -424,13 +382,13 @@ async def create_value(
     order = (await db.scalar(select(func.max(ClassificationValue.sort_order)).where(ClassificationValue.classification_id == cls_id))) or 0
     obj = ClassificationValue(
         id=uuid4(), classification_id=cls_id, code=payload.code, name=payload.name.strip(), description=payload.description,
-        sort_order=order + 1, is_active=payload.is_active,
+        sort_order=order + 1, is_active=payload.is_active, value_type=_check_type(cls, payload.value_type),
     )
     db.add(obj)
     await db.flush()
     await _set_links(db, obj, payload.parent_value_ids)
     await record_audit(db, user_id=current_user.id, action="classification_value.create", entity_type="classification_value",
-                       entity_id=obj.id, details={"classification": cls.code, "code": obj.code,
+                       entity_id=obj.id, details={"classification": cls.code, "code": obj.code, "value_type": obj.value_type,
                                                   "parent_value_ids": [str(p) for p in payload.parent_value_ids]})
     return (await _value_reads(db, [obj]))[0]
 
@@ -447,6 +405,8 @@ async def update_value(
     parent_ids = changes.pop("parent_value_ids", None)
     if changes.get("code") and await _code_taken(db, ClassificationValue, changes["code"], obj.id, classification_id=obj.classification_id):
         raise _conflict("That value code already exists in this classification.")
+    if "value_type" in changes:  # sent from the master screen: same rule as on create
+        changes["value_type"] = _check_type(await db.get(Classification, obj.classification_id), changes["value_type"])
     await _patch(db, current_user, obj, changes, ("code", "name", "sort_order", "is_active"), "classification_value")
     if parent_ids is not None:
         cls = await db.get(Classification, obj.classification_id)

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_role
+from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.crud.audit import diff, record_audit
 from app.models.config import Currency, FinancialYear, LookupValue, SubStage
@@ -32,13 +32,14 @@ from app.schemas.config import (
     SubStageRead,
     SubStageUpdate,
 )
-from app.schemas.enums import LookupCategory, MainStatus, RoleCode, StageType
+from app.schemas.enums import LookupCategory, MainStatus, StageType
 from app.services import accounts as account_svc
+from app.services.opportunity_lines import SYSTEM_REVENUE_TYPE
 from app.services.reference import REPORTING_CURRENCY, get_settings, load_config, require_lookup
 
 router = APIRouter(prefix="/config", tags=["Configuration"])
 
-_admin_only = [Depends(require_role(RoleCode.ADMIN))]
+_admin_only = [Depends(require_permission("admin.config"))]
 
 
 def _conflict(message: str) -> HTTPException:
@@ -314,6 +315,10 @@ async def update_lookup(
     if obj is None:
         raise _not_found("Value")
     changes = payload.model_dump(exclude_unset=True)
+    if obj.category == LookupCategory.REVENUE_STREAM.value and obj.label.lower() == SYSTEM_REVENUE_TYPE.lower() and (
+        ("label" in changes and (changes["label"] or "").strip() != obj.label) or changes.get("is_active") is False
+    ):
+        raise _unprocessable(f"{SYSTEM_REVENUE_TYPE} is the type of the system revenue row: it can't be renamed or deactivated.")
     if changes.get("label"):
         changes["label"] = changes["label"].strip()
         clash = await db.scalar(

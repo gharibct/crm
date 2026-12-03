@@ -19,11 +19,14 @@ CREATE TABLE IF NOT EXISTS accounts (
     billing_address         TEXT,
     description             TEXT,
     is_strategic            BOOLEAN NOT NULL,
-    account_status          TEXT NOT NULL,  -- Fresh | Approved | Inactive
+    account_status          TEXT NOT NULL,  -- Fresh | Pending Approval | Sent Back | Approved | Inactive
     lifecycle_status        TEXT NOT NULL,  -- Prospect | Lead | Opportunity | Customer (derived)
     engagement_status       TEXT NOT NULL,  -- Active | Dormant (derived)
     last_interaction_date   DATE,           -- derived from qualifying activities
     verified_customer_since DATE,           -- verified historical customer (migration)
+    is_hidden               BOOLEAN NOT NULL DEFAULT FALSE,  -- imported lead-company stubs: not shown in the app
+    submitted_at            TIMESTAMPTZ,    -- approval workflow: last sent for approval
+    review_remarks          TEXT,           -- approval workflow: the reviewer's last remark (why sent back)
     created_by              UUID NOT NULL REFERENCES users(id),
     created_at              TIMESTAMPTZ NOT NULL,
     updated_at              TIMESTAMPTZ NOT NULL

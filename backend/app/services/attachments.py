@@ -19,7 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.attachment import Attachment
 from app.models.users import User
-from app.schemas.enums import RoleCode
 
 ALLOWED_EXTENSIONS = frozenset({"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "txt", "png", "jpg", "jpeg"})
 
@@ -28,8 +27,12 @@ ALLOWED_EXTENSIONS = frozenset({"pdf", "doc", "docx", "xls", "xlsx", "ppt", "ppt
 class AttachmentTarget:
     # Returns the entity, or raises 404 when `user` may not see it.
     load: Callable[[AsyncSession, User, UUID], Awaitable[object]]
-    # Roles allowed to upload; None = anyone who can see the entity.
-    write_roles: tuple[RoleCode, ...] | None = None
+    # Permission needed to upload; None = anyone who can see the entity.
+    write_permission: str | None = None
+    # Raises when the entity still needs this file (e.g. a won opportunity's PO / Contract); None = no rule.
+    guard_delete: Callable[[AsyncSession, Attachment], Awaitable[None]] | None = None
+    # Raises when no file may be added to the entity (given as `load` returned it); None = no rule.
+    guard_upload: Callable[[AsyncSession, object], Awaitable[None]] | None = None
 
 
 _TARGETS: dict[str, AttachmentTarget] = {}

@@ -1,5 +1,5 @@
 """Customer Order Register rules: the automatic Draft order on Closed Won and the
-order status lifecycle. Order values never change the initiative's booking value."""
+order status lifecycle. Order values never change the opportunity's booking value."""
 
 from datetime import UTC, date, datetime
 from uuid import uuid4
@@ -7,7 +7,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.initiative import SalesInitiative
+from app.models.opportunity import Opportunity
 from app.models.order import CustomerOrder
 from app.schemas.enums import OrderStatus, OrderType
 from app.services.code_generator import generate_code
@@ -30,17 +30,17 @@ def in_currency(cfg: ConfigSnapshot, value: float, from_currency: str, to_curren
 
 
 async def check_variance(db: AsyncSession, cfg: ConfigSnapshot, order: CustomerOrder, reason: str | None) -> None:
-    """Decision 2026-11-04 (review O1): when the initiative's non-cancelled current orders (this one
+    """Decision 2026-11-04 (review O1): when the opportunity's non-cancelled current orders (this one
     included, as it now stands) don't add up to its won value, a reason is required. No tolerance
     beyond rounding to the cent; historical orders are exempt. Comparing the total rather than
     each order lets phased orders that add up to the won value pass without a reason."""
-    if order.order_type != OrderType.CURRENT.value or order.initiative_id is None:
+    if order.order_type != OrderType.CURRENT.value or order.opportunity_id is None:
         return
-    si = await db.get(SalesInitiative, order.initiative_id)
+    si = await db.get(Opportunity, order.opportunity_id)
     if si is None:
         return
     siblings = (await db.execute(select(CustomerOrder).where(
-        CustomerOrder.initiative_id == si.id, CustomerOrder.order_type == OrderType.CURRENT.value,
+        CustomerOrder.opportunity_id == si.id, CustomerOrder.order_type == OrderType.CURRENT.value,
         CustomerOrder.status != OrderStatus.CANCELLED.value, CustomerOrder.id != order.id,
     ))).scalars()
     rows = [*siblings, *([order] if order.status != OrderStatus.CANCELLED.value else [])]
@@ -55,12 +55,12 @@ async def check_variance(db: AsyncSession, cfg: ConfigSnapshot, order: CustomerO
     )
 
 
-async def create_draft_for_won(db: AsyncSession, si: SalesInitiative, user_id) -> CustomerOrder:
-    """One Draft order populated from the Closed Won initiative: account, initiative,
+async def create_draft_for_won(db: AsyncSession, si: Opportunity, user_id) -> CustomerOrder:
+    """One Draft order populated from the Closed Won opportunity: account, opportunity,
     salesperson, currency and the estimated value (to be replaced by the PO value)."""
     now = datetime.now(UTC)
     order = CustomerOrder(
-        id=uuid4(), code=await generate_code(db, "ORDER"), account_id=si.account_id, initiative_id=si.id,
+        id=uuid4(), code=await generate_code(db, "ORDER"), account_id=si.account_id, opportunity_id=si.id,
         customer_reference=None, order_date=None, order_value=si.estimated_value, currency=si.currency,
         status=OrderStatus.DRAFT.value, order_type=OrderType.CURRENT.value, expected_completion_date=None,
         actual_completion_date=None, salesperson_id=si.owner_id, cancellation_reason=None,

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api/client";
 import { useAuthConfig, useLogin } from "@/lib/api/auth";
-import { HOME_ROUTE } from "@/lib/app-config";
+import { homeRouteFor } from "@/lib/menu-config";
 import { useSession } from "@/stores/session";
 
 export function LoginForm() {
@@ -42,7 +42,7 @@ export function LoginForm() {
       {
         onSuccess: (user) => {
           setSessionUser(user);
-          router.push(HOME_ROUTE);
+          router.push(homeRouteFor(user.permissions));
         },
         onError: (err) => {
           if (err instanceof ApiError && err.status === 401) {
@@ -64,11 +64,11 @@ export function LoginForm() {
   if (authConfig.data?.auth_type === "entra") {
     return (
       <div>
-        <h2 className="text-3xl font-bold tracking-tight text-slate-900">
+        <h2 className="text-3xl font-bold tracking-tight text-ink">
           Sign In
         </h2>
 
-        <p className="mt-4 text-sm text-slate-600">
+        <p className="mt-4 text-sm text-ink-body">
           This app signs in through your organization&apos;s Microsoft account.
         </p>
 
@@ -87,7 +87,7 @@ export function LoginForm() {
 
   return (
     <div>
-      <h2 className="text-3xl font-bold tracking-tight text-slate-900">
+      <h2 className="text-3xl font-bold tracking-tight text-ink">
         Sign In
       </h2>
 
@@ -101,12 +101,12 @@ export function LoginForm() {
         <div>
           <Label
             htmlFor="email"
-            className="text-sm font-semibold text-slate-800"
+            className="text-sm font-semibold text-ink"
           >
             Corporate Email
           </Label>
           <div className="relative mt-2">
-            <Mail className="absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-slate-400" />
+            <Mail className="absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-field-placeholder" />
             <Input
               id="email"
               type="email"
@@ -114,7 +114,7 @@ export function LoginForm() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-12 rounded-lg bg-slate-50 pl-11 text-slate-900 placeholder:text-slate-400"
+              className="h-12 rounded-lg bg-surface-subtle pl-11 text-ink placeholder:text-field-placeholder"
             />
           </div>
         </div>
@@ -125,13 +125,13 @@ export function LoginForm() {
           <div className="flex items-center justify-between">
             <Label
               htmlFor="password"
-              className="text-sm font-semibold text-slate-800"
+              className="text-sm font-semibold text-ink"
             >
               Password
             </Label>
           </div>
           <div className="relative mt-2">
-            <Lock className="absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-slate-400" />
+            <Lock className="absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-field-placeholder" />
             <Input
               id="password"
               type={showPassword ? "text" : "password"}
@@ -139,13 +139,13 @@ export function LoginForm() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="h-12 rounded-lg bg-slate-50 pr-12 pl-11 text-slate-900 placeholder:text-slate-400"
+              className="h-12 rounded-lg bg-surface-subtle pr-12 pl-11 text-ink placeholder:text-field-placeholder"
             />
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="absolute top-1/2 right-3.5 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+              className="absolute top-1/2 right-3.5 -translate-y-1/2 text-ink-muted hover:text-ink-body"
             >
               {showPassword ? (
                 <EyeOff className="size-5" />

@@ -14,9 +14,9 @@ export type Order = {
   code: string;
   account_id: string;
   account_name: string;
-  initiative_id: string | null;
-  initiative_code: string;
-  initiative_name: string;
+  opportunity_id: string | null;
+  opportunity_code: string;
+  opportunity_name: string;
   customer_reference: string | null;
   order_date: string | null;
   order_value: number;
@@ -29,13 +29,13 @@ export type Order = {
   salesperson_id: string | null;
   salesperson_name: string;
   cancellation_reason: string | null;
-  /** Why the initiative's orders don't add up to its won value (required to confirm then). */
+  /** Why the opportunity's orders don't add up to its won value (required to confirm then). */
   variance_reason: string | null;
   remarks: string | null;
-  /** Current orders of a won initiative: its won value, in the initiative's currency. */
+  /** Current orders of a won opportunity: its won value, in the opportunity's currency. */
   won_value: number | null;
   won_currency: string;
-  /** Draft current orders: days since the initiative was won. */
+  /** Draft current orders: days since the opportunity was won. */
   days_waiting: number | null;
   can_edit: boolean;
   created_at: string;
@@ -43,7 +43,7 @@ export type Order = {
 
 export type OrderPayload = {
   order_type?: OrderType;
-  initiative_id?: string | null;
+  opportunity_id?: string | null;
   account_id?: string | null;
   customer_reference?: string | null;
   order_date?: string | null;

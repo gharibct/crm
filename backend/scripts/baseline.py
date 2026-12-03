@@ -10,23 +10,33 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.labels import ROLE_DESCRIPTIONS, ROLE_LABELS
+from app.core.permissions import DEFAULT_ROLE_PERMISSIONS
+from app.models.access import RolePermission
 from app.models.config import AppSettings, Currency, LookupValue, SubStage
 from app.models.sales_structure import Classification
 from app.models.users import Role
-from app.schemas.enums import FunnelCode, LookupCategory, MainStatus, RoleCode, StageType
+from app.schemas.enums import (
+    BUILT_IN_LINE_CLASSIFICATIONS,
+    ClassificationLevel,
+    FunnelCode,
+    LookupCategory,
+    MainStatus,
+    RoleCode,
+    StageType,
+)
 
-P, L, O = MainStatus.PROSPECT, MainStatus.LEAD, MainStatus.OPPORTUNITY
+L, O = MainStatus.LEAD, MainStatus.OPPORTUNITY
 OPEN, WON, LOST = StageType.OPEN, StageType.WON, StageType.LOST
 
 # (main status, name, purpose, probability, type, funnel code, colour, close date required from here)
 SUB_STAGES = [
-    (P, "Identified", "Potential business engagement identified", 5, OPEN, None, "#cbd5e1", False),
-    (P, "Initial Contact", "Initial customer communication initiated", 5, OPEN, None, "#94a3b8", False),
-    (P, "Engaged", "Customer discussions have started", 10, OPEN, None, "#64748b", False),
+    (L, "Identified", "Potential business engagement identified", 5, OPEN, None, "#cbd5e1", False),
+    (L, "Initial Contact", "Initial customer communication initiated", 5, OPEN, None, "#94a3b8", False),
+    (L, "Engaged", "Customer discussions have started", 10, OPEN, None, "#64748b", False),
     (L, "Active Dialogue", "Customer requirement is being explored", 10, OPEN, None, "#93c5fd", False),
     (L, "Qualification", "Business requirement and opportunity potential are being evaluated", 15, OPEN, None, "#60a5fa", False),
     (L, "Qualified", "Sufficient information exists to pursue an Opportunity", 20, OPEN, None, "#3b82f6", False),
-    (O, "Opportunity Identification", "Credible business initiative identified", 20, OPEN, FunnelCode.L3, "#a5b4fc", False),
+    (O, "Opportunity Identification", "Credible business opportunity identified", 20, OPEN, FunnelCode.L3, "#a5b4fc", False),
     (O, "Client Meeting / Scope Discussion", "Customer requirements and scope are being discussed", 25, OPEN, FunnelCode.L3, "#818cf8", False),
     (O, "Solution Development", "Solution or service approach is being developed", 35, OPEN, FunnelCode.L3, "#6366f1", False),
     (O, "Proposal Preparation", "Proposal is being prepared", 50, OPEN, FunnelCode.L2, "#a78bfa", True),
@@ -39,7 +49,9 @@ SUB_STAGES = [
 ]
 
 LOOKUPS: dict[LookupCategory, list[str]] = {
-    LookupCategory.LOSS_REASON: ["Price / commercial", "Lost to competitor", "No budget", "No decision / deferred", "Scope mismatch"],
+    # The Salesforce loss / hold reasons were added to the lists by the import (decision 2026-11-27).
+    LookupCategory.LOSS_REASON: ["Price / commercial", "Lost to competitor", "No budget", "No decision / deferred", "Scope mismatch",
+                                 "Other", "No Decision / Non-Responsive", "No Budget / Lost Funding", "Technically Not Qualified", "Pricing Not L1", "Price", "Eligibility Criteria Not Met", "Proposal Cancelled", "Partner Problems", "Proposal on Hold"],
     LookupCategory.ACTIVITY_TYPE: [
         "Customer / Prospect Visit", "Phone Call", "Virtual Meeting", "Email", "Messaging", "Internal Meeting",
         "Event / Conference", "Other",
@@ -56,9 +68,17 @@ LOOKUPS: dict[LookupCategory, list[str]] = {
     LookupCategory.CONTRIBUTOR_ROLE: ["Presales Lead", "Solution Architect", "Delivery Lead", "Co-Seller", "Bid Manager", "Finance Reviewer"],
     LookupCategory.CONTACT_ROLE: ["Decision Maker", "Influencer", "Technical Evaluator", "Commercial Contact", "Primary Contact", "Other"],
     LookupCategory.ACCOUNT_TYPE: ["Government", "Private", "PSU"],
-    LookupCategory.HOLD_REASON: ["Customer deferred", "Budget not available", "Other"],
+    LookupCategory.HOLD_REASON: ["Customer deferred", "Budget not available", "Other", "No Immediate Requirements", "Slow Decision", "Low Priority", "Budget Constraints"],
     LookupCategory.SALES_ITEM_CATEGORY: ["Hardware", "Software Licenses", "Professional Services", "Support", "Subscriptions", "Other"],
-    LookupCategory.REVENUE_STREAM: ["One-time", "Recurring"],
+    LookupCategory.REVENUE_STREAM: [
+        # "Recurring" retired 2026-12-02 (db/add_revenue_system_row.sql deactivates it on existing databases).
+        "One-time", "Implementation Services", "Professional Services", "Product License", "AMC Support",
+        "Managed Services", "Consulting", "SaaS", "Software", "Hardware", "Training", "Subscription",
+        "Third Party Services", "T&M",
+        # Reserved for the one system revenue row (decision 2026-12-03); can't be picked, renamed or deactivated.
+        "System Generated",
+    ],
+    LookupCategory.PAYMENT_TERM: ["30 Days", "45 Days", "60 Days", "90 Days", "30 Days Net", "45 Days Net"],
     LookupCategory.DEPARTMENT: ["IT", "Business", "Finance", "Procurement", "Operations", "Other"],
     LookupCategory.TASK_TEMPLATE: [
         "Prepare commercial proposal", "Credit check", "Contract redlines", "Solution architecture review",
@@ -80,14 +100,17 @@ KEY_CONTACT_ROLES = {"Decision Maker"}
 # Activity types that are not customer interactions (do not move Last Interaction Date).
 NON_INTERACTION_TYPES = {"Internal Meeting"}
 
-# (code, name, purpose, mandatory on initiatives, depends on)
+# (code, name, purpose, mandatory, depends on). SBU, Service Offerings and Product are line-level on opportunities
+# (services/reference.LINE_CLASSIFICATIONS); SBU stays a mandatory header field on leads. Practice is a header
+# classification again (decision 2026-12-02; it was retired 2026-11-27) and is captured under Business Classification.
 CLASSIFICATIONS = [
-    ("SBU", "SBU", "Classifies Sales Initiatives by Strategic Business Unit", True, None),
-    ("PRACTICE", "Practice / Service Line", "Identifies the business practice or service line", False, None),
-    ("OFFERING", "Offering", "Identifies the service or solution offering", False, "PRACTICE"),
-    ("TECHNOLOGY", "Technology", "Identifies the associated technology", False, None),
+    ("SBU", "SBU", "Strategic Business Unit: on each opportunity line, on the lead header", True, None),
+    ("PRACTICE", "Practice", "The practice (service line) the opportunity belongs to; captured on the header", False, None),
+    ("OFFERING", "Service Offerings", "What a Services line sells", False, None),
+    ("PRODUCT", "Product", "What a Product line sells", False, None),
     ("VERTICAL", "Vertical", "Identifies the customer industry or business vertical", False, None),
 ]
+RETIRED_CLASSIFICATIONS: set[str] = set()
 
 
 @dataclass
@@ -102,9 +125,14 @@ class Baseline:
 async def seed_baseline(db: AsyncSession, *, company_name: str = "My Company") -> Baseline:
     out = Baseline()
     for code in RoleCode:
-        role = Role(id=uuid4(), code=code.value, name=ROLE_LABELS[code], description=ROLE_DESCRIPTIONS[code])
+        role = Role(id=uuid4(), code=code.value, name=ROLE_LABELS[code], description=ROLE_DESCRIPTIONS[code],
+                    is_active=True)
         db.add(role)
         out.roles[code] = role.id
+    await db.flush()
+    for code, role_id in out.roles.items():
+        for permission in sorted(DEFAULT_ROLE_PERMISSIONS[code.value]):
+            db.add(RolePermission(id=uuid4(), role_id=role_id, permission_code=permission))
     for category, labels in LOOKUPS.items():
         for order, label in enumerate(labels, start=1):
             row = LookupValue(
@@ -128,7 +156,9 @@ async def seed_baseline(db: AsyncSession, *, company_name: str = "My Company") -
     for order, (code, name, purpose, mandatory, depends_on) in enumerate(CLASSIFICATIONS, start=1):
         cls = Classification(
             id=uuid4(), code=code, name=name, description=purpose, sort_order=order, is_mandatory=mandatory,
-            depends_on_id=out.classifications.get(depends_on) if depends_on else None, is_active=True,
+            depends_on_id=out.classifications.get(depends_on) if depends_on else None, is_active=code not in RETIRED_CLASSIFICATIONS,
+            capture_level=ClassificationLevel.LINE_ITEM.value if code in BUILT_IN_LINE_CLASSIFICATIONS else ClassificationLevel.HEADER.value,
+            type_options="IP,3rd Party" if code == "PRODUCT" else None,
         )
         db.add(cls)
         out.classifications[code] = cls.id
@@ -139,8 +169,6 @@ async def seed_baseline(db: AsyncSession, *, company_name: str = "My Company") -
         id=uuid4(),
         company_name=company_name,
         current_fy_id=None,
-        probability_override_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER, RoleCode.SALESPERSON],
-        planning_roles=[RoleCode.ADMIN, RoleCode.SALES_HEAD, RoleCode.SALES_MANAGER],
         engagement_inactivity_months=6,
         account_stale_days=60,
         updated_at=datetime.now(UTC),

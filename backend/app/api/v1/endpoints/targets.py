@@ -1,6 +1,6 @@
-"""Sales Targets & Allocation: single-dimension quarterly targets (geography, region, salesperson or a
+"""Sales Targets & Allocation: single-dimension monthly targets (geography, region, salesperson or a
 classification value), the per-dimension plan grid, revision with audit and Target vs Achievement.
-Everyone signed in may read targets; planners (Settings) maintain them."""
+Everyone signed in may read targets; target.plan / target.plan_all maintain them (services/targets.py)."""
 
 from uuid import UUID
 
@@ -41,7 +41,8 @@ attachment_svc.register_target("target", attachment_svc.AttachmentTarget(load=_l
 @router.get("", response_model=list[TargetRead])
 async def list_targets(
     fy_id: UUID | None = Query(default=None),
-    quarter: int | None = Query(default=None, ge=1, le=4),
+    quarter: int | None = Query(default=None, ge=1, le=4, description="The three months of that FY quarter."),
+    month: int | None = Query(default=None, ge=1, le=12, description="FY month, 1 = the FY's first month."),
     dimension: TargetDimension | None = Query(default=None),
     value_id: UUID | None = Query(default=None, description="With `dimension`: that value's targets."),
     classification_id: UUID | None = Query(default=None),
@@ -51,14 +52,16 @@ async def list_targets(
     """Every matching target with its own achievement. Targets of different dimensions are independent
     and never summed."""
     stmt = select(Target)
-    for column, value in ((Target.fy_id, fy_id), (Target.quarter, quarter), (Target.classification_id, classification_id)):
+    for column, value in ((Target.fy_id, fy_id), (Target.month, month), (Target.classification_id, classification_id)):
         if value is not None:
             stmt = stmt.where(column == value)
+    if quarter is not None:
+        stmt = stmt.where(Target.month.between(3 * quarter - 2, 3 * quarter))
     if dimension is not None:
         stmt = stmt.where(Target.dimension == dimension.value)
         if value_id is not None:
             stmt = stmt.where(getattr(Target, svc.COLUMN[dimension]) == value_id)
-    rows = list((await db.execute(stmt.order_by(Target.quarter, Target.code))).scalars())
+    rows = list((await db.execute(stmt.order_by(Target.month, Target.code))).scalars())
     return await svc.serialize(db, await load_config(db), scope, rows)
 
 
@@ -72,7 +75,8 @@ async def target_plan(
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    """The plan grid: every value of one dimension with its Q1–Q4 targets, bookings and annual totals."""
+    """The plan grid: every value of one dimension with its twelve monthly targets, the quarters they sum to,
+    bookings and annual totals."""
     return await svc.plan(db, await load_config(db), scope, fy_id=fy_id, dimension=dimension,
                           classification_id=classification_id, search=search, page=pagination)
 

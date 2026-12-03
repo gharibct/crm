@@ -1,259 +1,247 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 
-import { EmptyState } from "@/components/forms/empty-state";
-import { PaginationBar } from "@/components/forms/pagination-bar";
-import { LoadingState, StageBadge } from "@/components/shared/page-shell";
+import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import type { UrlFilter } from "@/hooks/use-url-filter";
-import {
-  usePipelineOpportunities,
-  type ForecastCategory,
-  type PipelineSort,
-} from "@/lib/api/analytics";
-import { initiativesHref } from "@/lib/api/initiatives";
+import { usePipelineOpportunities, type AttentionFlag, type DealRow, type PipelineSort } from "@/lib/api/analytics";
+import { opportunitiesHref } from "@/lib/api/opportunities";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { STALE_STAGE_DAYS } from "./attention-card";
+import { Pager, PillTabs, Person, ROW, SortTh, TD } from "@/components/shared/glass-kit";
+import { CATEGORY_SWATCH, CodePill, Empty, Swatch } from "./ui";
 
+const PER_PAGE = 8;
 
-const SORTS: [PipelineSort, string][] = [
-  ["value", "Value"],
-  ["close", "Close date"],
-  ["days", "Days in stage"],
-];
+export type TableTab = "all" | "attn" | "long";
 
-const CATEGORY_PILL: Record<ForecastCategory, string> = {
-  Commit: "bg-forecast-commit-soft text-forecast-commit-fg",
-  "Best case": "bg-forecast-best-soft text-forecast-best-fg",
-  Pipeline: "bg-slate-100 text-slate-700",
+// Wording mirrors backend opportunities.attention_flags (the server decides; this only labels).
+export function flagText(flag: AttentionFlag, r: DealRow): [string, boolean] {
+  switch (flag) {
+    case "no_next_step":
+      return ["No next step", true];
+    case "past_close":
+      return [`Close date passed${r.overdue_days ? ` ${r.overdue_days} days ago` : ""}`, true];
+    case "stale_stage":
+      return [`${r.days_in_stage} days in stage`, false];
+    case "long_open":
+      return [`Open ${r.days_open} days`, false];
+  }
+}
+
+const DEFAULT_DIR: Record<PipelineSort, "asc" | "desc"> = {
+  name: "asc",
+  value: "desc",
+  weighted: "desc",
+  close: "asc",
+  days: "desc",
 };
 
-const TH = "px-3 py-2.5 font-bold";
-
-/** The open opportunities behind the dashboard, narrowed by the picked stage / ageing bucket /
- *  needs-attention flag; sorted and paged on the server. */
+/** Zone 3: the records behind every number above. Tabs at the top of the card, sorting on the headers, two
+ *  fixed lines per row (long text ends in an ellipsis), red for > 90 days in stage and passed close dates. */
 export function OpportunityTable({
   filter,
-  subStageId,
-  ageing,
-  attention,
-  longOpen,
+  tab,
+  counts,
   sort,
   skip,
-  description,
-  listDrill,
+  summary,
+  tabDrill,
+  stageProbability,
+  onTab,
   onSort,
   onPage,
+  onReset,
 }: {
   filter: UrlFilter;
-  subStageId?: string;
-  ageing?: string;
-  attention: boolean;
-  longOpen: boolean;
+  tab: TableTab;
+  counts: Record<TableTab, number>;
   sort: PipelineSort;
   skip: number;
-  description: string;
-  listDrill: Record<string, string>;
-  onSort: (sort: PipelineSort) => void;
+  summary: string;
+  tabDrill: Record<TableTab, Record<string, string>>;
+  stageProbability: Record<string, number | null | undefined>;
+  onTab: (t: TableTab) => void;
+  onSort: (s: PipelineSort) => void;
   onPage: (skip: number) => void;
+  onReset: () => void;
 }) {
-  const PAGE_SIZE = useFitPageSize(58);
+  const router = useRouter();
   const q = usePipelineOpportunities(filter, {
-    sub_stage_id: subStageId,
-    ageing,
-    attention,
-    long_open: longOpen,
+    attention: tab === "attn",
+    long_open: tab === "long",
     sort,
     skip,
-    limit: PAGE_SIZE,
+    limit: PER_PAGE,
   });
-  const page = q.data;
+  const why = tab === "attn";
+  const tabs: [TableTab, string][] = [
+    ["all", "All open"],
+    ["attn", "Needs attention"],
+    ["long", "Open over 90 days"],
+  ];
 
   return (
     <section
-      id="pipeline-opps"
-      aria-label="Open opportunities"
-      className="min-w-0 rounded-xl border border-line bg-surface pt-5 pb-2"
+      id="opp-table"
+      aria-labelledby="tb-h"
+      className="col-span-full flex min-w-0 flex-col rounded-card border border-glass-line bg-glass-card pt-5 pb-4 shadow-card backdrop-blur-[var(--blur-card)] sm:pt-6"
     >
-      <div className="flex flex-wrap items-end justify-between gap-3 px-6 pb-3">
-        <div>
-          <h2 className="text-base font-semibold text-ink">
-            Open opportunities{" "}
-            {page ? (
-              <span className="font-medium text-ink-muted tabular-nums">
-                ({page.total})
-              </span>
-            ) : null}
+      <div className="mb-4 flex flex-wrap items-start gap-3 px-5 sm:px-6">
+        <div className="min-w-0">
+          <h2 id="tb-h" className="text-md font-semibold text-ink">
+            Open opportunities
           </h2>
-          <p className="text-[13px] text-ink-muted">{description}</p>
+          <p className="mt-1 text-xs text-ink-muted">{summary} · select a row to open the record</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {/* The Sales Initiative list applies the same attention and open-over-90-days rules. */}
-          <Link
-            href={initiativesHref({
-              ...listDrill,
-              sub_stage_id: subStageId ?? "",
-              ageing: ageing ?? "",
-              attention: attention ? "true" : "",
-              long_open: longOpen ? "true" : "",
-            })}
-            className="text-[13px] font-semibold text-link hover:underline"
-          >
-            Open in Sales Initiatives
-          </Link>
-          <div
-            role="group"
-            aria-label="Sort by"
-            className="flex items-center gap-1 text-xs text-ink-muted"
-          >
-            Sort
-            {SORTS.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={sort === key}
-                onClick={() => onSort(key)}
-                className={cn(
-                  "h-8 rounded-md border px-2.5 text-xs",
-                  sort === key
-                    ? "border-brand bg-chip-bg font-semibold text-forecast-commit-fg"
-                    : "border-line bg-surface font-medium text-slate-700 hover:border-field-border",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <Link
+          href={opportunitiesHref(tabDrill[tab])}
+          className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-link hover:underline hover:underline-offset-3"
+        >
+          Open in opportunities <ArrowRight className="size-4" aria-hidden />
+        </Link>
       </div>
+
+      <PillTabs
+        label="Which deals"
+        className="px-5 pb-3 sm:px-6"
+        value={tab}
+        onChange={onTab}
+        tabs={tabs.map(([key, label]) => ({ key, label, count: counts[key], hot: key !== "all" }))}
+      />
 
       {q.isLoading ? (
         <LoadingState />
-      ) : q.isError ? (
-        <div className="px-6 pb-4">
-          <QueryErrorState error={q.error} onRetry={() => q.refetch()} />
-        </div>
-      ) : !page?.items.length ? (
-        <div className="px-6 pb-4">
-          <EmptyState>No open opportunities match these filters.</EmptyState>
-        </div>
+      ) : q.isError || !q.data ? (
+        <QueryErrorState error={q.error} onRetry={() => q.refetch()} />
+      ) : q.data.items.length === 0 ? (
+        tab === "all" ? (
+          <Empty>
+            No open opportunities match these filters.{" "}
+            <button type="button" onClick={onReset} className="font-medium text-link hover:underline">
+              Reset filters
+            </button>
+          </Empty>
+        ) : (
+          <Empty title="Nothing here">
+            No open deals in the filters {tab === "attn" ? "need attention" : "have been open more than 90 days"}.
+          </Empty>
+        )
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] border-collapse text-[13px]">
-              <thead>
-                <tr className="border-b border-table-head-border bg-table-head-bg text-left text-[11px] tracking-wide text-table-head-fg uppercase">
-                  <th className={cn(TH, "pl-6")}>Opportunity</th>
-                  <th className={TH}>Owner / Team</th>
-                  <th className={TH}>Stage</th>
-                  <th className={TH}>Forecast</th>
-                  <th className={cn(TH, "text-right")}>Value</th>
-                  <th className={cn(TH, "text-right")}>Prob.</th>
-                  <th className={cn(TH, "text-right")}>Weighted</th>
-                  <th className={TH}>Expected close</th>
-                  <th className={cn(TH, "pr-6 text-right")}>Days in stage</th>
+            <table className="w-full min-w-[960px] table-fixed border-collapse text-sm">
+              <colgroup>
+                <col className={why ? "w-[19%]" : "w-[22.5%]"} />
+                {why ? <col className="w-[15%]" /> : null}
+                <col className={why ? "w-[13%]" : "w-[15%]"} />
+                <col className={why ? "w-[15%]" : "w-[19%]"} />
+                <col className="w-[8.5%]" />
+                <col className={why ? "w-[5%]" : "w-[6%]"} />
+                <col className="w-[8.5%]" />
+                <col className="w-[9%]" />
+                <col className={why ? "w-[7.5%]" : "w-[11.5%]"} />
+              </colgroup>
+              <thead className="border-b border-line">
+                <tr>
+                  <SortTh label="Opportunity" active={sort === "name"} dir={DEFAULT_DIR.name} onSort={() => onSort("name")} />
+                  {why ? <SortTh label="Why it needs attention" /> : null}
+                  <SortTh label="Owner / team" />
+                  <SortTh label="Stage · forecast" tip="Forecast category comes from the stage's funnel code: L1 = Commit, L2 = Best case, L3 = Pipeline." />
+                  <SortTh label="Value" active={sort === "value"} dir={DEFAULT_DIR.value} onSort={() => onSort("value")} right />
+                  <SortTh label="Prob." right />
+                  <SortTh label="Weighted" active={sort === "weighted"} dir={DEFAULT_DIR.weighted} onSort={() => onSort("weighted")} right />
+                  <SortTh label="Expected close" active={sort === "close"} dir={DEFAULT_DIR.close} onSort={() => onSort("close")} />
+                  <SortTh label="Days in stage" active={sort === "days"} dir={DEFAULT_DIR.days} onSort={() => onSort("days")} right />
                 </tr>
               </thead>
               <tbody>
-                {page.items.map((r) => (
-                  <tr
-                    key={r.id}
-                    className="border-t border-table-divider text-ink hover:bg-table-row-hover"
-                  >
-                    <td className="py-2.5 pr-3 pl-6">
-                      <Link
-                        href={`/initiatives/${r.id}`}
-                        className="font-semibold text-link hover:underline"
-                      >
-                        {r.name}
-                      </Link>
-                      <div className="text-xs text-ink-muted">
-                        {r.account_name}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {r.owner_name}
-                      <div className="text-xs text-ink-muted">
-                        {r.sales_team_name || "No team"}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <StageBadge
-                        name={
-                          r.funnel_code
-                            ? `${r.funnel_code} · ${r.sub_stage_name}`
-                            : r.sub_stage_name
-                        }
-                        color={r.stage_color ?? "var(--color-slate-400)"}
-                      />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {r.forecast_category ? (
-                        <span
-                          className={cn(
-                            "inline-block rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-                            CATEGORY_PILL[r.forecast_category],
-                          )}
-                        >
-                          {r.forecast_category}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                      {formatMoney(r.value)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.probability}%
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {formatMoney(r.weighted)}
-                    </td>
-                    <td className="px-3 py-2.5 tabular-nums">
-                      {r.expected_close_date ? (
-                        <span
-                          className={cn(
-                            r.overdue_days !== null &&
-                              "font-semibold text-danger",
-                          )}
-                        >
-                          {formatDayMonYear(r.expected_close_date)}
-                        </span>
-                      ) : (
-                        <span className="text-ink-muted">Not set</span>
-                      )}
-                      {r.overdue_days !== null ? (
-                        <div className="text-xs text-danger">
-                          {r.overdue_days} days overdue
+                {q.data.items.map((r) => {
+                  const passed = r.overdue_days != null;
+                  const def = stageProbability[r.sub_stage_name];
+                  const ovr = def != null && def !== r.probability;
+                  const open = () => router.push(`/opportunities/${r.id}`);
+                  const td = TD;
+                  return (
+                    <tr
+                      key={r.id}
+                      tabIndex={0}
+                      onClick={open}
+                      onKeyDown={(e) => e.key === "Enter" && open()}
+                      className={ROW}
+                    >
+                      <td className={td}>
+                        <div className="truncate font-medium text-ink" title={r.name}>
+                          {r.name}
                         </div>
+                        <div className="mt-0.5 truncate text-xs text-ink-muted">
+                          {r.code} · {r.account_name}
+                        </div>
+                      </td>
+                      {why ? (
+                        <td className={td}>
+                          <div className="flex flex-col gap-0.5 text-xs text-ink-muted">
+                            {r.attention_flags.slice(0, 2).map((f, i) => {
+                              const [txt, hot] = flagText(f, r);
+                              return (
+                                <span key={f} className={cn("truncate", hot && "text-danger")}>
+                                  {txt}
+                                  {i === 1 && r.attention_flags.length > 2 ? (
+                                    <em className="not-italic text-ink-muted"> +{r.attention_flags.length - 2}</em>
+                                  ) : null}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </td>
                       ) : null}
-                    </td>
-                    <td className="py-2.5 pr-6 pl-3 text-right tabular-nums">
-                      <span
-                        className={cn(
-                          r.days_in_stage > STALE_STAGE_DAYS &&
-                            "font-bold text-warning",
-                        )}
+                      <td className={td}>
+                        <Person name={r.owner_name} sub={r.manager_name || "No reporting manager"} />
+                      </td>
+                      <td className={td}>
+                        <div className="flex min-w-0 items-center gap-[7px]">
+                          <CodePill code={r.funnel_code} />
+                          <span className="truncate text-ink-body">{r.sub_stage_name}</span>
+                        </div>
+                        {r.forecast_category ? (
+                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
+                            <Swatch className={cn("size-2", CATEGORY_SWATCH[r.forecast_category])} />
+                            {r.forecast_category}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className={cn(td, "text-right font-semibold text-ink tabular-nums")}>{formatMoney(r.value)}</td>
+                      <td
+                        className={cn(td, "text-right tabular-nums", ovr && "text-forecast-commit")}
+                        title={ovr ? `Overridden from the ${def}% stage default` : undefined}
                       >
+                        {r.probability}%
+                      </td>
+                      <td className={cn(td, "text-right tabular-nums")}>{formatMoney(r.weighted)}</td>
+                      <td className={cn(td, "tabular-nums")}>
+                        {r.expected_close_date ? (
+                          <>
+                            <span className={cn(passed && "font-medium text-danger")}>{formatDayMonYear(r.expected_close_date)}</span>
+                            {passed ? <div className="mt-0.5 text-xs text-danger">Passed</div> : null}
+                          </>
+                        ) : (
+                          <span className="text-ink-muted">Not set</span>
+                        )}
+                      </td>
+                      <td className={cn(td, "text-right tabular-nums", r.days_in_stage > 90 && "font-medium text-danger")}>
                         {r.days_in_stage}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <div className="px-6">
-            <PaginationBar
-              skip={page.skip}
-              limit={page.limit}
-              total={page.total}
-              onPageChange={onPage}
-            />
-          </div>
+          <Pager skip={skip} limit={PER_PAGE} total={q.data.total} onPage={onPage} />
         </>
       )}
     </section>

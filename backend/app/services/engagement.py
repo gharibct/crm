@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import Scope, activity_scope_conditions, task_scope_conditions
 from app.models.accounts import Account
 from app.models.engagement import Activity, ActivityContact, Task
-from app.models.sales_structure import SalesTeam, SalesTeamMember
 from app.schemas.engagement import ActivitySummary
 from app.schemas.enums import AccountStatus, ActivityPeriod, ActivityWho, TaskListState, TaskStatus, TaskView
 from app.services.reference import ConfigSnapshot, add_months
@@ -27,19 +26,13 @@ QUIET_NAMES = 3
 
 
 def who_conditions(owner_column, scope: Scope, who: ActivityWho | None) -> list:
-    """Mine / My teams / Everyone on top of (never instead of) the caller's visibility.
-    "My teams" works for every role: the members and managers of each active team the caller
-    manages or belongs to, plus the caller (a salesperson sees their team-mates' work too)."""
+    """Mine / My team / Everyone on top of (never instead of) the caller's visibility. "My team" is the caller
+    and everyone reporting to them, directly or indirectly."""
     if who == ActivityWho.MINE:
         return [owner_column == scope.user_id]
     if who != ActivityWho.TEAM:
         return []
-    managed = select(SalesTeam.id).where(SalesTeam.manager_id == scope.user_id, SalesTeam.is_active.is_(True))
-    joined = select(SalesTeamMember.team_id).join(SalesTeam, SalesTeam.id == SalesTeamMember.team_id).where(
-        SalesTeamMember.user_id == scope.user_id, SalesTeam.is_active.is_(True))
-    members = select(SalesTeamMember.user_id).where(or_(SalesTeamMember.team_id.in_(managed), SalesTeamMember.team_id.in_(joined)))
-    managers = select(SalesTeam.manager_id).where(or_(SalesTeam.id.in_(managed), SalesTeam.id.in_(joined)))
-    return [or_(owner_column == scope.user_id, owner_column.in_(members), owner_column.in_(managers))]
+    return [owner_column.in_(scope.people)]
 
 
 def period_dates(
@@ -66,7 +59,7 @@ def period_dates(
 
 
 def activity_filter_conditions(
-    scope: Scope, *, search=None, account_id=None, initiative_id=None, contact_id=None, context_type=None,
+    scope: Scope, *, search=None, account_id=None, lead_id=None, opportunity_id=None, contact_id=None, context_type=None,
     type_id=None, purpose_id=None, owner_id=None, date_from: date | None = None, date_to: date | None = None,
     who: ActivityWho | None = None,
 ) -> list:
@@ -74,7 +67,7 @@ def activity_filter_conditions(
     if search and search.strip():
         pattern = f"%{search.strip()}%"
         conditions.append(or_(Activity.subject.ilike(pattern), Activity.code.ilike(pattern)))
-    for column, value in ((Activity.account_id, account_id), (Activity.initiative_id, initiative_id),
+    for column, value in ((Activity.account_id, account_id), (Activity.lead_id, lead_id), (Activity.opportunity_id, opportunity_id),
                           (Activity.type_id, type_id), (Activity.purpose_id, purpose_id), (Activity.owner_id, owner_id)):
         if value is not None:
             conditions.append(column == value)
@@ -111,7 +104,7 @@ async def activity_summary(
     week, week_accounts = await counts(_midnight(today - timedelta(days=today.weekday())))
     recent, recent_accounts = await counts(_midnight(today - timedelta(days=RECENT_DAYS)))
     cutoff = today - timedelta(days=RECENT_DAYS)
-    quiet = [Account.account_status == AccountStatus.APPROVED.value, *who_conditions(Account.owner_id, scope, who),
+    quiet = [Account.is_hidden.is_(False), Account.account_status == AccountStatus.APPROVED.value, *who_conditions(Account.owner_id, scope, who),
              or_(Account.last_interaction_date.is_(None), Account.last_interaction_date < cutoff)]
     quiet_count = (await db.execute(select(func.count()).select_from(Account).where(*quiet))).scalar_one()
     # Never-contacted first, then the longest silence (portable: no NULLS FIRST).
@@ -132,7 +125,7 @@ async def activity_summary(
 
 
 def task_filter_conditions(
-    scope: Scope, *, view=None, status_=None, assignee_id=None, account_id=None, initiative_id=None,
+    scope: Scope, *, view=None, status_=None, assignee_id=None, account_id=None, lead_id=None, opportunity_id=None,
     source_activity_id=None, overdue=None, due_from=None, due_to=None, search=None, today: date | None = None,
     state: TaskListState | None = None,
 ) -> list:
@@ -167,7 +160,7 @@ def task_filter_conditions(
     if status_:
         conditions.append(Task.status == status_.value)
     for column, value in ((Task.assignee_id, assignee_id), (Task.account_id, account_id),
-                          (Task.initiative_id, initiative_id), (Task.source_activity_id, source_activity_id)):
+                          (Task.lead_id, lead_id), (Task.opportunity_id, opportunity_id), (Task.source_activity_id, source_activity_id)):
         if value is not None:
             conditions.append(column == value)
     if overdue is True:

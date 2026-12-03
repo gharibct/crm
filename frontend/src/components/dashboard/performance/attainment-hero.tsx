@@ -1,187 +1,142 @@
-import Link from "next/link";
+import type * as React from "react";
 
+import { Money } from "@/components/shared/money";
 import type { PerformanceDashboard } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { Def, Swatch } from "@/components/shared/glass-kit";
 
-function Stat({
-  label,
-  value,
-  className,
-}: {
-  label: string;
-  value: string;
-  className?: string;
-}) {
-  return (
-    <div>
-      <div className="text-xs text-ink-muted">{label}</div>
-      <div className={cn("text-lg font-bold text-ink tabular-nums", className)}>
-        {value}
-      </div>
-    </div>
-  );
-}
-
-const signed = (v: number) =>
-  v < 0 ? `−${formatMoney(-v)}` : `+${formatMoney(v)}`;
-
-/** Bookings in the period against the Sales Target, with the pace expected by today (each quarter's
- *  target × the share of that quarter elapsed, computed on the server). The target rolls up from the
- *  teams / salespeople / regions underneath the filters, so it is only missing when no target exists
- *  for the selection or anything under it; then the card says so and links to Sales Targets. */
-export function AttainmentHero({
-  d,
-  scopeLabel,
-}: {
-  d: PerformanceDashboard;
-  scopeLabel: string;
-}) {
-  const k = Object.fromEntries(d.kpis.map((x) => [x.key, x.value]));
+/** Period figures shared by the attainment and progress cards. */
+export function periodStats(d: PerformanceDashboard) {
+  const k = Object.fromEntries(d.kpis.map((x) => [x.key, x.value])) as Record<string, number | null>;
   const booked = k.booked ?? 0;
   const target = k.target ?? null;
   const expected = d.expected_to_date;
-  const done = d.elapsed_pct >= 100;
-  const notStarted = d.elapsed_pct <= 0;
-  const showPace = expected !== null && !done && !notStarted;
-  const ratio = target ? booked / target : null;
-  const ahead = expected !== null && booked >= expected;
-  const scale = Math.max(target ?? 0, booked, 0.01) * 1.02;
-  const at = (v: number) => `${Math.min((v / scale) * 100, 100).toFixed(1)}%`;
-  const variance = target === null ? null : booked - target;
-  const badge =
-    ratio === null
-      ? "bg-slate-100 text-slate-700"
-      : ratio >= 1
-        ? "bg-success-soft text-success"
-        : ahead
-          ? "bg-brand-soft text-brand-dark"
-          : "bg-warning-soft text-warning";
+  const elapsed = d.elapsed_pct / 100;
+  const notStarted = elapsed <= 0;
+  const done = d.days_remaining === 0;
+  return {
+    booked,
+    target,
+    expected,
+    elapsed,
+    notStarted,
+    done,
+    daysLeft: d.days_remaining,
+    variance: target != null ? booked - target : null,
+    vsExpected: expected != null ? booked - expected : null,
+    needed: target != null ? Math.max(target - booked, 0) : null,
+  };
+}
+
+/** Zone 1, tinted card: Closed Won bookings against target, with the expected-by-today marker. Static. */
+export function AttainmentHero({ d, className }: { d: PerformanceDashboard; className?: string }) {
+  const P = periodStats(d);
+  const label = d.period_label;
+  const max = P.target != null ? Math.max(P.target, P.booked) * 1.04 || 1 : P.booked || 1;
+  const w = (v: number) => `${((v / max) * 100).toFixed(2)}%`;
+  const showExp = P.expected != null && !P.done && !P.notStarted;
+
+  let soWhat: React.ReactNode;
+  if (P.target == null) soWhat = "No target is set for these filters, so attainment shows as N/A.";
+  else if (P.notStarted) soWhat = `${label} has not started yet.`;
+  else if ((P.variance ?? 0) >= 0)
+    soWhat = (
+      <>
+        Target met: <b>{formatMoney(P.variance)} over</b>.
+      </>
+    );
+  else if (P.done)
+    soWhat = (
+      <>
+        Closed <b>{formatMoney(-(P.variance ?? 0))} under</b> target.
+      </>
+    );
+  else
+    soWhat = (
+      <>
+        <b>
+          {formatMoney(Math.abs(P.vsExpected ?? 0))} {(P.vsExpected ?? 0) < 0 ? "behind" : "ahead of"}
+        </b>{" "}
+        today&apos;s pace; <b>{formatMoney(P.needed)}</b> still needed in {P.daysLeft} days.
+      </>
+    );
 
   return (
     <section
-      aria-label="Target attainment"
-      className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface px-6 py-5 xl:col-span-2"
+      aria-labelledby="at-h"
+      className={cn("flex min-w-0 flex-col rounded-card border border-glass-line bg-tint p-5 shadow-card sm:p-6", className)}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs font-semibold tracking-[.06em] text-ink-muted uppercase">
-            {d.period_label} target attainment · {scopeLabel}
-          </div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-            <span className="text-[34px] leading-none font-bold text-ink tabular-nums">
-              {formatMoney(booked)}
-            </span>
-            <span className="text-ink-muted">
-              {target !== null ? (
-                <>
-                  booked of{" "}
-                  <b className="text-ink tabular-nums">{formatMoney(target)}</b>{" "}
-                  target
-                </>
-              ) : (
-                "booked · no target set"
-              )}
-            </span>
-          </div>
+      <div className="mb-1.5">
+        <h2 id="at-h" className="text-md font-semibold text-ink">
+          {label} attainment
+        </h2>
+        <p className="mt-1 text-xs text-ink-muted">Closed won bookings, compared with target</p>
+      </div>
+      <div className="text-display font-normal tracking-[-.03em] text-ink">
+        <Money amount={P.booked} />
+      </div>
+      <div className="mt-1.5 text-sm text-ink-muted [&_b]:font-semibold [&_b]:text-ink">
+        booked
+        {P.target != null ? (
+          <>
+            {" "}of <b>{formatMoney(P.target)}</b> target
+          </>
+        ) : null}
+      </div>
+      <p className="mt-3 text-xs text-ink-muted [&_b]:font-medium [&_b]:text-ink-body">{soWhat}</p>
+
+      <div
+        role="img"
+        aria-label={`Booked ${formatMoney(P.booked)}${P.expected != null ? `, expected by today ${formatMoney(P.expected)}` : ""}${P.target != null ? `, target ${formatMoney(P.target)}` : ""}`}
+        className="relative mt-auto pt-[34px]"
+      >
+        <div className="flex h-11 overflow-hidden rounded-tile bg-bar-track">
+          {P.booked ? (
+            <i title={`Booked: ${formatMoney(P.booked)}`} className="block h-full bg-forecast-won transition-[width] duration-500" style={{ width: w(P.booked) }} />
+          ) : null}
         </div>
-        <div
-          className={cn(
-            "rounded-full px-3 py-1.5 text-[13px] font-bold whitespace-nowrap",
-            badge,
-          )}
-        >
-          {ratio === null
-            ? "No target set"
-            : `${Math.round(ratio * 100)}% of target${showPace ? (ahead ? " · on pace" : " · behind pace") : ""}`}
-        </div>
+        {showExp ? (
+          <div aria-hidden className="absolute top-7 -bottom-1.5 w-0 border-l-2 border-dashed border-chart-step" style={{ left: w(P.expected ?? 0) }}>
+            <span className="absolute -top-[19px] left-1/2 -translate-x-1/2 text-xs font-medium whitespace-nowrap text-ink-muted">
+              Expected today
+            </span>
+          </div>
+        ) : null}
+        {P.target != null ? (
+          <div aria-hidden className="absolute top-7 -bottom-1.5 w-0 border-l-2 border-brand" style={{ left: w(P.target) }}>
+            <span className="absolute -top-[19px] left-1/2 -translate-x-1/2 text-xs font-medium whitespace-nowrap text-brand">Target</span>
+          </div>
+        ) : null}
       </div>
 
-      {target !== null ? (
-        <div>
-          <div className="relative flex h-7 rounded-md bg-line-soft">
-            <div
-              className="h-full rounded-l-md bg-perf-met"
-              style={{ width: at(booked) }}
-            />
-            {showPace ? (
-              <div
-                aria-hidden
-                className="absolute -top-1.5 -bottom-1.5 w-0.5 bg-ink"
-                style={{ left: at(expected) }}
-              />
-            ) : null}
-          </div>
-          <div className="relative h-5 text-[11px] font-semibold text-ink">
-            {showPace ? (
-              <span
-                className="absolute top-1.5 -translate-x-1/2 whitespace-nowrap tabular-nums"
-                style={{ left: at(expected) }}
-              >
-                Expected by today {formatMoney(expected)}
-              </span>
-            ) : null}
-            <span className="absolute top-1.5 right-0 whitespace-nowrap text-ink-muted tabular-nums">
-              Target {formatMoney(target)}
-            </span>
-          </div>
-        </div>
-      ) : (
-        <p className="text-[13px] text-ink-muted">
-          {d.target_note}{" "}
-          <Link href="/targets" className="font-semibold text-link">
-            Set targets
-          </Link>
-        </p>
-      )}
-
-      {target !== null ? (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
-          <Stat
-            label="Variance to target"
-            value={signed(variance ?? 0)}
-            className={(variance ?? 0) < 0 ? "text-danger" : "text-success"}
+      <div className="mt-[18px] grid grid-cols-2 gap-x-4 gap-y-3.5">
+        <Legend mark={<Swatch className="bg-forecast-won" />} label="Booked" value={formatMoney(P.booked)} />
+        {P.expected != null ? (
+          <Legend
+            mark={<i aria-hidden className="h-3 w-0 justify-self-center border-l-2 border-dashed border-chart-step" />}
+            label={<Def tip="Each quarter's target × the share of that quarter that has passed.">Expected by today</Def>}
+            value={formatMoney(P.expected)}
           />
-          <Stat
-            label="Vs expected by today"
-            value={
-              notStarted || expected === null
-                ? "Not started"
-                : signed(booked - expected)
-            }
-            className={
-              notStarted || expected === null
-                ? "text-ink-muted"
-                : ahead
-                  ? "text-success"
-                  : "text-danger"
-            }
+        ) : null}
+        {P.target != null ? (
+          <Legend
+            mark={<i aria-hidden className="h-3 w-0.5 justify-self-center rounded-2xs bg-ink" />}
+            label="Target"
+            value={formatMoney(P.target)}
           />
-          <Stat
-            label={
-              done
-                ? "Period closed"
-                : `Needed in remaining ${d.days_remaining} days`
-            }
-            value={
-              (variance ?? 0) >= 0
-                ? "Target met"
-                : done
-                  ? `Missed by ${formatMoney(-(variance ?? 0))}`
-                  : formatMoney(-(variance ?? 0))
-            }
-          />
-          <Stat
-            label="Period elapsed"
-            value={`${Math.round(d.elapsed_pct)}%`}
-          />
-        </div>
-      ) : (
-        <Stat
-          label="Period elapsed"
-          value={`${Math.round(d.elapsed_pct)}%`}
-        />
-      )}
+        ) : null}
+      </div>
     </section>
+  );
+}
+
+function Legend({ mark, label, value }: { mark: React.ReactNode; label: React.ReactNode; value: string }) {
+  return (
+    <div className="grid grid-cols-[10px_1fr] items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+      {mark}
+      <span className="leading-[18px]">{label}</span>
+      <b className="col-start-2 text-lg font-medium text-ink tabular-nums">{value}</b>
+    </div>
   );
 }

@@ -17,6 +17,13 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Shows which database this instance is bound to (easy to start against the wrong
+    # one with several .env files around). Password is masked; print() because the
+    # app logger has no handler under uvicorn's default logging config.
+    from sqlalchemy.engine import make_url
+
+    print(f"Database: {make_url(settings.database_url).render_as_string(hide_password=True)}", flush=True)
+
     # The daily notification scans run from an in-process APScheduler. Tests use
     # httpx.ASGITransport, which never fires the lifespan, so this stays off
     # under pytest regardless of settings.enable_scheduler.

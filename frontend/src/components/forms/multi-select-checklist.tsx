@@ -32,11 +32,11 @@ export function MultiSelectChecklist({
         options.length === 0 && "items-center justify-center",
         disabled
           ? "border-field-disabled-border bg-field-disabled-bg"
-          : "border-field-border bg-white hover:border-field-hover-border focus-within:border-field-focus"
+          : "border-field-border bg-surface hover:border-field-hover-border focus-within:border-field-focus"
       )}
     >
       {options.length === 0 ? (
-        <p className="text-sm text-slate-400 italic">{emptyLabel}</p>
+        <p className="text-sm text-field-placeholder italic">{emptyLabel}</p>
       ) : (
         options.map((option) => (
           <label
@@ -51,7 +51,7 @@ export function MultiSelectChecklist({
               onCheckedChange={() => toggle(option.value)}
               disabled={disabled}
               className={cn(
-                "border-field-border bg-white hover:border-field-hover-border focus-visible:border-field-focus data-checked:border-field-focus data-checked:bg-field-focus",
+                "border-field-border bg-surface hover:border-field-hover-border focus-visible:border-field-focus data-checked:border-field-focus data-checked:bg-field-focus",
                 "disabled:border-field-disabled-border disabled:bg-field-disabled-bg disabled:opacity-100"
               )}
             />

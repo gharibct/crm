@@ -15,7 +15,7 @@ def _code(resp):
 async def _won(seller, ids, **overrides):
     si = await create_opportunity(seller, ids, **overrides)
     await win(seller, si["id"], ids)
-    order = (await seller.get(f"{API}/orders", params={"initiative_id": si["id"]})).json()["items"][0]
+    order = (await seller.get(f"{API}/orders", params={"opportunity_id": si["id"]})).json()["items"][0]
     return si, order
 
 
@@ -33,7 +33,7 @@ async def test_confirming_a_draft_needs_po_details(seller, seeded_db):
 async def test_order_value_is_independent_of_booking_value(seller, seeded_db):
     si, order = await _won(seller, seeded_db)
     await seller.patch(f"{API}/orders/{order['id']}", json={"order_value": 150_000})
-    assert (await seller.get(f"{API}/initiatives/{si['id']}")).json()["estimated_value"] == 100_000
+    assert (await seller.get(f"{API}/opportunities/{si['id']}")).json()["estimated_value"] == 100_000
 
 
 async def test_customer_value_counts_confirmed_orders_in_usd(seller, finance, seeded_db):
@@ -43,8 +43,8 @@ async def test_customer_value_counts_confirmed_orders_in_usd(seller, finance, se
     today = date.today().isoformat()
     await seller.patch(f"{API}/orders/{draft['id']}", json={"customer_reference": "PO-1", "order_date": today})
     await seller.post(f"{API}/orders/{draft['id']}/status", json={"status": "Open"})
-    # A second order on the same Closed Won initiative, in INR.
-    second = (await seller.post(f"{API}/orders", json={"initiative_id": si["id"], "order_value": 1_000_000, "currency": "INR"})).json()
+    # A second order on the same Closed Won opportunity, in INR.
+    second = (await seller.post(f"{API}/orders", json={"opportunity_id": si["id"], "order_value": 1_000_000, "currency": "INR"})).json()
     assert second["status"] == "Draft" and second["account_id"] == str(seeded_db["account"])
     await seller.patch(f"{API}/orders/{second['id']}", json={"customer_reference": "PO-2", "order_date": today})
     resp = await seller.post(f"{API}/orders/{second['id']}/status", json={"status": "Open", "variance_reason": "Extra licences"})
@@ -72,10 +72,10 @@ async def test_status_moves_are_restricted(seller, seeded_db):
     assert resp.status_code == 422 and _code(resp) == "ORDER_CLOSED"
 
 
-async def test_current_orders_need_a_closed_won_initiative(seller, seeded_db):
+async def test_current_orders_need_a_closed_won_opportunity(seller, seeded_db):
     open_si = await create_opportunity(seller, seeded_db)
-    resp = await seller.post(f"{API}/orders", json={"initiative_id": open_si["id"], "order_value": 10})
-    assert resp.status_code == 422 and _code(resp) == "INITIATIVE_NOT_WON"
+    resp = await seller.post(f"{API}/orders", json={"opportunity_id": open_si["id"], "order_value": 10})
+    assert resp.status_code == 422 and _code(resp) == "OPPORTUNITY_NOT_WON"
     resp = await seller.post(f"{API}/orders", json={"account_id": str(seeded_db["account"]), "order_value": 10})
     assert resp.status_code == 422
 
@@ -85,7 +85,7 @@ async def test_historical_orders_by_authorized_roles(seller, finance, seeded_db)
             "order_date": "2020-06-01", "customer_reference": "OLD-1", "status": "Completed"}
     assert (await seller.post(f"{API}/orders", json=body)).status_code == 403
     created = (await finance.post(f"{API}/orders", json=body)).json()
-    assert created["order_type"] == "Historical" and created["initiative_id"] is None
+    assert created["order_type"] == "Historical" and created["opportunity_id"] is None
     account = (await finance.get(f"{API}/accounts/{seeded_db['account']}")).json()
     assert account["customer_value"] == 50_000 and account["first_order_date"] == "2020-06-01"
 
@@ -155,7 +155,7 @@ async def test_phased_orders_that_add_up_need_no_reason(seller, seeded_db):
     today = date.today().isoformat()
     await seller.patch(f"{API}/orders/{first['id']}", json={"customer_reference": "PO-1", "order_date": today, "order_value": 60_000})
     assert _code(await seller.post(f"{API}/orders/{first['id']}/status", json={"status": "Open"})) == "VARIANCE_REASON_REQUIRED"
-    second = (await seller.post(f"{API}/orders", json={"initiative_id": si["id"], "order_value": 40_000})).json()
+    second = (await seller.post(f"{API}/orders", json={"opportunity_id": si["id"], "order_value": 40_000})).json()
     await seller.patch(f"{API}/orders/{second['id']}", json={"customer_reference": "PO-2", "order_date": today})
     # 60,000 + 40,000 = the won value, so neither needs a reason.
     assert (await seller.post(f"{API}/orders/{first['id']}/status", json={"status": "Open"})).status_code == 200

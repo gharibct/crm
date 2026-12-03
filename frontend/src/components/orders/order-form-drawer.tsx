@@ -6,7 +6,7 @@ import { OrderDetailForm } from "./order-detail-form";
 import { OrderRegisterForm } from "./order-register-form";
 
 /** `order_type` fixes the type of a new order: the register's header button opens it as "Historical". */
-export type OrderPreset = { initiative_id?: string; initiative_label?: string; account_id?: string; account_name?: string; order_type?: OrderType };
+export type OrderPreset = { opportunity_id?: string; opportunity_label?: string; account_id?: string; account_name?: string; order_type?: OrderType };
 
 // An existing order opens the confirm / edit drawer (OrderConfirm design); no order opens the
 // registration form.

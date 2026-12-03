@@ -26,7 +26,7 @@ function DropdownMenuContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 min-w-40 rounded-lg border border-line bg-white p-1 text-left shadow-lg outline-none",
+          "z-50 min-w-40 rounded-lg border border-line bg-surface p-1 text-left shadow-lg outline-none",
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
           className
         )}
@@ -46,8 +46,8 @@ function DropdownMenuItem({
       data-slot="dropdown-menu-item"
       data-variant={variant}
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm font-medium text-slate-700 outline-none select-none",
-        "data-[highlighted]:bg-slate-100 data-[highlighted]:text-slate-900",
+        "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm font-medium text-ink-body outline-none select-none",
+        "data-[highlighted]:bg-line-soft data-[highlighted]:text-ink",
         "data-[variant=destructive]:text-destructive data-[variant=destructive]:data-[highlighted]:bg-destructive/10",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className

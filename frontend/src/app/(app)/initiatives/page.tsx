@@ -1,9 +1,6 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { InitiativesView } from "@/components/initiatives/initiatives-view";
-
-export const metadata: Metadata = { title: "Sales Initiatives" };
-
-export default function InitiativesPage() {
-  return <InitiativesView />;
+// The Sales Initiative list was split into Leads and Opportunities (decision 2026-11-27).
+export default function LegacyInitiativesPage() {
+  redirect("/opportunities");
 }

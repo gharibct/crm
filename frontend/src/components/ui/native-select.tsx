@@ -18,7 +18,7 @@ function NativeSelect({
       <select
         data-slot="native-select"
         className={cn(
-          "h-11 w-full appearance-none rounded-lg border border-field-border bg-field-bg text-field-fg hover:border-field-hover-border hover:bg-field-hover-bg pr-9 pl-3 text-base transition-colors outline-none focus-visible:border-field-focus focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-field-disabled-border disabled:bg-field-disabled-bg disabled:text-field-disabled-fg disabled:[-webkit-text-fill-color:var(--color-field-disabled-fg)] disabled:opacity-70 md:text-sm",
+          "h-10 w-full appearance-none rounded-control border border-field-border bg-field-bg text-field-fg hover:border-field-hover-border hover:bg-field-hover-bg pr-9 pl-3 text-base transition-colors outline-none focus-visible:border-field-focus focus-visible:bg-surface focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-field-disabled-border disabled:bg-field-disabled-bg disabled:text-field-disabled-fg disabled:[-webkit-text-fill-color:var(--color-field-disabled-fg)] disabled:opacity-70 md:text-sm",
           className
         )}
         {...props}

@@ -4,8 +4,12 @@ export const APP_NAME = "CRMpulse";
 export const APP_TAGLINE = "Sales pipeline, activities and targets";
 
 // Where a signed-in user lands, and where "back to home" links go.
-export const HOME_ROUTE = "/dashboards/pipeline";
+export const HOME_ROUTE = "/home";
 
 // localStorage key of the persisted session store (stores/session.ts). Change it
 // per app so two apps served from one host don't share a persisted user.
 export const SESSION_STORAGE_KEY = "nexus-crm-session";
+
+// Redesign: show feedback toasts as the prominent top-centre glass toast. Set false for compact
+// solid-colour toasts in the corner.
+export const PROMINENT_CENTER_TOAST = true;

@@ -2,13 +2,17 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
-import type { Initiative } from "./initiatives";
+import type { Lead } from "./leads";
+import type { Opportunity } from "./opportunities";
 
 // Mirrors backend/app/schemas/accounts.py. Accounts and contacts are shared master
 // data; derived fields (lifecycle, engagement, customer value, ...) are read-only.
 
-export type AccountStatus = "Fresh" | "Approved" | "Inactive";
-export const ACCOUNT_STATUSES: AccountStatus[] = ["Fresh", "Approved", "Inactive"];
+// Approval workflow (decision 2026-11-24): Fresh -> Pending Approval -> Approved, or Sent Back -> resubmitted.
+export type AccountStatus = "Fresh" | "Pending Approval" | "Sent Back" | "Approved" | "Inactive";
+export const ACCOUNT_STATUSES: AccountStatus[] = ["Fresh", "Pending Approval", "Sent Back", "Approved", "Inactive"];
+/** Only Approved accounts can be used in opportunities, activities and orders. */
+export const UNAPPROVED_STATUSES: AccountStatus[] = ["Fresh", "Pending Approval", "Sent Back"];
 export type LifecycleStatus = "Prospect" | "Lead" | "Opportunity" | "Customer";
 export const LIFECYCLE_STATUSES: LifecycleStatus[] = ["Prospect", "Lead", "Opportunity", "Customer"];
 export type EngagementStatus = "Active" | "Dormant";
@@ -18,7 +22,7 @@ export type Account = {
   id: string;
   code: string;
   name: string;
-  // Server-derived: name without legal suffixes (suggested initiative names).
+  // Server-derived: name without legal suffixes (suggested opportunity names).
   short_name: string;
   owner_id: string;
   owner_name: string;
@@ -54,7 +58,7 @@ export type Account = {
   weighted_pipeline: number;
   open_opportunity_count: number;
   open_order_count: number;
-  /** Closed Won initiatives (USD) closed in the current financial year (`current_fy`). */
+  /** Closed Won opportunities (USD) closed in the current financial year (`current_fy`). */
   won_this_fy: number;
   won_this_fy_count: number;
   current_fy: string;
@@ -66,16 +70,21 @@ export type Account = {
   /** Review A6: an Active contact holds a key Contact Role. */
   has_key_contact: boolean;
   can_edit: boolean;
+  /** Approval workflow: when it was last sent for approval, and the reviewer's last remark. */
+  submitted_at: string | null;
+  review_remarks: string | null;
   created_at: string;
   updated_at: string;
 };
 
-export type AttentionReason = "awaiting_approval" | "won_draft_orders" | "no_recent_interaction";
+export type AttentionReason = "awaiting_approval" | "sent_back" | "won_draft_orders" | "no_recent_interaction";
 /** The list's row flag: says what to do, not only what is wrong (review item 3). */
 export function attentionFlag(reason: AttentionReason, a: Pick<Account, "days_since_interaction">): string {
   switch (reason) {
     case "awaiting_approval":
-      return "Waiting for approval · can't be used in initiatives yet";
+      return "Waiting for approval · can't be used in opportunities yet";
+    case "sent_back":
+      return "Sent back for rework · fix it and send again";
     case "won_draft_orders":
       return "Won deal with a draft order · confirm the PO";
     case "no_recent_interaction":
@@ -84,7 +93,7 @@ export function attentionFlag(reason: AttentionReason, a: Pick<Account, "days_si
 }
 
 export type AccountSummary = {
-  cards: { all: number; customers: number; prospects: number; strategic: number; attention: number };
+  cards: { all: number; customers: number; prospects: number; strategic: number };
   count: number;
   open_pipeline: number;
   customer_value: number;
@@ -105,7 +114,6 @@ export type AccountPayload = {
   billing_address?: string | null;
   description?: string | null;
   is_strategic?: boolean;
-  verified_customer_since?: string | null;
   ignore_duplicates?: boolean;
 };
 
@@ -134,6 +142,10 @@ export type Contact = {
   /** Labels of the Contact Roles held by Active contacts at the account, and whether one is a key role. */
   account_covered_roles: string[];
   account_has_key_contact: boolean;
+  /** Whoever can edit the contact's account (its owner, their manager, sales leadership). */
+  can_edit: boolean;
+  /** By account view only: the account's contact count under the same filters (true even when a page splits it). */
+  account_group_count: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -148,13 +160,15 @@ export type ContactPayload = {
   mobile?: string | null;
   office_phone?: string | null;
   account_role_id?: string | null;
-  status?: ContactStatus;
   remarks?: string | null;
   ignore_duplicates?: boolean;
 };
 
 const KEY = ["accounts"] as const;
 const CONTACTS = ["contacts"] as const;
+
+/** Columns the Accounts register can be sorted by (server-side, backend ACCOUNT_SORTS). */
+export type AccountSort = "name" | "lifecycle" | "owner" | "open_pipeline" | "customer_value" | "last_interaction";
 
 export function useAccounts(f: UrlFilter, skip: number, limit: number) {
   return useQuery({
@@ -225,18 +239,32 @@ export const fetchContacts = (search: string, accountId?: string, limit = 25, se
 
 /** Card counts and totals of the filtered Accounts list (server-side, review A2). */
 export function useAccountSummary(f: UrlFilter) {
-  const p = toQuery(f);
+  // Sorting reorders the list only; the cards and totals don't depend on it.
+  const p = toQuery(f, ["view", "open", "tab", "sort", "dir"]);
   return useQuery({ queryKey: [...KEY, "summary", p.toString()], queryFn: () => api.get<AccountSummary>(`/accounts/summary?${p.toString()}`) });
 }
 
 /** Approved accounts with no Active contact in a key role (review A6). */
-export function useContactCoverage() {
-  return useQuery({ queryKey: [...CONTACTS, "coverage"], queryFn: () => api.get<{ gap_accounts: number }>("/contacts/coverage") });
+/** Contacts tiles: counts with the other filters, not the tiles' own (key role, no role, coverage gap). */
+export type ContactSummary = { cards: { all: number; key_role: number; no_role: number; gap: number }; gap_accounts: number };
+
+export function useContactSummary(f: UrlFilter) {
+  const p = toQuery(f, ["view", "open", "tab", "sort", "dir"]);
+  return useQuery({
+    queryKey: [...CONTACTS, "summary", p.toString()],
+    queryFn: () => api.get<ContactSummary>(`/contacts/summary?${p.toString()}`),
+    placeholderData: keepPreviousData,
+  });
 }
 
-/** The initiatives a contact is linked to that the caller may see (review C3). */
-export function useContactInitiatives(id: string) {
-  return useQuery({ queryKey: [...CONTACTS, "initiatives", id], queryFn: () => api.get<Initiative[]>(`/contacts/${id}/initiatives`) });
+/** The opportunities a contact is linked to that the caller may see (review C3). */
+export function useContactOpportunities(id: string) {
+  return useQuery({ queryKey: [...CONTACTS, "opportunities", id], queryFn: () => api.get<Opportunity[]>(`/contacts/${id}/opportunities`) });
+}
+
+/** The leads a contact is linked to that the caller may see. */
+export function useContactLeads(id: string) {
+  return useQuery({ queryKey: [...CONTACTS, "leads", id], queryFn: () => api.get<Lead[]>(`/contacts/${id}/leads`) });
 }
 
 export function useContact(id: string) {
@@ -255,10 +283,20 @@ export const useChangeAccountStatus = () =>
   useInvalidating(({ id, ...p }: { id: string; status: AccountStatus; remarks?: string | null }) =>
     api.post<Account>(`/accounts/${id}/status`, p)
   );
+export const useSubmitAccount = () => useInvalidating((id: string) => api.post<Account>(`/accounts/${id}/submit`, {}));
+export const useApproveAccount = () =>
+  useInvalidating(({ id, remarks }: { id: string; remarks?: string | null }) => api.post<Account>(`/accounts/${id}/approve`, { remarks }));
+export const useSendBackAccount = () =>
+  useInvalidating(({ id, remarks }: { id: string; remarks: string }) => api.post<Account>(`/accounts/${id}/send-back`, { remarks }));
 export const useDeleteAccount = () => useInvalidating((id: string) => api.delete<void>(`/accounts/${id}`));
 export const useCreateContact = () => useInvalidating((p: ContactPayload) => api.post<Contact>("/contacts", p));
 export const useUpdateContact = () =>
   useInvalidating(({ id, ...p }: { id: string } & Partial<ContactPayload>) => api.patch<Contact>(`/contacts/${id}`, p));
+/** Mark inactive / reactivate (the contact record's button bar), with an optional reason. */
+export const useChangeContactStatus = () =>
+  useInvalidating(({ id, ...p }: { id: string; status: ContactStatus; remarks?: string | null }) =>
+    api.post<Contact>(`/contacts/${id}/status`, p)
+  );
 export const useDeleteContact = () => useInvalidating((id: string) => api.delete<void>(`/contacts/${id}`));
 
 /** Potential duplicates returned by a 409 POSSIBLE_DUPLICATE. */

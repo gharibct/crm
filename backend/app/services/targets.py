@@ -1,14 +1,15 @@
-"""Sales Targets & Allocation: single-dimension quarterly targets, their validation and
+"""Sales Targets & Allocation: single-dimension monthly targets, their validation and
 permissions, Target vs Achievement and the per-dimension plan grid (docs/REQUIREMENTS.md, Targets).
 
 A target is for exactly one value of one dimension: a geography, a region, a salesperson or a
 classification value. Targets of different dimensions are independent and never combined or
-summed, there are no sales team targets, and each value has at most one target per quarter.
+summed, there are no sales team targets, and each value has at most one target per FY month.
+Quarter and annual targets are the sums of their months (decision 2026-11-23).
 
-Achievement = Closed Won initiatives whose actual close date falls in the target's quarter and
+Achievement = Closed Won opportunities whose actual close date falls in the target's month and
 whose owner / geography / region / classification value equals the target's value."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -18,17 +19,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import PaginationParams, Scope
 from app.crud.audit import diff, record_audit
-from app.models.initiative import InitiativeClassificationValue, SalesInitiative
-from app.models.sales_structure import SalesTeamMember
+from app.models.opportunity import OpportunityClassificationValue, Opportunity
 from app.models.target import Target
-from app.models.users import Role, User
+from app.models.users import User
 from app.schemas.common import Page
-from app.schemas.enums import RoleCode, StageType, TargetDimension
-from app.schemas.target import PlanCell, PlanRow, PlanSave, TargetRead
+from app.schemas.enums import StageType, TargetDimension, UserType
+from app.schemas.target import PlanMonth, PlanQuarter, PlanRow, PlanSave, TargetRead
+from app.services import bookings
+from app.services import opportunity_lines as opp_lines
+from app.services.access import manager_names
 from app.services.code_generator import generate_code
-from app.services.reference import ConfigSnapshot, Period, check_currency, unprocessable, user_names
-
-SELLER_ROLES = (RoleCode.SALESPERSON, RoleCode.SALES_MANAGER, RoleCode.SALES_HEAD)
+from app.services.reference import ConfigSnapshot, Period, check_currency, fy_months, unprocessable, user_names
 
 # The column holding a target's value, per dimension.
 COLUMN = {
@@ -43,14 +44,14 @@ COLUMN = {
 
 
 def permission_error(cfg: ConfigSnapshot, scope: Scope, dimension: TargetDimension, value_id: UUID | None) -> str | None:
-    """Why the caller may not plan this target, or None. Planners are the roles in Settings; a Sales
-    Manager plans only salesperson targets of their teams' members."""
-    if scope.role is None or scope.role.value not in cfg.settings.planning_roles:
+    """Why the caller may not plan this target, or None. target.plan_all plans any target; target.plan plans
+    only salesperson targets of the caller's direct and indirect reportees."""
+    if scope.can("target.plan_all"):
+        return None
+    if not scope.can("target.plan"):
         return "Your role cannot maintain sales targets."
-    if scope.role == RoleCode.SALES_MANAGER and not (
-        dimension == TargetDimension.SALESPERSON and value_id in scope.team_user_ids
-    ):
-        return "A Sales Manager can set targets only for their team members."
+    if not (dimension == TargetDimension.SALESPERSON and value_id in scope.reportee_ids):
+        return "You can set targets only for people reporting to you."
     return None
 
 
@@ -86,10 +87,10 @@ async def validate_value(
             return cls.id
 
 
-async def existing_target(db: AsyncSession, fy_id: UUID, quarter: int, dimension: TargetDimension, value_id: UUID) -> Target | None:
+async def existing_target(db: AsyncSession, fy_id: UUID, month: int, dimension: TargetDimension, value_id: UUID) -> Target | None:
     column = getattr(Target, COLUMN[dimension])
     return (await db.execute(
-        select(Target).where(Target.fy_id == fy_id, Target.quarter == quarter, column == value_id)
+        select(Target).where(Target.fy_id == fy_id, Target.month == month, column == value_id)
     )).scalar_one_or_none()
 
 
@@ -97,19 +98,19 @@ async def existing_target(db: AsyncSession, fy_id: UUID, quarter: int, dimension
 
 
 async def create_target(
-    db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, *, fy_id: UUID, quarter: int, dimension: TargetDimension,
+    db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, *, fy_id: UUID, month: int, dimension: TargetDimension,
     value_id: UUID, classification_id: UUID | None, target_value: float, currency: str, remarks: str | None,
 ) -> Target:
     check_permission(cfg, scope, dimension, value_id)
     if cfg.fy(fy_id) is None:
         raise unprocessable("Unknown financial year.")
     classification_id = await validate_value(db, cfg, dimension, value_id, classification_id)
-    if await existing_target(db, fy_id, quarter, dimension, value_id):
-        raise unprocessable("A target already exists for this value and quarter; revise it instead.", "TARGET_EXISTS")
+    if await existing_target(db, fy_id, month, dimension, value_id):
+        raise unprocessable("A target already exists for this value and month; revise it instead.", "TARGET_EXISTS")
     await check_currency(db, currency)
     now = datetime.now(UTC)
     obj = Target(
-        id=uuid4(), code=await generate_code(db, "TARGET"), fy_id=fy_id, quarter=quarter, dimension=dimension.value,
+        id=uuid4(), code=await generate_code(db, "TARGET"), fy_id=fy_id, month=month, dimension=dimension.value,
         classification_id=classification_id, target_value=target_value, currency=currency, remarks=remarks,
         created_by=scope.user_id, updated_by=scope.user_id, created_at=now, updated_at=now,
     )
@@ -144,14 +145,14 @@ async def delete_target(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, obj
     check_permission(cfg, scope, TargetDimension(obj.dimension), obj.value_id)
     await record_audit(db, user_id=scope.user_id, action="target.delete", entity_type="target", entity_id=obj.id,
                        details={"code": obj.code, "dimension": obj.dimension, "target_value": obj.target_value,
-                                "currency": obj.currency, "fy_id": str(obj.fy_id), "quarter": obj.quarter})
+                                "currency": obj.currency, "fy_id": str(obj.fy_id), "month": obj.month})
     await db.delete(obj)
     await db.flush()
 
 
 async def save_plan(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, payload: PlanSave) -> int:
     """Applies the edited cells: create, revise (value and, when sent, remarks) or (value None) delete each
-    quarter's target.
+    month's target.
     All in the request's transaction, so one refused cell rejects the whole save. Returns cells changed."""
     if cfg.fy(payload.fy_id) is None:
         raise unprocessable("Unknown financial year.")
@@ -159,7 +160,7 @@ async def save_plan(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, payload
         raise unprocessable("classification_id is required for classification targets, and only for them.")
     changed = 0
     for cell in payload.cells:
-        current = await existing_target(db, payload.fy_id, cell.quarter, payload.dimension, cell.value_id)
+        current = await existing_target(db, payload.fy_id, cell.month, payload.dimension, cell.value_id)
         if current is not None and payload.classification_id and current.classification_id != payload.classification_id:
             raise unprocessable("That value belongs to another classification.")
         if cell.target_value is None:
@@ -167,7 +168,7 @@ async def save_plan(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, payload
                 await delete_target(db, cfg, scope, current)
                 changed += 1
         elif current is None:
-            await create_target(db, cfg, scope, fy_id=payload.fy_id, quarter=cell.quarter, dimension=payload.dimension,
+            await create_target(db, cfg, scope, fy_id=payload.fy_id, month=cell.month, dimension=payload.dimension,
                                 value_id=cell.value_id, classification_id=payload.classification_id,
                                 target_value=cell.target_value, currency=payload.currency, remarks=cell.remarks or None)
             changed += 1
@@ -186,39 +187,65 @@ async def save_plan(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, payload
 
 @dataclass
 class _Won:
-    si: SalesInitiative
-    classes: dict[UUID, UUID]
+    si: Opportunity
+    classes: dict[UUID, UUID]  # header classifications
     value_usd: float
+    # Line-level classification value -> share of the booked value (SBU / Service Offering / Product, 2026-11-27).
+    line_shares: dict[UUID, float]
+    # L0 / L0-X bookings (services/bookings.split); value_usd is narrowed to one period's part by _WonCache.get.
+    parts: tuple[bookings.Booking, ...] = ()
 
 
-async def won_in(db: AsyncSession, cfg: ConfigSnapshot, start, end) -> list[_Won]:
-    """Every Closed Won initiative closed in [start, end] (not scoped: a target is a
-    management figure everyone reading it sees the same way)."""
+async def won_in(db: AsyncSession, cfg: ConfigSnapshot, period: Period) -> list[_Won]:
+    """Every Closed Won opportunity booked in the financial year `period`: closed in it (L0) or closed in an earlier
+    year with revenue dated in it (L0-X, decision 2026-12-03). Not scoped: a target is a management figure everyone
+    reading it sees the same way."""
     won = cfg.stage_ids(StageType.WON)
     rows = list((await db.execute(
-        select(SalesInitiative).where(SalesInitiative.sub_stage_id.in_(won), SalesInitiative.actual_close_date.between(start, end))
+        select(Opportunity).where(Opportunity.sub_stage_id.in_(won), bookings.booked_condition(cfg, period))
     )).scalars())
     classes: dict[UUID, dict[UUID, UUID]] = {r.id: {} for r in rows}
     if rows:
         for si_id, cls_id, value_id in await db.execute(
-            select(InitiativeClassificationValue.initiative_id, InitiativeClassificationValue.classification_id,
-                   InitiativeClassificationValue.value_id).where(InitiativeClassificationValue.initiative_id.in_(classes))
+            select(OpportunityClassificationValue.opportunity_id, OpportunityClassificationValue.classification_id,
+                   OpportunityClassificationValue.value_id).where(OpportunityClassificationValue.opportunity_id.in_(classes))
         ):
             classes[si_id][cls_id] = value_id
-    return [_Won(si=r, classes=classes[r.id], value_usd=cfg.to_usd(r.estimated_value, r.currency)) for r in rows]
+    ids = [r.id for r in rows]
+    shares: dict[UUID, dict[UUID, float]] = {r.id: {} for r in rows}
+    for cls in (c for c in cfg.classifications if cfg.is_line_level(c)):
+        for opp_id, by_value in (await opp_lines.line_shares(db, ids, cls)).items():
+            shares[opp_id].update(by_value)
+    terms = await bookings.revenue_terms(db, ids)
+    out = []
+    for r in rows:
+        value = cfg.to_usd(r.estimated_value, r.currency)
+        slices = [(when, cfg.to_usd(amount, r.currency)) for _line, when, amount in terms.get(r.id, [])]
+        out.append(_Won(si=r, classes=classes[r.id], value_usd=value, line_shares=shares[r.id],
+                        parts=bookings.split(cfg, r.actual_close_date, value, slices,
+                                             cfg.stage(r.sub_stage_id).funnel_code)))
+    return out
 
 
-def matches(dimension: TargetDimension, value_id: UUID, classification_id: UUID | None, won: _Won) -> bool:
+def credit(cfg: ConfigSnapshot, dimension: TargetDimension, value_id: UUID, classification_id: UUID | None, won: _Won) -> float:
+    """The share of a won opportunity's value that counts toward a target: 1 or 0, except line-level classifications,
+    which take the share of the lines carrying that value."""
     si = won.si
     match dimension:
         case TargetDimension.GEOGRAPHY:
-            return si.geography_id == value_id
+            return float(si.geography_id == value_id)
         case TargetDimension.REGION:
-            return si.region_id == value_id
+            return float(si.region_id == value_id)
         case TargetDimension.SALESPERSON:
-            return si.owner_id == value_id
+            return float(si.owner_id == value_id)
         case TargetDimension.CLASSIFICATION:
-            return classification_id is not None and won.classes.get(classification_id) == value_id
+            if classification_id is None:
+                return 0.0
+            cls = cfg.classification(classification_id)
+            if cls is not None and cfg.is_line_level(cls):
+                return won.line_shares.get(value_id, 0.0)
+            return float(won.classes.get(classification_id) == value_id)
+    return 0.0
 
 
 def pct(achieved: float, target: float | None) -> float | None:
@@ -226,17 +253,22 @@ def pct(achieved: float, target: float | None) -> float | None:
 
 
 class _WonCache:
-    """Closed Won per (fy, quarter), loaded once per request."""
+    """Closed Won per financial year, loaded once per request and cut into months in memory."""
 
     def __init__(self, db: AsyncSession, cfg: ConfigSnapshot):
         self.db, self.cfg, self.rows = db, cfg, {}
 
-    async def get(self, fy_id: UUID, quarter: int) -> list[_Won]:
-        key = (fy_id, quarter)
-        if key not in self.rows:
-            period = self.cfg.quarter_period(fy_id, quarter)
-            self.rows[key] = await won_in(self.db, self.cfg, period.start, period.end)
-        return self.rows[key]
+    async def get(self, fy_id: UUID, period: Period) -> list[_Won]:
+        if fy_id not in self.rows:
+            fy = self.cfg.fy(fy_id)
+            whole = Period(key=str(fy_id), label=fy.label, start=fy.start_date, end=fy.end_date) if fy else None
+            self.rows[fy_id] = await won_in(self.db, self.cfg, whole) if whole else []
+        out = []
+        for w in self.rows[fy_id]:  # each deal valued at its L0 / L0-X part booked in the period
+            value, code = bookings.in_window(w.parts, period.start, period.end)
+            if code is not None:
+                out.append(replace(w, value_usd=value))
+        return out
 
 
 def value_label(cfg: ConfigSnapshot, names: dict[UUID, str], dimension: TargetDimension, value_id: UUID) -> str:
@@ -258,11 +290,12 @@ async def serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, targets
     out = []
     for t in targets:
         fy = cfg.fy(t.fy_id)
-        period: Period | None = cfg.quarter_period(t.fy_id, t.quarter) if fy else None
+        period: Period | None = cfg.month_period(t.fy_id, t.month) if fy else None
         dimension = TargetDimension(t.dimension)
-        hits = [w for w in (await cache.get(t.fy_id, t.quarter) if fy else [])
-                if matches(dimension, t.value_id, t.classification_id, w)]
-        achieved = sum(w.value_usd for w in hits)
+        credited = [(w, c) for w in (await cache.get(t.fy_id, period) if period else [])
+                    if (c := credit(cfg, dimension, t.value_id, t.classification_id, w)) > 0]
+        hits = [w for w, _ in credited]
+        achieved = sum(w.value_usd * c for w, c in credited)
         target_usd = cfg.to_usd(t.target_value, t.currency)
         out.append(TargetRead.model_validate(t).model_copy(update={
             "fy_label": fy.label if fy else "", "period_label": period.label if period else "",
@@ -302,25 +335,24 @@ async def _values(db: AsyncSession, cfg: ConfigSnapshot, dimension: TargetDimens
             return [_Value(v.id, v.name, "", v.is_active) for v in cfg.values.values()
                     if v.classification_id == classification_id and (v.is_active or v.id in with_targets)]
         case TargetDimension.SALESPERSON:
-            wanted = Role.code.in_([r.value for r in SELLER_ROLES]) & User.is_active.is_(True)
+            # Sellers are the Sales Users of the sales organizations (no longer a fixed list of role codes).
+            wanted = (User.user_type == UserType.SALES.value) & User.is_active.is_(True)
             if with_targets:
                 wanted = wanted | User.id.in_(with_targets)
-            sellers = select(User.id, User.full_name, User.is_active).join(Role, Role.id == User.role_id).where(wanted)
-            people = (await db.execute(sellers)).tuples().all()
-            teams: dict[UUID, list[str]] = {}
-            for user_id, team_id in (await db.execute(select(SalesTeamMember.user_id, SalesTeamMember.team_id))).tuples():
-                if team_id in cfg.teams:
-                    teams.setdefault(user_id, []).append(cfg.teams[team_id].name)
-            return [_Value(uid, name, ", ".join(sorted(teams.get(uid, []))), active) for uid, name, active in people]
+            people = (await db.execute(select(User.id, User.full_name, User.is_active).where(wanted))).tuples().all()
+            managers = await manager_names(db, [uid for uid, _, _ in people])
+            return [_Value(uid, name, managers.get(uid, ""), active) for uid, name, active in people]
 
 
 async def plan(
     db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, *, fy_id: UUID, dimension: TargetDimension,
     classification_id: UUID | None, search: str | None, page: PaginationParams,
 ) -> Page[PlanRow]:
-    """One row per value of the dimension, with its four quarter targets and bookings. Values come from
-    master data (not only those with targets) so planners can fill empty cells."""
-    if cfg.fy(fy_id) is None:
+    """One row per value of the dimension, with its twelve monthly targets and bookings, the four quarters
+    they sum to and the annual total. Values come from master data (not only those with targets) so planners
+    can fill empty cells."""
+    fy = cfg.fy(fy_id)
+    if fy is None:
         raise unprocessable("Unknown financial year.")
     if dimension == TargetDimension.CLASSIFICATION and classification_id is None:
         raise unprocessable("classification_id is required for classification targets.")
@@ -329,7 +361,7 @@ async def plan(
     if classification_id:
         stmt = stmt.where(Target.classification_id == classification_id)
     targets = list((await db.execute(stmt)).scalars())
-    by_cell = {(t.value_id, t.quarter): t for t in targets}
+    by_cell = {(t.value_id, t.month): t for t in targets}
     values = await _values(db, cfg, dimension, classification_id, {t.value_id for t in targets})
     if search:
         term = search.casefold()
@@ -338,27 +370,49 @@ async def plan(
     chunk = values[page.skip : page.skip + page.limit]
 
     cache = _WonCache(db, cfg)
+    periods = fy_months(fy)
     rows = []
     for v in chunk:
-        cells, annual_target, annual_ach = [], None, 0.0
-        for q in range(1, 5):
-            hits = [w for w in await cache.get(fy_id, q) if matches(dimension, v.id, classification_id, w)]
-            achieved = sum(w.value_usd for w in hits)
-            t = by_cell.get((v.id, q))
+        cells: list[PlanMonth] = []
+        for m, period in enumerate(periods, start=1):
+            credited = [(w, c) for w in await cache.get(fy_id, period)
+                        if (c := credit(cfg, dimension, v.id, classification_id, w)) > 0]
+            hits = [w for w, _ in credited]
+            achieved = sum(w.value_usd * c for w, c in credited)
+            t = by_cell.get((v.id, m))
             target_usd = cfg.to_usd(t.target_value, t.currency) if t else None
-            if target_usd is not None:
-                annual_target = (annual_target or 0) + target_usd
-            annual_ach += achieved
-            cells.append(PlanCell(
-                quarter=q, target_id=t.id if t else None, code=t.code if t else "",
+            cells.append(PlanMonth(
+                month=m, label=period.label, start=period.start, end=period.end,
+                target_id=t.id if t else None, code=t.code if t else "",
                 target_value=t.target_value if t else None, currency=t.currency if t else None,
                 remarks=t.remarks if t else None, target_usd=target_usd, achievement_usd=achieved,
                 achievement_pct=pct(achieved, target_usd), won_count=len(hits),
             ))
+        quarters = [_quarter(q, cells[3 * q - 3 : 3 * q]) for q in range(1, 5)]
+        planned = [q.target_usd for q in quarters if q.target_usd is not None]
+        annual_target = sum(planned) if planned else None
+        annual_ach = sum(c.achievement_usd for c in cells)
         rows.append(PlanRow(
-            value_id=v.id, label=v.label, sub=v.sub, is_active=v.is_active, quarters=cells,
+            value_id=v.id, label=v.label, sub=v.sub, is_active=v.is_active, months=cells, quarters=quarters,
             annual_target_usd=annual_target, annual_achievement_usd=annual_ach,
             achievement_pct=pct(annual_ach, annual_target),
             can_edit=permission_error(cfg, scope, dimension, v.id) is None,
         ))
     return Page[PlanRow](items=rows, total=len(values), skip=page.skip, limit=page.limit)
+
+
+def _quarter(quarter: int, months: list[PlanMonth]) -> PlanQuarter:
+    """A quarter = the sum of its months: in the months' own currency when they share one, else in USD."""
+    planned = [m for m in months if m.target_value is not None]
+    achieved = sum(m.achievement_usd for m in months)
+    won = sum(m.won_count for m in months)
+    if not planned:
+        return PlanQuarter(quarter=quarter, achievement_usd=achieved, won_count=won)
+    target_usd = sum(m.target_usd or 0 for m in planned)
+    currencies = {m.currency for m in planned}
+    if len(currencies) == 1:
+        value, currency = sum(m.target_value or 0 for m in planned), currencies.pop()
+    else:
+        value, currency = target_usd, "USD"
+    return PlanQuarter(quarter=quarter, target_value=value, currency=currency, target_usd=target_usd,
+                       achievement_usd=achieved, achievement_pct=pct(achieved, target_usd), won_count=won)

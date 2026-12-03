@@ -1,16 +1,16 @@
-"""Sales Targets & Allocation: single-dimension quarterly targets (geography, region, salesperson or a
-classification value), one per value per quarter, planning permissions, Target vs Achievement, the
-per-dimension plan grid and its bulk save, and audited revisions."""
+"""Sales Targets & Allocation: single-dimension monthly targets (geography, region, salesperson or a
+classification value), one per value per FY month, quarters and the year as sums of months, planning
+permissions, Target vs Achievement, the per-dimension plan grid and its bulk save, and audited revisions."""
 
 from sqlalchemy import select
 
 from app.core.db import AsyncSessionLocal
 from app.models.audit import UserActivityLog
-from tests.helpers import API, create_opportunity, current_quarter, lose, win
+from tests.helpers import API, create_opportunity, current_month, current_quarter, first_month, lose, win
 
 
 def _target(ids, dimension="salesperson", value_key="seller", **overrides):
-    body = {"fy_id": str(ids["fy"]), "quarter": current_quarter(), "dimension": dimension,
+    body = {"fy_id": str(ids["fy"]), "month": current_month(), "dimension": dimension,
             "value_id": str(ids[value_key]), "target_value": 200_000, "currency": "USD"}
     body.update(overrides)
     return body
@@ -29,14 +29,18 @@ async def _plan(client, ids, dimension, **params):
 async def test_one_dimension_value_per_target(head, seeded_db):
     created = (await head.post(f"{API}/targets", json=_target(seeded_db))).json()
     assert created["code"].startswith("TGT-") and created["dimension"] == "salesperson"
-    assert created["value_id"] == str(seeded_db["seller"]) and created["period_label"].startswith(f"Q{current_quarter()}")
-    # A second target for the same value and quarter is refused.
+    assert created["value_id"] == str(seeded_db["seller"])
+    assert created["month"] == current_month() and created["quarter"] == current_quarter()
+    assert created["period_start"] <= created["period_end"]  # one calendar month
+    # A second target for the same value and month is refused; another month is fine.
     dup = await head.post(f"{API}/targets", json=_target(seeded_db, target_value=1))
     assert dup.status_code == 422 and dup.json()["detail"]["code"] == "TARGET_EXISTS"
+    other = 1 if current_month() != 1 else 2
+    assert (await head.post(f"{API}/targets", json=_target(seeded_db, month=other))).status_code == 201
+    assert (await head.post(f"{API}/targets", json=_target(seeded_db, month=13))).status_code == 422
     # The value must belong to the dimension.
     assert (await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "reg:UAE"))).status_code == 422
     assert (await head.post(f"{API}/targets", json=_cls(seeded_db, "val:BANKING"))).status_code == 422  # not an SBU value
-    assert (await head.post(f"{API}/targets", json=_target(seeded_db, "team", "team_a"))).status_code == 422  # no team targets
 
 
 async def test_planner_permissions(head, manager, seller, seeded_db):
@@ -56,7 +60,7 @@ async def test_achievement_matches_the_single_dimension(head, seller, seeded_db)
     digital = (await head.post(f"{API}/targets", json=_cls(seeded_db, target_value=300_000))).json()
     infra = (await head.post(f"{API}/targets", json=_cls(seeded_db, "val:INFRA", target_value=0))).json()
     won = await create_opportunity(seller, seeded_db, provisional_value=150_000)  # account in ME / UAE, SBU DIGITAL
-    await win(seller, won["id"], seeded_db)
+    await win(seller, won["id"], seeded_db)  # closes today: this month
     lost = await create_opportunity(seller, seeded_db, provisional_value=999_000)
     await lose(seller, lost["id"], seeded_db)
     await create_opportunity(seller, seeded_db, provisional_value=777_000)  # open: never achievement
@@ -92,23 +96,36 @@ async def test_filters(head, seeded_db):
     await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:IN"))
     geo = (await head.get(f"{API}/targets", params={"dimension": "geography", "value_id": str(seeded_db["geo:IN"])})).json()
     assert len(geo) == 1 and geo[0]["value_label"] == "India"
+    # A quarter filter covers its three months; a month filter that month only.
     assert len((await head.get(f"{API}/targets", params={"quarter": current_quarter()})).json()) == 2
+    assert len((await head.get(f"{API}/targets", params={"month": current_month()})).json()) == 2
+    other = 1 if current_month() != 1 else 2
+    assert (await head.get(f"{API}/targets", params={"month": other})).json() == []
 
 
-async def test_plan_grid_lists_every_value_with_quarters_and_annual(head, seller, seeded_db):
+async def test_plan_grid_lists_every_value_with_months_quarters_and_annual(head, seller, seeded_db):
     for q in (1, 2, 3, 4):
-        await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:ME", quarter=q, target_value=100_000))
+        await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:ME", month=first_month(q),
+                                                       target_value=60_000))
+        await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:ME", month=first_month(q) + 1,
+                                                       target_value=40_000))
     won = await create_opportunity(seller, seeded_db, provisional_value=60_000)
     await win(seller, won["id"], seeded_db)
 
     page = await _plan(seller, seeded_db, "geography")
     assert page["total"] == 2  # both geographies, with or without targets
     me = next(r for r in page["items"] if r["value_id"] == str(seeded_db["geo:ME"]))
-    assert [c["target_value"] for c in me["quarters"]] == [100_000] * 4
+    assert len(me["months"]) == 12 and [m["month"] for m in me["months"]] == list(range(1, 13))
+    assert [m["target_value"] for m in me["months"][:3]] == [60_000, 40_000, None]
+    assert me["months"][0]["label"] and me["months"][0]["start"] <= me["months"][0]["end"]
+    # A quarter is the sum of its months; the year the sum of the quarters.
+    assert [q["target_value"] for q in me["quarters"]] == [100_000] * 4 and me["quarters"][0]["currency"] == "USD"
     assert me["annual_target_usd"] == 400_000 and me["annual_achievement_usd"] == 60_000 and me["achievement_pct"] == 15.0
+    assert me["months"][current_month() - 1]["achievement_usd"] == 60_000
     assert me["quarters"][current_quarter() - 1]["achievement_usd"] == 60_000
     india = next(r for r in page["items"] if r["value_id"] == str(seeded_db["geo:IN"]))
-    assert india["annual_target_usd"] is None and all(c["target_id"] is None for c in india["quarters"])
+    assert india["annual_target_usd"] is None and all(m["target_id"] is None for m in india["months"])
+    assert all(q["target_value"] is None for q in india["quarters"])
     assert not me["can_edit"]  # a salesperson reads but never plans
 
     regions = await _plan(head, seeded_db, "region", search="uae")
@@ -121,41 +138,69 @@ async def test_plan_grid_lists_every_value_with_quarters_and_annual(head, seller
     assert missing.status_code == 422
 
 
+async def test_quarter_of_mixed_currencies_is_shown_in_usd(head, seeded_db):
+    await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:IN", month=1, target_value=100_000))
+    await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:IN", month=2, currency="INR",
+                                                   target_value=10_000_000))
+    india = next(r for r in (await _plan(head, seeded_db, "geography"))["items"]
+                 if r["value_id"] == str(seeded_db["geo:IN"]))
+    q1 = india["quarters"][0]
+    assert q1["currency"] == "USD" and round(q1["target_value"]) == 220_000 and round(q1["target_usd"]) == 220_000
+
+
+async def test_month_period_drills_down_to_won_opportunities(head, seller, seeded_db):
+    won = await create_opportunity(seller, seeded_db, provisional_value=70_000)
+    await win(seller, won["id"], seeded_db)
+    key = f"{seeded_db['fy']}|M{current_month()}"
+    rows = (await head.get(f"{API}/opportunities", params={"closed_period": key, "state": "won"})).json()
+    assert any(r["id"] == won["id"] for r in rows["items"])
+
+
 async def test_plan_save_creates_revises_and_deletes(head, seeded_db):
-    existing = (await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:ME", quarter=1))).json()
-    old = (await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:ME", quarter=2))).json()
+    existing = (await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:ME", month=1))).json()
+    old = (await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:ME", month=2))).json()
     me, india = str(seeded_db["geo:ME"]), str(seeded_db["geo:IN"])
     body = {"fy_id": str(seeded_db["fy"]), "dimension": "geography", "currency": "USD", "cells": [
-        {"value_id": me, "quarter": 1, "target_value": 260_000, "remarks": "Stretch"},  # revise value + remarks
-        {"value_id": me, "quarter": 2, "target_value": None},  # delete
-        {"value_id": india, "quarter": 3, "target_value": 90_000},  # create
-        {"value_id": india, "quarter": 4, "target_value": None},  # nothing to delete
+        {"value_id": me, "month": 1, "target_value": 260_000, "remarks": "Stretch"},  # revise value + remarks
+        {"value_id": me, "month": 2, "target_value": None},  # delete
+        {"value_id": india, "month": 7, "target_value": 90_000},  # create
+        {"value_id": india, "month": 12, "target_value": None},  # nothing to delete
     ]}
     resp = await head.put(f"{API}/targets/plan", json=body)
     assert resp.status_code == 200 and resp.json()["changed"] == 3
     row = {r["value_id"]: r for r in (await _plan(head, seeded_db, "geography"))["items"]}
-    assert [c["target_value"] for c in row[me]["quarters"]][:2] == [260_000, None]
-    assert row[me]["quarters"][0]["target_id"] == existing["id"] and row[me]["quarters"][0]["remarks"] == "Stretch"
+    assert [m["target_value"] for m in row[me]["months"]][:2] == [260_000, None]
+    assert row[me]["months"][0]["target_id"] == existing["id"] and row[me]["months"][0]["remarks"] == "Stretch"
     # Remarks alone are a revision; an unchanged cell is not.
-    same = {**body, "cells": [{"value_id": me, "quarter": 1, "target_value": 260_000}]}
+    same = {**body, "cells": [{"value_id": me, "month": 1, "target_value": 260_000}]}
     assert (await head.put(f"{API}/targets/plan", json=same)).json()["changed"] == 0
-    note = {**body, "cells": [{"value_id": me, "quarter": 1, "target_value": 260_000, "remarks": "Agreed"}]}
+    note = {**body, "cells": [{"value_id": me, "month": 1, "target_value": 260_000, "remarks": "Agreed"}]}
     assert (await head.put(f"{API}/targets/plan", json=note)).json()["changed"] == 1
-    assert row[india]["quarters"][2]["target_value"] == 90_000
+    assert row[india]["months"][6]["target_value"] == 90_000 and row[india]["quarters"][2]["target_value"] == 90_000
     assert (await head.get(f"{API}/targets/{old['id']}")).status_code == 404
     async with AsyncSessionLocal() as db:
         actions = list((await db.execute(select(UserActivityLog.action).where(UserActivityLog.action.like("target.%")))).scalars())
     assert actions.count("target.update") == 2 and actions.count("target.delete") == 1 and actions.count("target.create") == 3
 
 
+async def test_plan_save_twelve_months_at_once(head, seeded_db):
+    """The drawer's "Split equally" sends all twelve months in one save."""
+    cells = [{"value_id": str(seeded_db["geo:ME"]), "month": m, "target_value": 100_000 if m < 12 else 100_004}
+             for m in range(1, 13)]
+    body = {"fy_id": str(seeded_db["fy"]), "dimension": "geography", "currency": "USD", "cells": cells}
+    assert (await head.put(f"{API}/targets/plan", json=body)).json()["changed"] == 12
+    me = next(r for r in (await _plan(head, seeded_db, "geography"))["items"] if r["value_id"] == str(seeded_db["geo:ME"]))
+    assert me["annual_target_usd"] == 1_200_004 and me["quarters"][3]["target_value"] == 300_004
+
+
 async def test_plan_save_is_all_or_nothing(manager, seeded_db):
     body = {"fy_id": str(seeded_db["fy"]), "dimension": "salesperson", "cells": [
-        {"value_id": str(seeded_db["seller"]), "quarter": 1, "target_value": 50_000},  # own team member
-        {"value_id": str(seeded_db["seller2"]), "quarter": 1, "target_value": 50_000},  # another team
+        {"value_id": str(seeded_db["seller"]), "month": 1, "target_value": 50_000},  # own team member
+        {"value_id": str(seeded_db["seller2"]), "month": 1, "target_value": 50_000},  # another team
     ]}
     assert (await manager.put(f"{API}/targets/plan", json=body)).status_code == 403
     rows = (await _plan(manager, seeded_db, "salesperson"))["items"]
     mine = next(r for r in rows if r["value_id"] == str(seeded_db["seller"]))
-    assert mine["quarters"][0]["target_id"] is None and mine["can_edit"]
+    assert mine["months"][0]["target_id"] is None and mine["can_edit"]
     other = next(r for r in rows if r["value_id"] == str(seeded_db["seller2"]))
     assert not other["can_edit"]

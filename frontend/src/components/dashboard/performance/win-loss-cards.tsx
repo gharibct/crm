@@ -1,168 +1,175 @@
-import { EmptyState } from "@/components/forms/empty-state";
-import type { Bucket, ClosedOutcome } from "@/lib/api/analytics";
+import type * as React from "react";
+
+import type { Bucket } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { Legend, Panel } from "../shared/parts";
+import { Card, Empty, SoWhat, Swatch, pct, plural } from "@/components/shared/glass-kit";
 
-function SplitBar({
+function Split({
   label,
   won,
   lost,
-  format,
+  wonText,
+  lostText,
+  selected,
   onPick,
 }: {
   label: string;
   won: number;
   lost: number;
-  format: (v: number, side: ClosedOutcome) => string;
-  onPick: (o: ClosedOutcome) => void;
+  wonText: string;
+  lostText: string;
+  selected: string | null;
+  onPick: (r: "won" | "lost") => void;
 }) {
-  const total = won + lost || 1;
-  const seg =
-    "flex h-full min-w-0 items-center px-2.5 text-xs font-bold whitespace-nowrap text-white transition-opacity hover:opacity-90";
+  const any = selected === "won" || selected === "lost";
+  const seg = (r: "won" | "lost", v: number, text: string, cls: string) =>
+    v ? (
+      <button
+        type="button"
+        aria-label={`${r === "won" ? "Won" : "Lost"} ${text}`}
+        title={`${r === "won" ? "Won" : "Lost"} · ${text}`}
+        onClick={() => onPick(r)}
+        style={{ flex: v }}
+        className={cn("h-full first:rounded-l-xs last:rounded-r-xs hover:opacity-80", cls, any && selected !== r && "opacity-35")}
+      />
+    ) : null;
   return (
-    <div>
-      <div className="mb-1 flex justify-between text-[13px]">
-        <span className="font-semibold text-ink">{label}</span>
-        <span className="text-xs text-ink-muted tabular-nums">
-          {Math.round((won / total) * 100)}% won
-        </span>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between text-sm text-ink-muted">
+        <span>{label}</span>
+        <b className="text-lg font-semibold text-ink tabular-nums">{pct(won, won + lost)}% won</b>
       </div>
-      <div className="flex h-7 overflow-hidden rounded-md bg-bar-track">
-        {won ? (
-          <button
-            type="button"
-            className={cn(seg, "bg-perf-won")}
-            style={{ width: `${(won / total) * 100}%` }}
-            onClick={() => onPick("won")}
-          >
-            {format(won, "won")}
-          </button>
-        ) : null}
-        {lost ? (
-          <button
-            type="button"
-            className={cn(seg, "justify-end bg-perf-lost")}
-            style={{ width: `${(lost / total) * 100}%` }}
-            onClick={() => onPick("lost")}
-          >
-            {format(lost, "lost")}
-          </button>
-        ) : null}
+      <div className="flex h-3 gap-0.5">
+        {seg("won", won, wonText, "bg-forecast-won")}
+        {seg("lost", lost, lostText, "bg-forecast-pipeline")}
+      </div>
+      <div className="flex justify-between text-xs text-ink-muted tabular-nums">
+        <span className="inline-flex items-center gap-1.5">
+          <Swatch className="bg-forecast-won" />
+          {wonText}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Swatch className="bg-forecast-pipeline" />
+          {lostText}
+        </span>
       </div>
     </div>
   );
 }
 
-/** Won vs lost in the period, by count and by value. Selecting a side filters the closed list. */
+/** Won vs lost by count and by value; either segment opens those deals. */
 export function WonLostCard({
   buckets,
-  periodLabel,
+  selected,
   onPick,
+  empty,
+  className,
 }: {
   buckets: Bucket[];
-  periodLabel: string;
-  onPick: (o: ClosedOutcome) => void;
+  selected: string | null;
+  onPick: (r: "won" | "lost") => void;
+  empty: React.ReactNode;
+  className?: string;
 }) {
   const won = buckets.find((b) => b.key === "won");
   const lost = buckets.find((b) => b.key === "lost");
-  const any = (won?.count ?? 0) + (lost?.count ?? 0) > 0;
+  const nW = won?.count ?? 0;
+  const nL = lost?.count ?? 0;
+  const vW = won?.value ?? 0;
+  const vL = lost?.value ?? 0;
   return (
-    <Panel
-      aria-label="Won vs lost"
-      title="Won vs lost"
-      subtitle={`Closed opportunities in ${periodLabel}, by count and by value`}
+    <Card
+      aria-labelledby="wl-h"
+      className={className}
+      title={<span id="wl-h">Won vs lost</span>}
+      subtitle="Closed opportunities by count and by value · select to see the deals"
     >
-      {!any ? (
-        <EmptyState>No closed opportunities in this period.</EmptyState>
+      {nW + nL ? (
+        <>
+          <div className="flex flex-col gap-5">
+            <Split label="By count" won={nW} lost={nL} wonText={`${nW} won`} lostText={`${nL} lost`} selected={selected} onPick={onPick} />
+            <Split label="By value" won={vW} lost={vL} wonText={formatMoney(vW)} lostText={formatMoney(vL)} selected={selected} onPick={onPick} />
+          </div>
+          <SoWhat>
+            {nL ? (
+              <>
+                Lost deals averaged <b>{formatMoney(vL / nL)}</b>, against <b>{formatMoney(nW ? vW / nW : 0)}</b> for wins.
+              </>
+            ) : (
+              "Nothing was lost in this period."
+            )}
+          </SoWhat>
+        </>
       ) : (
-        <div className="flex flex-col gap-4">
-          <SplitBar
-            label="By count"
-            won={won?.count ?? 0}
-            lost={lost?.count ?? 0}
-            format={(v, side) => `${v} ${side}`}
-            onPick={onPick}
-          />
-          <SplitBar
-            label="By value"
-            won={won?.value ?? 0}
-            lost={lost?.value ?? 0}
-            format={(v) => formatMoney(v)}
-            onPick={onPick}
-          />
-          <Legend
-            items={[
-              ["Won", "bg-perf-won"],
-              ["Lost", "bg-perf-lost"],
-            ]}
-          />
-        </div>
+        empty
       )}
-    </Panel>
+    </Card>
   );
 }
 
-/** Closed Lost value by loss reason. Selecting a reason filters the closed list. */
+/** Closed Lost value by loss reason, largest first; a reason opens its deals. */
 export function LossReasonsCard({
   reasons,
-  periodLabel,
   selected,
   onPick,
+  className,
 }: {
   reasons: Bucket[];
-  periodLabel: string;
-  selected: string | undefined;
-  onPick: (key: string) => void;
+  selected: string | null;
+  onPick: (b: Bucket) => void;
+  className?: string;
 }) {
-  const total = reasons.reduce((s, b) => s + b.value, 0) || 1;
-  const max = Math.max(...reasons.map((b) => b.value), 0.01);
+  const rows = reasons.filter((r) => r.count);
+  const tot = rows.reduce((s, r) => s + r.value, 0) || 1;
+  const max = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <Panel
-      aria-label="Why we lost"
-      title="Why we lost"
-      subtitle={`Closed lost value by loss reason · ${periodLabel}`}
+    <Card
+      aria-labelledby="lr-h"
+      className={className}
+      title={<span id="lr-h">Why we lost</span>}
+      subtitle="Closed lost value by loss reason · select a reason to see the deals"
     >
-      {!reasons.length ? (
-        <EmptyState>No lost opportunities in this period.</EmptyState>
+      {rows.length ? (
+        <>
+          <div className="flex flex-col gap-0.5">
+            {rows.map((r, i) => {
+              const on = selected === (r.key || "none");
+              return (
+                <button
+                  key={r.key || "none"}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onPick(r)}
+                  className={cn(
+                    "-mx-2 grid w-[calc(100%+16px)] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-control p-2 text-left hover:bg-brand-wash",
+                    on && "bg-brand-wash",
+                  )}
+                >
+                  <span className="text-sm font-medium text-ink-body">
+                    {r.label}
+                    <small className="ml-1.5 text-xs font-normal text-ink-muted">
+                      {plural(r.count, "deal")} · {pct(r.value, tot)}%
+                    </small>
+                  </span>
+                  <span className="text-right text-sm font-medium text-ink tabular-nums">{formatMoney(r.value)}</span>
+                  <span className="col-span-2 block h-3 overflow-hidden rounded-xs bg-bar-track">
+                    <i
+                      className={cn("block h-full rounded-xs", i === 0 ? "bg-ink" : "bg-forecast-pipeline")}
+                      style={{ width: `${((r.value / max) * 100).toFixed(1)}%` }}
+                    />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <SoWhat>
+            <b>{rows[0].label}</b> accounts for {pct(rows[0].value, tot)}% of lost value.
+          </SoWhat>
+        </>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          {reasons.map((b) => (
-            <button
-              key={b.key || "none"}
-              type="button"
-              disabled={!b.key}
-              aria-pressed={selected === b.key}
-              onClick={() => onPick(b.key)}
-              className={cn(
-                "grid grid-cols-[minmax(0,170px)_minmax(0,1fr)_72px] items-center gap-3 rounded-lg border px-2.5 py-2 text-left",
-                selected === b.key
-                  ? "border-brand bg-table-row-hover"
-                  : "border-transparent enabled:hover:bg-table-row-alt",
-              )}
-            >
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-[13px] font-semibold text-ink">
-                  {b.label}
-                </span>
-                <span className="truncate text-xs text-ink-muted">
-                  {b.count} {b.count === 1 ? "deal" : "deals"} ·{" "}
-                  {Math.round((b.value / total) * 100)}% of lost value
-                </span>
-              </span>
-              <span className="h-3 overflow-hidden rounded bg-bar-track">
-                <span
-                  className="block h-full bg-perf-lost"
-                  style={{ width: `${(b.value / max) * 100}%` }}
-                />
-              </span>
-              <span className="text-right font-semibold text-ink tabular-nums">
-                {formatMoney(b.value)}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Empty title="No losses">Nothing was closed lost in this period.</Empty>
       )}
-    </Panel>
+    </Card>
   );
 }
