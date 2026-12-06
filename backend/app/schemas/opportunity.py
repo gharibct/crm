@@ -59,8 +59,10 @@ class OpportunityUpdate(_OpportunityFields):
     # The Edit page saves its lines with the rest of the form (decision 2026-12-01): replaces them like
     # PUT /line-items, in the same transaction; the value becomes their sum.
     line_items: list[LineItemIn] | None = Field(default=None, min_length=1)
-    # Required when owner_id changes (decision 2026-11-03, rule 9); audited, not stored.
+    # Required when owner_id changes (decision 2026-11-03, rule 9); audited and kept in the ownership history.
     owner_change_reason: str | None = Field(default=None, max_length=500)
+    # The day the new owner takes over (default today; services/ownership.py).
+    owner_effective_date: date | None = None
 
 
 class LineDispositionIn(BaseModel):

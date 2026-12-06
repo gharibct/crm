@@ -213,6 +213,14 @@ Support the following visibility requirements:
 - All sales data, when explicitly authorized.
 - All values of a classification: "All products" / "All service offerings" (decision 2026-11-29), which also covers
   values added to What We Sell later.
+- **Every Sales Structure dimension** (decision 2026-12-04): geographies (a geography covers every region in it),
+  single regions, and the values of any classification (SBU, Practice, Service Offerings, Products, Vertical, and
+  any classification added later), each with an **All** option ("All geographies", "All SBUs", ...) that also covers
+  values added later. Grants stay read-only and **cumulative**: a record matching any granted value is visible
+  (they are not combined as "and"). A geography / region grant matches the lead's or opportunity's own geography /
+  region; a classification value matches the header or an active opportunity line (SBU, offering, product, other
+  line classifications). Values, classifications in use by a profile can't be deleted (deactivate them).
+  Migration: `db/add_visibility_dimensions.sql`.
 
 Reuse the existing product and service offering classifications available under the application's What We Sell configuration.
 
@@ -505,7 +513,8 @@ The objective is to deliver a simple, maintainable and consistent access framewo
   use the hierarchy. Target roll-up by `manager_id` sums the branch's salesperson targets.
 - Closed Won notifies the owner and every reporting manager above them; account approval requests go to the
   approvers above the owner (else every approver).
-- Home "Work as" (`as_view`) previews a layout only (permission `admin.roles`); data stays the caller's own.
+- "Work as" (permission `admin.roles`, testing only) switches the whole session to the chosen user: their
+  permissions and Scope apply on every request (`deps.get_current_user`). See docs/REQUIREMENTS.md, Home.
 
 ### Known behaviour changes (confirmed decisions or their direct consequence)
 
@@ -539,8 +548,7 @@ The objective is to deliver a simple, maintainable and consistent access framewo
   _remove`). Organizations are readable with `admin.users`, profiles with `admin.users` or `admin.sales_org` (the
   user drawer and the hierarchy drawer pick them).
 - Frontend: the session carries the permissions; the menu (`menu-config.ts`) shows an entry per `.view` / admin
-  permission; buttons use `useCan`. "Work as" previews another role's **menu** only (Home and data stay the user's
-  own). Owner / salesperson pickers list Sales Users. New screens under Administration: Role Management, Sales
+  permission; buttons use `useCan`. "Work as" (Administrator) runs the app as another user: their menu, actions and data. Owner / salesperson pickers list Sales Users. New screens under Administration: Role Management, Sales
   Organization, Corporate Teams, Data Visibility Profiles. Sales Teams and Heads are gone from Sales Structure; the
   team filter and columns became the reporting manager.
 

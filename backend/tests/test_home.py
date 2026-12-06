@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import update
 
 from app.core.db import AsyncSessionLocal
+from app.core.session import SESSION_COOKIE_NAME, create_session_token
 from app.models.accounts import Account
 
 from tests.helpers import API, create_opportunity, win
@@ -108,23 +109,16 @@ async def test_head_home_sees_company(head, seller, seller2, seeded_db):
     assert body["quiet"]["strategic_only"] and body["quiet"]["count"] == 0
 
 
-async def test_admin_works_as_another_role(admin, seller, seller2, manager, seeded_db):
-    """The Administrator keeps their own identity: no user of the role is needed, and nothing is borrowed from one."""
+async def test_admin_working_as_a_seller_gets_their_home(admin, seller, seller2, seeded_db):
+    """Work as is full impersonation: the seller's layout and the seller's data, not the Administrator's."""
     await _task(seller, seeded_db, "Seller task", "seller", -1)
     await _task(admin, seeded_db, "Admin own task", "admin", -2)
-    await create_opportunity(seller, seeded_db, next_step=None)
+    await _task(seller2, seeded_db, "Seller2 task", "seller2", -1)
 
-    # Only the layout changes; the data stays the Administrator's own visibility (here: the EXEC all-data grant).
-    own = (await admin.get(f"{API}/home", params={"as_view": "salesperson"})).json()
-    assert own["view"] == "salesperson" and [r["title"] for r in own["tasks"]["rows"]] == ["Admin own task"]
-    assert own["deals"]["open_count"] == 0
-    team = (await admin.get(f"{API}/home", params={"as_view": "manager"})).json()
-    assert team["view"] == "manager" and {r["label"] for r in team["people"]["rows"]} == {"Manager", "Manager2", "Geohead"}
-    assert sum(r["open_count"] for r in team["people"]["rows"]) == 1
-    assert (await admin.get(f"{API}/home")).json()["view"] == "head"
-    # Without Role Management nobody previews another layout.
-    assert (await manager.get(f"{API}/home", params={"as_view": "salesperson"})).status_code == 403
-    assert (await admin.get(f"{API}/home", params={"as_view": "PRESALES"})).status_code == 422
+    assert (await admin.put(f"{API}/auth/work-as", json={"user_id": str(seeded_db["seller"])})).status_code == 200
+    admin.cookies.set(SESSION_COOKIE_NAME, create_session_token(seeded_db["admin"], acting_as=seeded_db["seller"]))
+    body = (await admin.get(f"{API}/home")).json()
+    assert body["view"] == "salesperson" and [r["title"] for r in body["tasks"]["rows"]] == ["Seller task"]
 
 
 async def test_team_activity_counts_customer_facing_only(manager, seller, seeded_db):

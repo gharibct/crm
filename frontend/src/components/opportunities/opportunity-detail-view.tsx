@@ -19,6 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { stageById, todayIso, useConfig } from "@/lib/api/config";
 import { useOpportunity, type Opportunity } from "@/lib/api/opportunities";
 import { formatDayMonYear } from "@/lib/format-date";
+import { OwnershipHistory } from "@/components/shared/ownership-history";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { opportunityActionReasons, type ActionReasons } from "./opportunity-actions";
@@ -138,7 +139,12 @@ function Detail({ si, initialTab, openChangeStage = false }: { si: Opportunity; 
               />
             ) : null}
             {tab === "tasks" ? <OpportunityTasks si={si} lockReason={reasons.addWork} /> : null}
-            {tab === "history" ? <OpportunityStageHistory id={si.id} /> : null}
+            {tab === "history" ? (
+              <div className="flex flex-col gap-5">
+                <OwnershipHistory entityType="opportunity" entityId={si.id} />
+                <OpportunityStageHistory id={si.id} />
+              </div>
+            ) : null}
             {tab === "files" ? (
               <AttachmentsPanel
                 variant="full"

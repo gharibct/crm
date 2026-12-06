@@ -114,6 +114,11 @@ PERMISSION_GROUPS: tuple[PermissionGroup, ...] = (
             _p("target.plan_all", "Plan any target"),
         ),
     ),
+    PermissionGroup(
+        "ownership_transfer",
+        "Bulk Ownership Transfer",
+        (_p("ownership.bulk_transfer", "Transfer a salesperson's accounts, leads and opportunities in one go"),),
+    ),
     PermissionGroup("reports", "Reports", (_p("report.view", "View"), _p("report.export", "Export"))),
     PermissionGroup(
         "attachments",
@@ -178,7 +183,7 @@ _MANAGING = _SELLING_BASE | {
 DEFAULT_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "ADMIN": frozenset(PERMISSIONS),
     "SALES_HEAD": frozenset(_MANAGING | {"target.plan_all", "order.view_all", "attachment.delete_any", "account.edit_all",
-                                         "sales_structure.view"}),
+                                         "sales_structure.view", "ownership.bulk_transfer"}),
     "SALES_MANAGER": frozenset(_MANAGING),
     "SALESPERSON": frozenset(_SELLING_BASE),
     "PRESALES": frozenset(_CONTRIBUTOR_BASE),

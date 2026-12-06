@@ -205,7 +205,8 @@ function useInvalidating<V, R>(fn: (v: V) => Promise<R>) {
 
 export const useCreateLead = () => useInvalidating((p: LeadPayload) => api.post<Lead>("/leads", p));
 export const useUpdateLead = () =>
-  useInvalidating(({ id, ...p }: { id: string } & Partial<LeadPayload> & { owner_change_reason?: string }) => api.patch<Lead>(`/leads/${id}`, p));
+  useInvalidating(({ id, ...p }: { id: string } & Partial<LeadPayload> & { owner_change_reason?: string; owner_effective_date?: string }) =>
+    api.patch<Lead>(`/leads/${id}`, p));
 export const useLeadTransition = () =>
   useInvalidating(({ id, ...p }: { id: string; sub_stage_id: string; effective_date: string; remarks?: string | null }) =>
     api.post<Lead>(`/leads/${id}/transition`, p)

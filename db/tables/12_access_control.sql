@@ -31,13 +31,15 @@ CREATE TABLE IF NOT EXISTS visibility_profiles (
     description          TEXT,
     hierarchy_visibility BOOLEAN NOT NULL,
     all_data             BOOLEAN NOT NULL,
+    -- Every geography (and so every region), including ones added later.
+    all_geographies      BOOLEAN NOT NULL DEFAULT FALSE,
     is_active            BOOLEAN NOT NULL,
     created_at           TIMESTAMPTZ NOT NULL,
     updated_at           TIMESTAMPTZ NOT NULL
 );
 
--- Additional visibility = "What We Sell" values (classification_values: Service Offerings, Products).
--- A future dimension is another classification's values; no new table needed.
+-- Additional visibility = Sales Structure values: any classification's values (SBU, Practice, Service Offerings,
+-- Products, Vertical, ...), geographies and regions. Each grant is read-only and cumulative.
 CREATE TABLE IF NOT EXISTS visibility_profile_values (
     id         UUID PRIMARY KEY,
     profile_id UUID NOT NULL REFERENCES visibility_profiles(id) ON DELETE CASCADE,
@@ -46,7 +48,7 @@ CREATE TABLE IF NOT EXISTS visibility_profile_values (
 );
 CREATE INDEX IF NOT EXISTS ix_visibility_profile_values_value_id ON visibility_profile_values (value_id);
 
--- "All values" of a What We Sell classification (every Service Offering / Product, including values added later).
+-- "All values" of a classification (e.g. every Product, including values added later).
 CREATE TABLE IF NOT EXISTS visibility_profile_classifications (
     id                UUID PRIMARY KEY,
     profile_id        UUID NOT NULL REFERENCES visibility_profiles(id) ON DELETE CASCADE,
@@ -55,6 +57,23 @@ CREATE TABLE IF NOT EXISTS visibility_profile_classifications (
 );
 CREATE INDEX IF NOT EXISTS ix_visibility_profile_classifications_classification_id
     ON visibility_profile_classifications (classification_id);
+
+-- Geographies (every region in them included) and single regions.
+CREATE TABLE IF NOT EXISTS visibility_profile_geographies (
+    id           UUID PRIMARY KEY,
+    profile_id   UUID NOT NULL REFERENCES visibility_profiles(id) ON DELETE CASCADE,
+    geography_id UUID NOT NULL REFERENCES geographies(id),
+    UNIQUE (profile_id, geography_id)
+);
+CREATE INDEX IF NOT EXISTS ix_visibility_profile_geographies_geography_id ON visibility_profile_geographies (geography_id);
+
+CREATE TABLE IF NOT EXISTS visibility_profile_regions (
+    id         UUID PRIMARY KEY,
+    profile_id UUID NOT NULL REFERENCES visibility_profiles(id) ON DELETE CASCADE,
+    region_id  UUID NOT NULL REFERENCES regions(id),
+    UNIQUE (profile_id, region_id)
+);
+CREATE INDEX IF NOT EXISTS ix_visibility_profile_regions_region_id ON visibility_profile_regions (region_id);
 
 CREATE TABLE IF NOT EXISTS corporate_teams (
     id                    UUID PRIMARY KEY,
@@ -115,6 +134,23 @@ CREATE TABLE IF NOT EXISTS access_classification_grants (
     sales_org_id      UUID REFERENCES sales_organizations(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS ix_access_classification_grants_user_id ON access_classification_grants (user_id);
+
+-- Read-only grant on records of a geography (geography_id NULL = every geography) or a region.
+CREATE TABLE IF NOT EXISTS access_geography_grants (
+    id           UUID PRIMARY KEY,
+    user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    geography_id UUID REFERENCES geographies(id) ON DELETE CASCADE,
+    sales_org_id UUID REFERENCES sales_organizations(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ix_access_geography_grants_user_id ON access_geography_grants (user_id);
+
+CREATE TABLE IF NOT EXISTS access_region_grants (
+    id           UUID PRIMARY KEY,
+    user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    region_id    UUID NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+    sales_org_id UUID REFERENCES sales_organizations(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ix_access_region_grants_user_id ON access_region_grants (user_id);
 
 -- Read-only grant on all sales records (of one organization, or any when sales_org_id is NULL).
 CREATE TABLE IF NOT EXISTS access_all_data (

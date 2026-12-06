@@ -1,60 +1,67 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Briefcase } from "lucide-react";
+import { toast } from "sonner";
 
-import { NativeSelect } from "@/components/ui/native-select";
-import { useFetchRoleDetail } from "@/lib/api/roles";
-import { useRoles } from "@/lib/api/users";
+import { ResourcePicker } from "@/components/forms/resource-picker";
+import { useWorkAs } from "@/lib/api/auth";
+import { ApiError } from "@/lib/api/client";
 import { homeRouteFor } from "@/lib/menu-config";
-import { roleDisplayName } from "@/lib/role-labels";
-import { useCan, useSession } from "@/stores/session";
+import { useSession } from "@/stores/session";
 
-/** "Work as" for role administrators: pick any active role and the menu previews that role's permissions. Only the
- *  menu changes; actions, data visibility and the Home layout stay the signed-in user's own. Sits at the top of the
- *  sidebar, above the Dashboards group (the redesign has no top header; user decision 2026-11-23). Hidden on the
- *  icon rail, where a select cannot fit: expand the sidebar to switch. */
+/** "Work as" for role administrators, for testing and simulating issues (not a sales feature): pick any active
+ *  person and the app runs as them. The server switches the session, so the menu, actions, data visibility and Home
+ *  are all theirs until you switch back (clear the picker, or "Back to …"). Sits at the top of the sidebar, above
+ *  the Dashboards group (the redesign has no top header; user decision 2026-11-23). Hidden on the icon rail, where
+ *  the picker cannot fit: expand the sidebar to switch. */
 export function WorkAs({ rail = false }: { rail?: boolean }) {
   const user = useSession((s) => s.user);
-  const workContext = useSession((s) => s.workContext);
-  const setWorkContext = useSession((s) => s.setWorkContext);
-  const canPreview = useCan("admin.roles");
-  const roles = useRoles();
-  const fetchRole = useFetchRoleDetail();
+  const signIn = useSession((s) => s.signIn);
+  const workAs = useWorkAs();
+  const queryClient = useQueryClient();
   const router = useRouter();
-  if (!user || !canPreview || rail) return null;
+  if (!user || !user.can_work_as || rail) return null;
+  const signedIn = user.signed_in_user;
 
-  const onWorkAs = async (roleId: string) => {
-    if (roleId === user.role.id) {
-      setWorkContext(null);
-      router.push(homeRouteFor(user.permissions));
-      return;
-    }
-    const role = await fetchRole(roleId);
-    setWorkContext({ roleId: role.id, roleName: role.name, permissions: role.permissions });
-    router.push(homeRouteFor(role.permissions));
+  const switchTo = (userId: string | null) => {
+    workAs.mutate(userId === signedIn?.id ? null : userId, {
+      onSuccess: (session) => {
+        // Every cached query belongs to the previous person; drop them so nothing leaks across.
+        queryClient.clear();
+        signIn(session);
+        router.push(homeRouteFor(session.permissions));
+        toast.success(session.signed_in_user ? `Working as ${session.full_name}` : "Back to your own session");
+      },
+      onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not switch user."),
+    });
   };
 
   return (
-    <label className="flex flex-col gap-1 px-1.5 pb-3">
-      <span className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+    <div className="flex flex-col gap-1 px-1.5 pb-3">
+      <label htmlFor="work-as" className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
         <Briefcase className="size-3.5" aria-hidden />
         Work as
-      </span>
-      <NativeSelect
-        aria-label="Work as"
-        value={workContext?.roleId ?? user.role.id}
-        onChange={(e) => void onWorkAs(e.target.value)}
-        className="rounded-control text-sm font-medium text-ink"
-      >
-        {(roles.data ?? [])
-          .filter((r) => r.is_active || r.id === user.role.id)
-          .map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.id === user.role.id ? `${roleDisplayName(r)} (me)` : roleDisplayName(r)}
-            </option>
-          ))}
-      </NativeSelect>
-    </label>
+      </label>
+      <ResourcePicker
+        id="work-as"
+        value={user.id}
+        initialLabel={signedIn ? user.full_name : `${user.full_name} (me)`}
+        onChange={(id) => (id ? id !== user.id && switchTo(id) : signedIn && switchTo(null))}
+        disabled={workAs.isPending}
+        className="text-sm font-medium"
+      />
+      {signedIn ? (
+        <button
+          type="button"
+          onClick={() => switchTo(null)}
+          disabled={workAs.isPending}
+          className="self-start text-xs font-medium text-brand hover:underline disabled:opacity-60"
+        >
+          Back to {signedIn.full_name}
+        </button>
+      ) : null}
+    </div>
   );
 }

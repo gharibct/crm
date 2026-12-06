@@ -108,11 +108,6 @@ async def check_owner(
     await require_active_user(db, owner_id)
 
 
-def require_reassign_role(scope: Scope, label: str) -> None:
-    if not scope.can(f"{label}.reassign"):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Your role cannot reassign {label}s.")
-
-
 def check_refs(cfg: ConfigSnapshot, data: dict, existing=None) -> None:
     for key, category, what in (
         ("lead_type_id", LookupCategory.LEAD_TYPE, "lead type"),
@@ -121,11 +116,6 @@ def check_refs(cfg: ConfigSnapshot, data: dict, existing=None) -> None:
     ):
         if key in data:
             require_lookup(cfg, data[key], category, what, allow=getattr(existing, key, None))
-
-
-def check_owner_change(changes: dict, record) -> None:
-    if changes.get("owner_id", record.owner_id) != record.owner_id and not (changes.get("owner_change_reason") or "").strip():
-        raise unprocessable("Give a reason for changing the owner.", "REASON_REQUIRED")
 
 
 # --- Classifications --------------------------------------------------------------------------

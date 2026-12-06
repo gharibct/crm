@@ -10,6 +10,7 @@ import { AccountCombo } from "@/components/forms/account-combo";
 import { ChoiceChips } from "@/components/forms/choice-chips";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
+import { OwnerEffectiveDate } from "@/components/forms/owner-effective-date";
 import { GatedButton } from "@/components/forms/gated-button";
 import { useLeaveGuard } from "@/components/forms/leave-guard";
 import { ResourcePicker } from "@/components/forms/resource-picker";
@@ -139,6 +140,9 @@ export function AccountPageForm({
   const original = React.useMemo(() => initialDraft(account, userId), [account, userId]);
   const [d, setD] = React.useState<Draft>(original);
   const [nameError, setNameError] = React.useState<string | undefined>();
+  const [ownerReason, setOwnerReason] = React.useState("");
+  const [ownerReasonError, setOwnerReasonError] = React.useState<string | undefined>();
+  const [ownerFrom, setOwnerFrom] = React.useState("");
   const [discarding, setDiscarding] = React.useState(false);
   // Set when the server refuses to create (409 POSSIBLE_DUPLICATE, which also matches website / phone).
   const [conflicts, setConflicts] = React.useState<Duplicate[]>([]);
@@ -146,6 +150,7 @@ export function AccountPageForm({
 
   const changes = (Object.keys(LABELS) as (keyof Draft)[]).filter((k) => d[k] !== original[k]);
   const dirty = changes.length > 0;
+  const ownerChanged = !!account && d.owner_id !== account.owner_id;
   const pending = create.isPending || update.isPending;
 
   const vertical = byCode(structure, "VERTICAL");
@@ -174,12 +179,21 @@ export function AccountPageForm({
       focusName();
       return;
     }
+    // Same rule as leads and opportunities, and the Bulk Ownership Transfer: a transfer needs a reason.
+    if (ownerChanged && !ownerReason.trim()) {
+      setOwnerReasonError("Give a reason for changing the owner.");
+      banner.showWarning("Please complete all required fields.");
+      document.getElementById(fieldId("owner_reason"))?.focus();
+      return;
+    }
+    setOwnerReasonError(undefined);
     const n = (v: string) => v.trim() || null;
     const payload: AccountPayload = {
       name: d.name.trim(), owner_id: d.owner_id, account_type_id: n(d.account_type_id), parent_account_id: d.parent_account_id,
       hq: n(d.hq), geography_id: n(d.geography_id), region_id: n(d.region_id), vertical_value_id: n(d.vertical_value_id),
       phone: n(d.phone), website: n(d.website), currency: d.currency, billing_address: n(d.billing_address), description: n(d.description),
       ...(privileged ? { is_strategic: d.is_strategic } : {}),
+      ...(ownerChanged ? { owner_change_reason: ownerReason.trim(), ...(ownerFrom ? { owner_effective_date: ownerFrom } : {}) } : {}),
     };
     const onError = (err: Error) => {
       if (err instanceof ApiError && err.code === "POSSIBLE_DUPLICATE") {
@@ -337,6 +351,15 @@ export function AccountPageForm({
   const fOwner = (
     <Field label="Account Owner" hint={privileged ? "Searches people." : `Only a ${assigners} transfers ownership.`}>
       <ResourcePicker value={d.owner_id} onChange={(id) => set({ owner_id: id })} permission="account.create" disabled={!privileged} initialLabel={account?.owner_name} />
+      {ownerChanged && account ? (
+        <div className="mt-3 flex flex-col gap-3 rounded-control border border-warning-border bg-warning-wash px-3.5 py-3">
+          <Field label="Reason for changing the owner" htmlFor={fieldId("owner_reason")} required error={ownerReasonError}>
+            <Input id={fieldId("owner_reason")} className="h-10" maxLength={500} value={ownerReason} aria-invalid={!!ownerReasonError}
+              placeholder="e.g. Owner left the company" onChange={(e) => setOwnerReason(e.target.value)} />
+          </Field>
+          <OwnerEffectiveDate entityType="account" entityId={account.id} id={fieldId("owner_from")} value={ownerFrom} onChange={setOwnerFrom} />
+        </div>
+      ) : null}
     </Field>
   );
   const fStrategic = (
@@ -584,6 +607,9 @@ export function AccountPageForm({
           confirmLabel="Discard"
           onConfirm={() => {
             setD(original);
+            setOwnerReason("");
+            setOwnerFrom("");
+            setOwnerReasonError(undefined);
             setNameError(undefined);
             setDiscarding(false);
           }}

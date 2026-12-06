@@ -250,8 +250,15 @@ async def test_team_member_and_profile_validations(world):
         hierarchical = await _profile(db, "DV001", hierarchy=True)
         await _expect("HIERARCHY_PROFILE", access.validate_team_profile(db, hierarchical.id))
         await _expect("INVALID_VALUE", access.validate_profile(db, None, hierarchy_visibility=False,
-                                                                value_ids=[ids["val:BANKING"]]))
-        await access.validate_profile(db, None, hierarchy_visibility=False, value_ids=[ids["val:GENAI"], ids["val:MAXIMO"]])
+                                                                value_ids=[uuid4()]))
+        await _expect("INVALID_VALUE", access.validate_profile(db, None, hierarchy_visibility=False, value_ids=[],
+                                                                geography_ids=[uuid4()]))
+        await _expect("DUPLICATE_VALUE", access.validate_profile(db, None, hierarchy_visibility=False, value_ids=[],
+                                                                  region_ids=[ids["reg:UAE"], ids["reg:UAE"]]))
+        # Any Sales Structure dimension: offerings, products, verticals, SBUs, geographies and regions.
+        await access.validate_profile(db, None, hierarchy_visibility=False,
+                                      value_ids=[ids["val:GENAI"], ids["val:MAXIMO"], ids["val:BANKING"]],
+                                      geography_ids=[ids["geo:IN"]], region_ids=[ids["reg:UAE"]])
 
         flat = await _profile(db, "DV003")
         await _team(db, "AI", flat, [])

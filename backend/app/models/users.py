@@ -32,6 +32,9 @@ class User(Base, UUIDPrimaryKey, TimestampColumns):
     # Immutable Entra object ID, bound on first Entra sign-in (AUTH_TYPE=entra).
     entra_oid: Mapped[str | None] = mapped_column(default=None)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Last request in a valid session (User Access History). A session outlives its sign-in, so last_login_at alone
+    # understates who is using the app; refreshed at most every LAST_SEEN_EVERY (api/deps.py) to spare writes.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # Access classification (docs/user-access-data-visibility.md). user_type is schemas.enums.UserType;
     # NULL = not yet classified by the Administrator (sees only records they own). Sales Users carry an
     # organization and (except the org's Sales Head) a reporting manager; Corporate Users get visibility

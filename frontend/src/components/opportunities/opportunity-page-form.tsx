@@ -8,6 +8,7 @@ import { AlertTriangle, ChevronLeft, Lock } from "lucide-react";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
+import { OwnerEffectiveDate } from "@/components/forms/owner-effective-date";
 import { GatedButton } from "@/components/forms/gated-button";
 import { UserCombo } from "@/components/forms/user-combo";
 import { useLeaveGuard } from "@/components/forms/leave-guard";
@@ -117,6 +118,7 @@ export function OpportunityPageForm({
   const [nameTouched, setNameTouched] = React.useState(editing || !!preset?.name);
   const [rawErrors, setErrors] = React.useState<Record<string, string>>({});
   const [ownerReason, setOwnerReason] = React.useState("");
+  const [ownerFrom, setOwnerFrom] = React.useState("");
   const [discarding, setDiscarding] = React.useState(false);
 
   // SBU, Service Offering and Product are chosen per line (decision 2026-11-27): only header classifications here.
@@ -237,7 +239,7 @@ export function OpportunityPageForm({
     }
     if (si) {
       update.mutate(
-        { id: si.id, ...buildPatch(draft, changes, cfg, classes, ownerReason) },
+        { id: si.id, ...buildPatch(draft, changes, cfg, classes, ownerReason, ownerFrom) },
         {
           onSuccess: (saved) => {
             const message = `${saved.code} saved: ${changes.length} change${changes.length === 1 ? "" : "s"}.`;
@@ -315,6 +317,9 @@ export function OpportunityPageForm({
         >
           <Input id={fieldId("owner_change_reason")} className="h-10" maxLength={500} value={ownerReason} placeholder="e.g. Account moved to a new territory" onChange={(e) => setOwnerReason(e.target.value)} />
         </Field>
+        {si ? (
+          <OwnerEffectiveDate entityType="opportunity" entityId={si.id} id="f-owner_effective_date" className="mt-3" value={ownerFrom} onChange={setOwnerFrom} />
+        ) : null}
       </div>
     ) : null;
   const fName = (
@@ -819,6 +824,7 @@ export function OpportunityPageForm({
           onConfirm={() => {
             setD(original);
             setOwnerReason("");
+            setOwnerFrom("");
             setErrors({});
             setDiscarding(false);
           }}

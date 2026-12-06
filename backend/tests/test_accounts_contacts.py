@@ -176,7 +176,10 @@ async def test_approved_account_identity_needs_an_approver(seller, manager, seed
 async def test_ownership_transfer_retains_previous_owner_in_history(seller, manager, seeded_db):
     url = f"{API}/accounts/{seeded_db['account']}"
     assert (await seller.patch(url, json={"owner_id": str(seeded_db["seller2"])})).status_code == 403
-    assert (await manager.patch(url, json={"owner_id": str(seeded_db["seller2"])})).status_code == 200
+    missing = await manager.patch(url, json={"owner_id": str(seeded_db["seller2"])})
+    assert missing.status_code == 422 and missing.json()["detail"]["code"] == "REASON_REQUIRED"
+    moved = await manager.patch(url, json={"owner_id": str(seeded_db["seller2"]), "owner_change_reason": "Territory"})
+    assert moved.status_code == 200
     history = (await manager.get(f"{API}/history/account/{seeded_db['account']}")).json()
     assert history[0]["changes"]["owner_id"] == [str(seeded_db["seller"]), str(seeded_db["seller2"])]
 

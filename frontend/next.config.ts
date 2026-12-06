@@ -6,7 +6,7 @@ import type { NextConfig } from "next";
 // origin, which keeps the session cookie same-origin in every environment (no
 // CORS, no HTTPS needed locally) and is why the Entra redirect URI points at the
 // frontend origin.
-const API_PROXY_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:8000";
+const API_PROXY_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:8100";
 
 const nextConfig: NextConfig = {
   // Pin the roots to this folder. Auto-detection walks up for a lockfile and, on

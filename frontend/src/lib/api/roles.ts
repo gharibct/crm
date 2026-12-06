@@ -41,13 +41,6 @@ export function useRoleDetail(id: string | null | undefined) {
   });
 }
 
-/** Fetches a role's detail on demand (the "Work as" switch needs its permissions once). */
-export function useFetchRoleDetail() {
-  const queryClient = useQueryClient();
-  return (id: string) =>
-    queryClient.fetchQuery({ queryKey: ["roles", "detail", id], queryFn: () => api.get<RoleDetail>(`/roles/${id}`) });
-}
-
 export function useSaveRole() {
   const queryClient = useQueryClient();
   return useMutation({

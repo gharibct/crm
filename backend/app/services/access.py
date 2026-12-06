@@ -15,8 +15,9 @@ Effective visibility:
   plus read-only grants from the profiles of self and all reportees (flowing upwards only), limited to the
   user's Sales Organization.
 - Corporate User: read-only grants from the profiles of all active Corporate Teams they belong to (any org).
-A profile grants single values, "all values" of a classification (every Product, expanded per request so later
-values are covered), or all sales data. Seeing and editing every lead / opportunity is a role permission
+A profile grants, read-only and cumulatively, any Sales Structure dimension: single classification values (SBU,
+Practice, Service Offering, Product, Vertical, ...), "all values" of a classification (expanded per request so later
+values are covered), geographies (every region in them) or "all geographies", single regions, or all sales data. Seeing and editing every lead / opportunity is a role permission
 (`lead.edit_all`, `opportunity.edit_all`), not a grant: see api/deps.Scope.edits_all.
 - Unclassified user: own records only, until the Administrator classifies them.
 Inactive users get no rows; inactive profiles and teams grant nothing.
@@ -32,6 +33,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.access import (
     AccessAllData,
     AccessClassificationGrant,
+    AccessGeographyGrant,
+    AccessRegionGrant,
     AccessValueGrant,
     AccessVisibleOwner,
     CorporateTeam,
@@ -40,17 +43,14 @@ from app.models.access import (
     SalesOrganization,
     VisibilityProfile,
     VisibilityProfileClassification,
+    VisibilityProfileGeography,
+    VisibilityProfileRegion,
     VisibilityProfileValue,
 )
-from app.models.sales_structure import Classification, ClassificationValue
+from app.models.sales_structure import Classification, ClassificationValue, Geography, Region
 from app.models.users import Role, User
 from app.schemas.enums import UserType
 from app.services.reference import unprocessable
-
-# Classifications whose values a Data Visibility Profile may grant ("What We Sell": Service Offerings, Products).
-# A future dimension is one more classification code here; the tables are already generic.
-VISIBILITY_CLASSIFICATIONS = ("OFFERING", "PRODUCT")
-
 
 # --- Rebuild ---------------------------------------------------------------------------------------
 
@@ -92,14 +92,17 @@ async def rebuild_effective_access(db: AsyncSession) -> None:
         ).tuples()
     ]
     active_orgs = set((await db.execute(select(SalesOrganization.id).where(SalesOrganization.is_active))).scalars())
-    profiles = {
-        pid: all_data
-        for pid, all_data in (
-            await db.execute(
-                select(VisibilityProfile.id, VisibilityProfile.all_data).where(VisibilityProfile.is_active)
-            )
-        ).tuples()
-    }
+    profiles: dict[UUID, bool] = {}  # active profile -> all sales data
+    all_geo_profiles: set[UUID] = set()
+    for pid, everything, all_geos in (
+        await db.execute(
+            select(VisibilityProfile.id, VisibilityProfile.all_data, VisibilityProfile.all_geographies)
+            .where(VisibilityProfile.is_active)
+        )
+    ).tuples():
+        profiles[pid] = everything
+        if all_geos:
+            all_geo_profiles.add(pid)
     profile_values: dict[UUID, set[UUID]] = defaultdict(set)
     value_rows = await db.execute(select(VisibilityProfileValue.profile_id, VisibilityProfileValue.value_id))
     for pid, vid in value_rows.tuples():
@@ -112,6 +115,20 @@ async def rebuild_effective_access(db: AsyncSession) -> None:
     for pid, cid in class_rows.tuples():
         if pid in profiles:
             profile_classes[pid].add(cid)
+    profile_geos: dict[UUID, set[UUID | None]] = defaultdict(set)  # None = every geography
+    for pid in all_geo_profiles:
+        profile_geos[pid].add(None)
+    for pid, gid in (
+        await db.execute(select(VisibilityProfileGeography.profile_id, VisibilityProfileGeography.geography_id))
+    ).tuples():
+        if pid in profiles:
+            profile_geos[pid].add(gid)
+    profile_regions: dict[UUID, set[UUID]] = defaultdict(set)
+    for pid, rid in (
+        await db.execute(select(VisibilityProfileRegion.profile_id, VisibilityProfileRegion.region_id))
+    ).tuples():
+        if pid in profiles:
+            profile_regions[pid].add(rid)
     team_profiles: dict[UUID, set[UUID]] = defaultdict(set)  # corporate user -> active profiles of active teams
     for uid, pid in (
         await db.execute(
@@ -140,6 +157,8 @@ async def rebuild_effective_access(db: AsyncSession) -> None:
     owners: list[dict] = []
     grants: list[dict] = []
     class_grants: list[dict] = []
+    geo_grants: list[dict] = []
+    region_grants: list[dict] = []
     all_data: list[dict] = []
     for p in people:
         if not p.is_active:
@@ -161,14 +180,23 @@ async def rebuild_effective_access(db: AsyncSession) -> None:
         class_grants.extend(
             {"id": uuid4(), "user_id": p.id, "classification_id": c, "sales_org_id": org} for c in classes
         )
+        geos = set().union(*(profile_geos[g] for g in granted)) if granted else set()
+        if None in geos:
+            geos = {None}  # every geography covers the single ones
+        geo_grants.extend({"id": uuid4(), "user_id": p.id, "geography_id": g, "sales_org_id": org} for g in geos)
+        regions = set().union(*(profile_regions[g] for g in granted)) if granted else set()
+        region_grants.extend({"id": uuid4(), "user_id": p.id, "region_id": r, "sales_org_id": org} for r in regions)
         if any(profiles[g] for g in granted):
             all_data.append({"id": uuid4(), "user_id": p.id, "sales_org_id": org})
 
-    for model in (AccessVisibleOwner, AccessValueGrant, AccessClassificationGrant, AccessAllData):
+    for model in (
+        AccessVisibleOwner, AccessValueGrant, AccessClassificationGrant, AccessGeographyGrant, AccessRegionGrant,
+        AccessAllData,
+    ):
         await db.execute(delete(model))
     for model, rows in (
         (AccessVisibleOwner, owners), (AccessValueGrant, grants), (AccessClassificationGrant, class_grants),
-        (AccessAllData, all_data),
+        (AccessGeographyGrant, geo_grants), (AccessRegionGrant, region_grants), (AccessAllData, all_data),
     ):
         if rows:
             await db.execute(insert(model), rows)
@@ -384,33 +412,35 @@ async def validate_team_profile(db: AsyncSession, profile_id: UUID | None, *, cu
 
 
 async def visibility_classifications(db: AsyncSession, codes: list[str]) -> dict[str, UUID]:
-    """Classification code -> id for "all values" grants. Raises 422 for a code outside What We Sell."""
+    """Classification code -> id for "all values" grants. Raises 422 for an unknown code."""
     if len(set(codes)) != len(codes):
         raise unprocessable("A classification is listed twice.", "DUPLICATE_VALUE")
     rows = await db.execute(select(Classification.code, Classification.id).where(Classification.code.in_(codes)))
     found = dict(rows.tuples().all())
-    if any(c not in VISIBILITY_CLASSIFICATIONS or c not in found for c in codes):
-        raise unprocessable("Additional visibility can only list Service Offerings and Products.", "INVALID_VALUE")
+    if any(c not in found for c in codes):
+        raise unprocessable("Additional visibility can only list Sales Structure classifications.", "INVALID_VALUE")
     return found
 
 
+async def _check_ids(db: AsyncSession, model, ids: list[UUID], what: str) -> None:
+    if len(set(ids)) != len(ids):
+        raise unprocessable(f"A {what} is listed twice.", "DUPLICATE_VALUE")
+    if ids and len((await db.execute(select(model.id).where(model.id.in_(ids)))).all()) != len(ids):
+        raise unprocessable(f"Additional visibility lists an unknown {what}.", "INVALID_VALUE")
+
+
 async def validate_profile(
-    db: AsyncSession, profile: VisibilityProfile | None, *, hierarchy_visibility: bool, value_ids: list[UUID]
+    db: AsyncSession,
+    profile: VisibilityProfile | None,
+    *,
+    hierarchy_visibility: bool,
+    value_ids: list[UUID],
+    geography_ids: list[UUID] = (),
+    region_ids: list[UUID] = (),
 ) -> None:
-    if len(set(value_ids)) != len(value_ids):
-        raise unprocessable("A value is listed twice.", "DUPLICATE_VALUE")
-    if value_ids:
-        allowed = set(
-            (
-                await db.execute(
-                    select(ClassificationValue.id)
-                    .join(Classification, Classification.id == ClassificationValue.classification_id)
-                    .where(ClassificationValue.id.in_(value_ids), Classification.code.in_(VISIBILITY_CLASSIFICATIONS))
-                )
-            ).scalars()
-        )
-        if allowed != set(value_ids):
-            raise unprocessable("Additional visibility can only list Service Offerings and Products.", "INVALID_VALUE")
+    await _check_ids(db, ClassificationValue, list(value_ids), "value")
+    await _check_ids(db, Geography, list(geography_ids), "geography")
+    await _check_ids(db, Region, list(region_ids), "region")
     if profile is not None and hierarchy_visibility:
         used = (
             await db.execute(

@@ -17,7 +17,7 @@ from app.models.lead import Lead, LeadContact
 from app.models.opportunity import Opportunity, OpportunityContact, OpportunityContactRole
 from app.models.users import User
 from app.schemas.common import Page
-from app.schemas.enums import LeadStatus
+from app.schemas.enums import LeadStatus, OwnedEntity
 from app.schemas.lead import (
     ConvertRequest,
     DisqualifyRequest,
@@ -35,6 +35,7 @@ from app.services import notifications as notify_svc
 from app.services import opportunities as opp_svc
 from app.services import opportunity_delivery as opp_delivery
 from app.services import opportunity_lines as opp_lines
+from app.services import ownership
 from app.services import sales_common as common
 from app.services.code_generator import generate_code
 from app.services.excel import workbook_response
@@ -212,16 +213,16 @@ async def update_lead(lead_id: UUID, payload: LeadUpdate, scope: Scope = Depends
     for required in ("name", "account_id", "owner_id", "currency", "classifications"):
         if required in changes and changes[required] is None:
             changes.pop(required)
-    owner_id = changes.get("owner_id", lead.owner_id)
-    reassigned = owner_id != lead.owner_id
-    if reassigned:
-        common.require_reassign_role(scope, "lead")
+    # An owner change goes through the shared transfer (same as Bulk Ownership Transfer): checks, ownership period,
+    # audit and notifications.
+    owner_id = changes.pop("owner_id", lead.owner_id)
+    owner_reason = changes.pop("owner_change_reason", None)
+    owner_effective = changes.pop("owner_effective_date", None)
+    if owner_id != lead.owner_id:
+        await ownership.transfer(db, cfg, scope, OwnedEntity.LEAD, lead, owner_id, effective=owner_effective,
+                                 reason=owner_reason)
     if changes:
         await svc.require_workable(db, lead)
-    common.check_owner_change(changes, lead)
-    owner_reason = (changes.pop("owner_change_reason", None) or "").strip()
-    if reassigned:
-        await common.check_owner(db, scope, "lead", owner_id, lead.owner_id)
     if "account_id" in changes and changes["account_id"] != lead.account_id:
         if await db.scalar(select(exists().where(LeadContact.lead_id == lead.id))):
             raise unprocessable("Remove the lead's contacts before moving it to another account.")
@@ -241,7 +242,7 @@ async def update_lead(lead_id: UUID, payload: LeadUpdate, scope: Scope = Depends
         await common.replace_classifications(db, M, lead.id, chosen)
         changes.pop("classifications")
 
-    old_account, previous_owner = lead.account_id, lead.owner_id
+    old_account = lead.account_id
     delta = diff(lead, changes)
     for name, value in changes.items():
         setattr(lead, name, value.strip() if name == "name" else value)
@@ -253,15 +254,7 @@ async def update_lead(lead_id: UUID, payload: LeadUpdate, scope: Scope = Depends
         await account_svc.recalc_lifecycle(db, old_account)
         await account_svc.recalc_lifecycle(db, lead.account_id)
     if delta or audit_extra:
-        extra = {"owner_change_reason": owner_reason} if reassigned else {}
-        await _audit(db, scope, lead, "update", changes={**delta, **audit_extra}, **extra)
-    if reassigned:
-        await _notify_assigned(db, scope, lead)
-        await notify_svc.notify(
-            db, recipient_id=previous_owner, actor_id=scope.user_id, type="lead_reassigned",
-            title=f"{lead.code} was reassigned", body=f"{lead.name}: {owner_reason}", link=f"/leads/{lead.id}",
-            entity_type="lead", entity_id=lead.id,
-        )
+        await _audit(db, scope, lead, "update", changes={**delta, **audit_extra})
     return await _read(db, scope, lead)
 
 
@@ -399,6 +392,7 @@ async def delete_lead(lead_id: UUID, scope: Scope = Depends(get_scope), db: Asyn
             raise HTTPException(status.HTTP_409_CONFLICT, {"code": "LEAD_IN_USE", "message": "This lead has related records and cannot be deleted."})
     await _audit(db, scope, lead, "delete", code=lead.code, name=lead.name)
     await attachment_svc.delete_for_entity(db, "lead", lead.id)
+    await ownership.delete_history(db, OwnedEntity.LEAD, lead.id)
     account_id = lead.account_id
     await db.delete(lead)
     await db.flush()

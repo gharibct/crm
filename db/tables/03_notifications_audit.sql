@@ -32,3 +32,5 @@ CREATE TABLE IF NOT EXISTS user_activity_log (
 );
 
 CREATE INDEX IF NOT EXISTS ix_activity_entity ON user_activity_log (entity_type, entity_id);
+-- User Access History (sign-in log, newest first).
+CREATE INDEX IF NOT EXISTS ix_activity_action_time ON user_activity_log (action, created_at);

@@ -86,6 +86,14 @@ class ProfileValueRead(BaseModel):
     classification_name: str
 
 
+class ProfilePlaceRead(BaseModel):
+    """A geography or region the profile grants."""
+
+    id: UUID
+    name: str
+    geography_id: UUID | None = None  # regions: their geography
+
+
 class VisibilityProfileRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -96,8 +104,11 @@ class VisibilityProfileRead(BaseModel):
     all_data: bool
     is_active: bool
     values: list[ProfileValueRead] = []
-    # Classification codes granted with "all values" (every current and future Service Offering / Product).
+    # Classification codes granted with "all values" (every current and future value, e.g. every Product).
     all_value_classifications: list[str] = []
+    all_geographies: bool = False  # every geography and region, including ones added later
+    geographies: list[ProfilePlaceRead] = []
+    regions: list[ProfilePlaceRead] = []
     user_count: int = 0  # Sales Users holding it directly
     team_count: int = 0  # Corporate Teams using it
     created_at: datetime
@@ -113,6 +124,9 @@ class VisibilityProfileCreate(BaseModel):
     is_active: bool = True
     value_ids: list[UUID] = []
     all_value_classifications: list[str] = []  # codes, e.g. ["PRODUCT"]: every value of that classification
+    all_geographies: bool = False
+    geography_ids: list[UUID] = []  # a geography covers every region in it
+    region_ids: list[UUID] = []
 
 
 class VisibilityProfileUpdate(BaseModel):
@@ -124,6 +138,9 @@ class VisibilityProfileUpdate(BaseModel):
     is_active: bool | None = None
     value_ids: list[UUID] | None = None
     all_value_classifications: list[str] | None = None
+    all_geographies: bool | None = None
+    geography_ids: list[UUID] | None = None
+    region_ids: list[UUID] | None = None
 
 
 # --- Corporate Teams ---------------------------------------------------------------------------

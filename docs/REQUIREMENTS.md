@@ -500,7 +500,8 @@ Prospect / Lead, to Leads as described above).
   visibility either). *Decision 2026-11-28:* the accountable Sales Team was retired (decision A12 withdrawn); a
   record rolls up through its owner's reporting managers. Reassignment needs the reassign permission and **a reason**
   (`owner_change_reason`, `422 REASON_REQUIRED`; *decision 2026-11-03, rule 9*). The reason is audited with the
-  change, and both the new owner and the previous owner are notified.
+  change, and both the new owner and the previous owner are notified. Since 2026-12-04 every owner change goes
+  through **Ownership transfer** (below), with an effective date and an ownership history.
 - **Classifications** (Vertical and any added ones on the opportunity header; SBU on the lead header; SBU, Service
   Offering and Product on opportunity lines; Practice retired 2026-11-27): one value each;
   inactive values kept on existing records but not newly selectable; a dependent classification only accepts
@@ -1208,10 +1209,15 @@ exportable (Excel: Summary + Detail sheets; CSV: detail).
   that record.
 - **Header**: today's date, the current fiscal quarter and its week ("Q3 FY26-27, week 8 of 14") come from the
   server date and the configured financial years. The prototype shows a fixed sample date.
-- **Work as** (role administrators, testing and support): a combo in the top bar lists every active role. Picking
-  one switches the left menu to that role's permissions and the Home layout (`GET /home?as_view=head|manager|
-  salesperson`, 403 without `admin.roles`). The administrator keeps their own identity **and data visibility**:
-  only the menu and the layout change; permissions and data access stay their own. Cleared on sign-in and sign-out.
+- **Work as** (role administrators, permission `admin.roles`; for testing and simulating issues, not a sales
+  feature; *changed 2026-12-04*): a people picker at the top of the sidebar lists every active user. Picking one
+  switches the session to that person (`PUT /auth/work-as`; the cookie keeps who signed in and who they act as): menu,
+  permissions, data visibility, Home and notifications are all theirs, exactly as if they had signed in. Changes made
+  meanwhile are saved as that user; `work_as.start` is audited on the administrator. Clearing the picker or "Back to
+  <name>" returns to the signed-in user (`DELETE /auth/work-as`). Change password always applies to the signed-in
+  user. The server re-checks on every request: if the administrator loses `admin.roles` or the person is
+  deactivated, requests run as the administrator again. Sign-in and sign-out end it. Replaces the earlier role
+  preview (menu only) and `GET /home?as_view=`.
 - Loading, empty and error states per section. An empty section says so in one line ("Nothing overdue") and is
   never hidden, so the page keeps its shape.
 - **UX design applied** (*2026-12-03*, UX `home.html` of 2026-11-30; layout in docs/UI_REDESIGN.md). Rule changes
@@ -1248,8 +1254,60 @@ item categories, revenue streams, task templates, contact departments; contact r
 financial years and the current one; currencies and rates to USD; settings (company name, inactivity threshold,
 account stale after (days)). Geographies, regions and classifications on **Sales Structure**. *Decision
 2026-11-28:* the Administration menu groups **User Management**, **Role Management**, **Sales Organization**,
-**Corporate Teams** and **Data Visibility Profiles** (docs/user-access-data-visibility.md); who overrides the
+**Corporate Teams**, **Data Visibility Profiles** (docs/user-access-data-visibility.md) and, since 2026-12-04,
+**Bulk Ownership Transfer** (see Ownership transfer) and **User Access History** (below); who overrides the
 probability and who plans targets are role permissions now, not settings.
+
+## User Access History (*built 2026-12-04*, after the Project Governance "User Login Details" screen)
+
+Administration screen `/access-history`, permission `admin.users` (same as User Management; no row scope: it is the
+user directory, not sales data).
+- **Last time active** per user = the last request in a valid session (`users.last_seen_at`, refreshed at most every
+  5 minutes by `deps.get_signed_in_user`, so not one write per request), else the last sign-in. A session lasts
+  `SESSION_TTL_MINUTES`, so the last sign-in alone understates who uses the app. Work as counts for the person at the
+  keyboard, not the user worked as.
+- **Sign-in log**: `user_activity_log` rows `auth.login` (with the method: password / entra / no_password),
+  `auth.logout`, `work_as.start`, `work_as.stop` (with the person worked as). Sign-in rows carry no entity, so they
+  stay out of a user record's change history. Logging starts with this release: earlier sign-ins are known only
+  through `last_login_at`.
+- Screen: tiles for active users in the last 24 h / 7 / 30 days and active users who never signed in (each filters
+  the list); tab **Last access by user** (search, activity, role, status; most recently active first; sign-ins in
+  the last 30 days; select a user for their log); tab **Sign-in log** (user, event, period: today / 7 / 30 / 90 days /
+  all time; newest first). Server-side filters and paging (`GET /access-history/summary`, `/users`, `/events`).
+- Deployed databases: `db/add_user_access_history.sql` (`users.last_seen_at`, log index).
+
+## Ownership transfer (*decision 2026-12-04*)
+
+When a salesperson moves or leaves, their accounts, leads and opportunities move to other people, with the history
+kept. Changing the owner on a record's own edit screen and the **Bulk Ownership Transfer** screen
+(Administration, `/ownership-transfer`) have **the same effect**: both call `services/ownership.transfer`.
+
+- **Ownership history** ("from <date> to <date>, X owned this record"), table `ownership_periods`: one row per owner,
+  with the reason and who made the transfer. Shown under *Ownership* on the record (opportunity and lead Timeline
+  tab, account Change history). Records never transferred show one period from their creation date; earlier owner
+  changes found in the audit log are rebuilt into the history and kept when the record is next transferred.
+- **Effective date**: the new owner takes over on a chosen date (default today), not in the future and not before the
+  current owner's period started (`422 EFFECTIVE_DATE_INVALID`). The previous period ends the day before.
+- **Reason** required for every owner change, accounts included (`422 REASON_REQUIRED`); audited with the change and
+  the effective date (`<entity>.update`, `changes.owner_id`; bulk adds `bulk_transfer` = the batch id).
+- **Only open records move**: closed (Won / Lost) opportunities and converted / disqualified leads keep their owner,
+  so credit stays with whoever closed them; same locks as the edit screens (`OPPORTUNITY_CLOSED`, `LEAD_CONVERTED`,
+  `ACCOUNT_INACTIVE` ...). The bulk screen counts closed records but does not list them.
+- **Rights per record** as on its edit screen: lead / opportunity need `<entity>.reassign` and the right to edit it
+  (own branch, or `edit_all`); accounts need `account.approve` plus `account.edit` in the owner's branch or
+  `account.edit_all`. The new owner must be an active user.
+- **Contributors**: a new owner who is a contributor on the opportunity is removed from the contributors (audited),
+  instead of refusing the change.
+- **Notifications**: an edit-screen transfer notifies the new and previous owner per record; a bulk transfer sends
+  one summary to each new owner and to the previous owner.
+- **Bulk Ownership Transfer** (permission `ownership.bulk_transfer`, Administrator and Sales Head by default): pick
+  the person (inactive people included), a default new owner, the effective date and one reason; the screen lists
+  their accounts, open leads and open opportunities (`GET /ownership/transfer/candidates`), each with why it can't
+  move, if so. Every transferable record starts selected; any row can name its own new owner (several people in one
+  go). `POST /ownership/transfer` is **all or nothing**: if any record fails, nothing is saved and the failures are
+  listed (`422 TRANSFER_BLOCKED`, `errors`). At most 2000 records per type.
+- Not moved with them: tasks, activities and customer orders keep their own assignee / salesperson.
+- Deployed databases: `db/add_ownership_transfer.sql` (table + permission for ADMIN and SALES_HEAD).
 
 ## Audit & History
 
@@ -1265,13 +1323,23 @@ and open Opportunities past their expected close date (deduplicated); the same j
 
 ## Out of scope (DOCX)
 
-Salesperson transfer & exit (bulk reassignment), quotations, marketing / campaigns, commissions and split credit,
+~~Salesperson transfer & exit (bulk reassignment)~~ (built 2026-12-04: Ownership transfer), quotations, marketing / campaigns, commissions and split credit,
 ERP / finance synchronisation (orders are mapped to initiatives manually), contract lifecycle, approval workflows,
 automated report distribution.
 
 **Practice (2026-12-02).** Practice is captured again under Business Classification (header classification, optional)
 next to Vertical; SBU, Service Offering and Product stay on the lines. Deployed databases: `db/add_practice_active.sql`.
-Opportunities migrated on 2026-11-27 have no Practice (their header rows were dropped); it is filled as deals are edited.
+**Practice on the lines (2026-12-05).** Practice is captured on each opportunity line (*Captured on* = Opportunity Line
+Item), as in Salesforce; leads keep it on their header. `scripts/backfill_sf_practice.py` made the switch on the shared
+database: each line imported from Salesforce took its own `New_Practice__c` (TIBCO, Oracle and Managed Services added as
+inactive values; "Others" lines stay blank), other lines took their deal's header Practice, then the opportunity header
+values were removed. Blank lines are filled as deals are edited. Fresh installs: `db/seed_deployment.sql`.
+
+**Migrated Geography / Region (2026-12-05).** The Salesforce importer did not map Region; `scripts/backfill_sf_regions.py`
+filled it from `Region__c` (countries CRMpulse lacked were added as inactive regions), then with `--legal-entity` from the
+deal's Legal Entity where `Region__c` was blank (LLC → Oman, Fz-LLC → UAE, Inc → US, COE → India, QFC → Qatar,
+PTE → Singapore, SDN BHD → Brunei). Inferred regions follow the booking entity, not the deal's country. Deals with neither
+stay blank.
 
 **Where a classification is captured (2026-12-02).** Each business classification has a *Captured on* setting in Sales
 Structure: **Header** (once per opportunity, under Business Classification) or **Opportunity Line Item** (a pick on each

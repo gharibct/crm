@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   Building2,
   CalendarCheck,
   ClipboardList,
@@ -8,6 +9,7 @@ import {
   Gauge,
   GitBranch,
   Grid3x3,
+  History,
   Home,
   Layers,
   Magnet,
@@ -166,6 +168,14 @@ export const MENU: readonly MenuEntry[] = [
     permission: "admin.users",
   },
   {
+    id: "access-history",
+    label: "User Access History",
+    href: "/access-history",
+    icon: History,
+    group: "Administration",
+    permission: "admin.users",
+  },
+  {
     id: "roles",
     label: "Role Management",
     href: "/roles",
@@ -196,6 +206,14 @@ export const MENU: readonly MenuEntry[] = [
     icon: Eye,
     group: "Administration",
     permission: "admin.visibility_profiles",
+  },
+  {
+    id: "ownership-transfer",
+    label: "Bulk Ownership Transfer",
+    href: "/ownership-transfer",
+    icon: ArrowRightLeft,
+    group: "Administration",
+    permission: "ownership.bulk_transfer",
   },
 ];
 

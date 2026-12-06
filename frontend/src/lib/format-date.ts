@@ -69,3 +69,16 @@ export function formatLongDate(iso: string): string {
   const [y, m, day] = iso.slice(0, 10).split("-").map(Number);
   return `${formatWeekday(iso)}, ${day} ${MONTHS_LONG[m - 1]} ${y}`;
 }
+
+/** "just now", "12 min ago", "3 h ago", "2 days ago"; past 30 days the date ("6 Nov 2026"). Local time. */
+export function formatTimeAgo(iso: string, now: number = Date.now()): string {
+  const mins = Math.floor((now - new Date(iso).getTime()) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  if (days <= 30) return `${days} day${days === 1 ? "" : "s"} ago`;
+  const d = new Date(iso);
+  return formatDayMonYear(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+}

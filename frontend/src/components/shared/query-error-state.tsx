@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { homeRouteFor } from "@/lib/menu-config";
-import { useMenuPermissions } from "@/stores/session";
+import { usePermissions } from "@/stores/session";
 
 type ErrorKind = "forbidden" | "not-found" | "generic";
 
@@ -50,7 +50,7 @@ export function QueryErrorState({
   className?: string;
 }) {
   const kind = errorKind(error);
-  const permissions = useMenuPermissions();
+  const permissions = usePermissions();
   const { icon: Icon, title, description } = KIND_CONTENT[kind];
 
   return (

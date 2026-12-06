@@ -115,6 +115,9 @@ export type AccountPayload = {
   description?: string | null;
   is_strategic?: boolean;
   ignore_duplicates?: boolean;
+  /** Required when the owner changes; kept in the ownership history with the effective date (empty = today). */
+  owner_change_reason?: string;
+  owner_effective_date?: string;
 };
 
 export type Duplicate = { id: string; code: string; name: string; reason: string; status: string; detail?: string };

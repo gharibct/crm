@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, require_permission
 from app.core.db import get_db
 from app.crud.audit import diff, record_audit
+from app.models.access import VisibilityProfileClassification, VisibilityProfileValue
 from app.models.accounts import Account
 from app.models.lead import LeadClassificationValue
 from app.models.opportunity import OpportunityClassificationValue, OpportunityLineClassificationValue
@@ -314,8 +315,9 @@ async def update_classification(
 
 
 def _referenced(value_ids):
-    """Classification values used by leads, opportunities, targets or accounts (vertical)."""
+    """Classification values used by leads, opportunities, targets, accounts (vertical) or Data Visibility Profiles."""
     return or_(
+        exists().where(VisibilityProfileValue.value_id.in_(value_ids)),
         exists().where(LeadClassificationValue.value_id.in_(value_ids)),
         exists().where(OpportunityClassificationValue.value_id.in_(value_ids)),
         exists().where(Target.classification_value_id.in_(value_ids)),
@@ -332,7 +334,8 @@ async def delete_classification(cls_id: UUID, current_user: User = Depends(get_c
         raise unprocessable(f"{obj.name} is system-defined and cannot be deleted.")
     value_ids = select(ClassificationValue.id).where(ClassificationValue.classification_id == cls_id)
     if await db.scalar(select(_referenced(value_ids))) or await db.scalar(
-        select(exists().where(Classification.depends_on_id == cls_id))
+        select(or_(exists().where(Classification.depends_on_id == cls_id),
+                   exists().where(VisibilityProfileClassification.classification_id == cls_id)))
     ):
         raise _conflict("This classification is referenced by records or another classification: deactivate it instead.")
     for v in (await db.execute(select(ClassificationValue).where(ClassificationValue.classification_id == cls_id))).scalars():

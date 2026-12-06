@@ -45,6 +45,7 @@ class LeadUpdate(_LeadFields):
     currency: str | None = None
     classifications: dict[UUID, UUID | None] | None = None
     owner_change_reason: str | None = Field(default=None, max_length=500)
+    owner_effective_date: date | None = None  # the day the new owner takes over (default today)
 
 
 class LeadTransitionRequest(BaseModel):

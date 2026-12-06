@@ -8,13 +8,22 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import build_scope, get_current_user
+from app.api.deps import WORK_AS_PERMISSION, build_scope, get_current_user, get_permissions, get_signed_in_user
 from app.core.config import settings
+from app.crud.audit import record_audit
 from app.core.db import get_db
 from app.core.security import hash_password, verify_password
-from app.core.session import SESSION_COOKIE_NAME, create_session_token
+from app.core.session import SESSION_COOKIE_NAME, create_session_token, decode_session_token
 from app.models.users import Role, User
-from app.schemas.users import LoginRequest, PasswordChange, RoleRead, UserRead, UserSessionRead
+from app.schemas.users import (
+    LoginRequest,
+    PasswordChange,
+    RoleRead,
+    SessionPerson,
+    UserRead,
+    UserSessionRead,
+    WorkAsRequest,
+)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -34,10 +43,10 @@ oauth.register(
 )
 
 
-def _set_session_cookie(response: Response, user_id: UUID) -> None:
+def _set_session_cookie(response: Response, user_id: UUID, acting_as: UUID | None = None) -> None:
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
-        value=create_session_token(user_id),
+        value=create_session_token(user_id, acting_as),
         max_age=settings.session_ttl_minutes * 60,
         httponly=True,
         samesite="lax",
@@ -46,7 +55,9 @@ def _set_session_cookie(response: Response, user_id: UUID) -> None:
     )
 
 
-async def _build_session_read(db: AsyncSession, user: User) -> UserSessionRead:
+async def _build_session_read(db: AsyncSession, user: User, signed_in: User | None = None) -> UserSessionRead:
+    """`user` is who the app runs as; `signed_in` is who signed in, when different (Work as)."""
+    signed_in = signed_in or user
     role = await db.get(Role, user.role_id)
     scope = await build_scope(db, user)
     return UserSessionRead(
@@ -56,6 +67,8 @@ async def _build_session_read(db: AsyncSession, user: User) -> UserSessionRead:
         is_org_head=scope.is_org_head,
         has_reportees=scope.has_reportees,
         whole_org=scope.whole_org,
+        can_work_as=WORK_AS_PERMISSION in await get_permissions(db, signed_in),
+        signed_in_user=None if signed_in.id == user.id else SessionPerson(id=signed_in.id, full_name=signed_in.full_name),
     )
 
 
@@ -89,15 +102,23 @@ async def login(body: LoginRequest, response: Response, db: AsyncSession = Depen
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No active user found for that identifier")
 
     user.last_login_at = datetime.now(timezone.utc)
-    await db.flush()
+    await _record_sign_in(db, user)
     _set_session_cookie(response, user.id)
     return await _build_session_read(db, user)
+
+
+async def _record_sign_in(db: AsyncSession, user: User) -> None:
+    """One row per sign-in for User Access History (who signed in and when; last_login_at keeps only the latest).
+    No entity: the row is about the session, and would otherwise fill the user record's change history."""
+    user.last_seen_at = user.last_login_at
+    await record_audit(db, user_id=user.id, action="auth.login", details={"method": settings.auth_type})
 
 
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
 async def change_password(
     body: PasswordChange,
-    current_user: User = Depends(get_current_user),
+    # The signed-in user's own password, even while working as someone else.
+    current_user: User = Depends(get_signed_in_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Let a signed-in user rotate their own local password. Only meaningful
@@ -173,6 +194,7 @@ async def entra_callback(request: Request, db: AsyncSession = Depends(get_db)):
 
     token = await oauth.entra.authorize_access_token(request)
     user = await resolve_entra_user(db, token.get("userinfo") or {})
+    await _record_sign_in(db, user)
 
     response = RedirectResponse(url=f"{settings.frontend_base_url}/login/callback")
     _set_session_cookie(response, user.id)
@@ -180,12 +202,61 @@ async def entra_callback(request: Request, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/me", response_model=UserSessionRead)
-async def me(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return await _build_session_read(db, current_user)
+async def me(
+    current_user: User = Depends(get_current_user),
+    signed_in: User = Depends(get_signed_in_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _build_session_read(db, current_user, signed_in)
+
+
+# "Work as" (role administrators; testing and simulating issues, not a sales feature): the session switches to
+# another user, so every screen, permission and data scope is theirs until they switch back. The cookie keeps who
+# signed in (`sub`) next to who they act as (`act`); deps.get_current_user re-checks both on every request.
+@router.put("/work-as", response_model=UserSessionRead)
+async def start_work_as(
+    body: WorkAsRequest,
+    request: Request,
+    response: Response,
+    signed_in: User = Depends(get_signed_in_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if WORK_AS_PERMISSION not in await get_permissions(db, signed_in):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Not authorized for this action.")
+    if body.user_id == signed_in.id:
+        return await stop_work_as(request, response, signed_in, db)
+    target = await db.get(User, body.user_id)
+    if target is None or not target.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No active user with that id.")
+    # Changes made while working as someone are saved as theirs; this row says who was really at the keyboard.
+    await record_audit(db, user_id=signed_in.id, action="work_as.start", entity_type="user", entity_id=target.id,
+                       details={"user": target.full_name})
+    _set_session_cookie(response, signed_in.id, acting_as=target.id)
+    return await _build_session_read(db, target, signed_in)
+
+
+@router.delete("/work-as", response_model=UserSessionRead)
+async def stop_work_as(
+    request: Request,
+    response: Response,
+    signed_in: User = Depends(get_signed_in_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Back to the signed-in user's own session. Allowed without the permission, so it always gets you home."""
+    acting_as = request.state.acting_as_id
+    if acting_as is not None and acting_as != signed_in.id:
+        await record_audit(db, user_id=signed_in.id, action="work_as.stop", entity_type="user", entity_id=acting_as)
+    _set_session_cookie(response, signed_in.id)
+    return await _build_session_read(db, signed_in)
 
 
 @router.post("/logout")
-async def logout(response: Response) -> dict[str, str | None]:
+async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_db)) -> dict[str, str | None]:
+    # Recorded for User Access History when the session is still valid; signing out never fails on it.
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    claims = decode_session_token(token) if token else None
+    if claims is not None and await db.get(User, claims.user_id) is not None:
+        await record_audit(db, user_id=claims.user_id, action="auth.logout")
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")
     logout_url = None
     if settings.auth_type == "entra":

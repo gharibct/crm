@@ -65,6 +65,7 @@ FROM (VALUES
     ('ADMIN', 'order.view'),
     ('ADMIN', 'order.view_all'),
     ('ADMIN', 'performance.view'),
+    ('ADMIN', 'ownership.bulk_transfer'),
     ('ADMIN', 'pipeline.view'),
     ('ADMIN', 'report.export'),
     ('ADMIN', 'report.view'),
@@ -103,6 +104,7 @@ FROM (VALUES
     ('SALES_HEAD', 'order.view'),
     ('SALES_HEAD', 'order.view_all'),
     ('SALES_HEAD', 'performance.view'),
+    ('SALES_HEAD', 'ownership.bulk_transfer'),
     ('SALES_HEAD', 'pipeline.view'),
     ('SALES_HEAD', 'report.export'),
     ('SALES_HEAD', 'report.view'),
@@ -395,7 +397,7 @@ SELECT gen_random_uuid(), 'SBU', 'SBU', 'Strategic Business Unit: on each opport
 WHERE NOT EXISTS (SELECT 1 FROM classifications WHERE code = 'SBU');
 
 INSERT INTO classifications (id, code, name, description, sort_order, is_mandatory, depends_on_id, is_active, capture_level)
-SELECT gen_random_uuid(), 'PRACTICE', 'Practice', 'The practice (service line) the opportunity belongs to; captured on the header', 2, FALSE, NULL, TRUE, 'Header'
+SELECT gen_random_uuid(), 'PRACTICE', 'Practice', 'The practice (service line) of what is sold; captured on each opportunity line', 2, FALSE, NULL, TRUE, 'Opportunity Line Item'
 WHERE NOT EXISTS (SELECT 1 FROM classifications WHERE code = 'PRACTICE');
 
 INSERT INTO classifications (id, code, name, description, sort_order, is_mandatory, depends_on_id, is_active, capture_level)

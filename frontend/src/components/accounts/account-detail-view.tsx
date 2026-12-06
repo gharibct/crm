@@ -15,6 +15,7 @@ import { RecordBackBar, RecordHeader, RecordNotice, TitlePill } from "@/componen
 import { OrderList } from "@/components/orders/order-list";
 import { Empty, Pager, plural } from "@/components/shared/glass-kit";
 import { HistoryPanel } from "@/components/shared/history-panel";
+import { OwnershipHistory } from "@/components/shared/ownership-history";
 import { LoadingState, ScreenState, Tabs } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { TaskFormDrawer } from "@/components/tasks/task-form-drawer";
@@ -346,7 +347,12 @@ function Detail({ account: a }: { account: Account }) {
               {a.code} · {a.name}: who changed what, and when.
             </SheetDescription>
           </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{historyOpen ? <HistoryPanel entityType="account" entityId={a.id} /> : null}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{historyOpen ? (
+              <div className="flex flex-col gap-5">
+                <OwnershipHistory entityType="account" entityId={a.id} />
+                <HistoryPanel entityType="account" entityId={a.id} />
+              </div>
+            ) : null}</div>
         </SheetContent>
       </Sheet>
     </main>

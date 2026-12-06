@@ -121,11 +121,10 @@ export type HomeSummary = {
 };
 
 
-/** The caller's Home. The layout follows their place in the reporting hierarchy; `asView` (role administrators)
- *  previews another layout over the caller's own data. */
-export function useHome(asView?: HomeView | null) {
+/** The caller's Home. The layout follows their place in the reporting hierarchy (decided by the server). */
+export function useHome() {
   return useQuery({
-    queryKey: ["home", asView ?? "me"],
-    queryFn: () => api.get<HomeSummary>(asView ? `/home?as_view=${asView}` : "/home"),
+    queryKey: ["home"],
+    queryFn: () => api.get<HomeSummary>("/home"),
   });
 }

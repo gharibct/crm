@@ -45,6 +45,9 @@ class AccountUpdate(BaseModel):
     billing_address: str | None = None
     description: str | None = None
     is_strategic: bool | None = None
+    # Required when owner_id changes; kept in the ownership history with the day the new owner takes over.
+    owner_change_reason: str | None = Field(default=None, max_length=500)
+    owner_effective_date: date | None = None
 
 
 class AccountStatusChange(BaseModel):

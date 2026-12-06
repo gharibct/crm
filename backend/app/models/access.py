@@ -6,7 +6,7 @@ system-generated flattening that queries read; only services/access.rebuild_effe
 
 import uuid
 
-from sqlalchemy import ForeignKey, UniqueConstraint
+from sqlalchemy import ForeignKey, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -47,11 +47,14 @@ class VisibilityProfile(Base, UUIDPrimaryKey, TimestampColumns):
     # Informational for Sales Users (they always see their hierarchy); must be off for Corporate Teams.
     hierarchy_visibility: Mapped[bool] = mapped_column(default=False)
     all_data: Mapped[bool] = mapped_column(default=False)
+    # Every geography (so every region), including ones added later.
+    all_geographies: Mapped[bool] = mapped_column(default=False, server_default=false())
     is_active: Mapped[bool] = mapped_column(default=True)
 
 
 class VisibilityProfileValue(Base, UUIDPrimaryKey):
-    """One "What We Sell" value (Service Offering, Product) the profile grants read access to."""
+    """One Sales Structure classification value (an SBU, Practice, Service Offering, Product, Vertical, ...) the
+    profile grants read access to."""
 
     __tablename__ = "visibility_profile_values"
     __table_args__ = (UniqueConstraint("profile_id", "value_id"),)
@@ -61,14 +64,34 @@ class VisibilityProfileValue(Base, UUIDPrimaryKey):
 
 
 class VisibilityProfileClassification(Base, UUIDPrimaryKey):
-    """"All values" of one "What We Sell" classification (every Service Offering, every Product), including values
-    added later. Read-only, like the single values."""
+    """"All values" of one classification (e.g. every Product), including values added later. Read-only, like the
+    single values."""
 
     __tablename__ = "visibility_profile_classifications"
     __table_args__ = (UniqueConstraint("profile_id", "classification_id"),)
 
     profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("visibility_profiles.id", ondelete="CASCADE"))
     classification_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("classifications.id"), index=True)
+
+
+class VisibilityProfileGeography(Base, UUIDPrimaryKey):
+    """A geography the profile grants read access to: records of that geography, every region in it included."""
+
+    __tablename__ = "visibility_profile_geographies"
+    __table_args__ = (UniqueConstraint("profile_id", "geography_id"),)
+
+    profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("visibility_profiles.id", ondelete="CASCADE"))
+    geography_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("geographies.id"), index=True)
+
+
+class VisibilityProfileRegion(Base, UUIDPrimaryKey):
+    """A single region the profile grants read access to."""
+
+    __tablename__ = "visibility_profile_regions"
+    __table_args__ = (UniqueConstraint("profile_id", "region_id"),)
+
+    profile_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("visibility_profiles.id", ondelete="CASCADE"))
+    region_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("regions.id"), index=True)
 
 
 class CorporateTeam(Base, UUIDPrimaryKey, TimestampColumns):
@@ -126,6 +149,31 @@ class AccessClassificationGrant(Base, UUIDPrimaryKey):
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     classification_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("classifications.id", ondelete="CASCADE"))
+    sales_org_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_organizations.id", ondelete="CASCADE"), default=None
+    )
+
+
+class AccessGeographyGrant(Base, UUIDPrimaryKey):
+    """Read-only: user_id sees records of geography_id (NULL = every geography, expanded per request), owned within
+    sales_org_id (NULL = any org)."""
+
+    __tablename__ = "access_geography_grants"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    geography_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("geographies.id", ondelete="CASCADE"))
+    sales_org_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sales_organizations.id", ondelete="CASCADE"), default=None
+    )
+
+
+class AccessRegionGrant(Base, UUIDPrimaryKey):
+    """Read-only: user_id sees records of region_id, owned within sales_org_id (NULL = any org)."""
+
+    __tablename__ = "access_region_grants"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    region_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("regions.id", ondelete="CASCADE"))
     sales_org_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sales_organizations.id", ondelete="CASCADE"), default=None
     )

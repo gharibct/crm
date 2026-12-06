@@ -30,19 +30,17 @@ export type SessionUser = {
   is_org_head: boolean;
   has_reportees: boolean;
   whole_org: boolean;
+  /** "Work as" (testing / support): the signed-in user may act as another user. */
+  can_work_as: boolean;
+  /** Who signed in, while working as this user; null when working as themselves. */
+  signed_in_user: { id: string; full_name: string } | null;
 };
 
-/** Top-bar "Work as" (role administrators): the role whose menu is previewed. Only the menu changes; actions,
- *  data and the Home layout stay the signed-in user's own. */
-export type WorkContext = { roleId: string; roleName: string; permissions: string[] };
-
 type SessionState = {
+  // While working as someone ("Work as"), this is that user: the server runs every request as them.
   user: SessionUser | null;
-  // Cleared on sign-in and sign-out so a persisted choice never leaks into a different login.
-  workContext: WorkContext | null;
   signIn: (user: SessionUser) => void;
   signOut: () => void;
-  setWorkContext: (context: WorkContext | null) => void;
 };
 
 // Client cache of "who is signed in" for rendering and routing only. The server
@@ -51,10 +49,8 @@ export const useSession = create<SessionState>()(
   persist(
     (set) => ({
       user: null,
-      workContext: null,
-      signIn: (user) => set({ user, workContext: null }),
-      signOut: () => set({ user: null, workContext: null }),
-      setWorkContext: (workContext) => set({ workContext }),
+      signIn: (user) => set({ user }),
+      signOut: () => set({ user: null }),
     }),
     { name: SESSION_STORAGE_KEY }
   )
@@ -70,11 +66,4 @@ export function usePermissions(): readonly string[] {
 /** Whether the signed-in user's role has the permission. The server enforces it; this only enables the UI. */
 export function useCan(permission: string): boolean {
   return useSession((s) => !!s.user?.permissions?.includes(permission));
-}
-
-/** The permissions whose menu applies right now: the previewed "Work as" role's, else the user's own. */
-export function useMenuPermissions(): readonly string[] {
-  const own = usePermissions();
-  const preview = useSession((s) => s.workContext?.permissions);
-  return preview ?? own;
 }

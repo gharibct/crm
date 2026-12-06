@@ -14,6 +14,7 @@ import { RecordBackBar } from "@/components/opportunities/record-parts";
 import { SalesContactsEditor } from "@/components/sales/contacts-editor";
 import { TD } from "@/components/shared/glass-kit";
 import { HistoryPanel } from "@/components/shared/history-panel";
+import { OwnershipHistory } from "@/components/shared/ownership-history";
 import { LoadingState, ScreenState, StageBadge, Tabs } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { MainStatusBadge } from "@/components/shared/stage-badges";
@@ -158,7 +159,12 @@ function Detail({ lead, initialTab }: { lead: Lead; initialTab?: Tab }) {
             />
           ) : null}
           {tab === "tasks" ? <TaskList filter={{ lead_id: lead.id }} preset={{ lead_id: lead.id, record_label: `${lead.code} · ${lead.name}`, account_id: lead.account_id, account_name: lead.account_name }} /> : null}
-          {tab === "history" ? <StageHistory id={lead.id} /> : null}
+          {tab === "history" ? (
+            <div className="flex flex-col gap-5">
+              <OwnershipHistory entityType="lead" entityId={lead.id} />
+              <StageHistory id={lead.id} />
+            </div>
+          ) : null}
           {tab === "files" ? <AttachmentsPanel variant="full" entityType="lead" entityId={lead.id} description="Briefs, RFIs and qualification notes" /> : null}
           {tab === "audit" ? <HistoryPanel entityType="lead" entityId={lead.id} /> : null}
         </div>

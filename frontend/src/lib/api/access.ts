@@ -58,6 +58,9 @@ export function useSalesOrganization(id: string | null) {
 
 export type ProfileValue = { value_id: string; value_name: string; classification_code: string; classification_name: string };
 
+/** A geography or region a profile grants (regions carry their geography). */
+export type ProfilePlace = { id: string; name: string; geography_id: string | null };
+
 export type VisibilityProfile = {
   id: string;
   code: string;
@@ -67,8 +70,12 @@ export type VisibilityProfile = {
   all_data: boolean;
   is_active: boolean;
   values: ProfileValue[];
-  /** Classification codes granted with "all values" (every current and future offering / product). */
+  /** Classification codes granted with "all values" (every current and future value, e.g. every Product). */
   all_value_classifications: string[];
+  /** Every geography and region, including ones added later. */
+  all_geographies: boolean;
+  geographies: ProfilePlace[];
+  regions: ProfilePlace[];
   user_count: number;
   team_count: number;
 };
@@ -82,10 +89,11 @@ export type VisibilityProfilePayload = {
   is_active: boolean;
   value_ids: string[];
   all_value_classifications: string[];
+  all_geographies: boolean;
+  /** A geography covers every region in it. */
+  geography_ids: string[];
+  region_ids: string[];
 };
-
-/** Classifications a profile may grant ("What We Sell"); mirrors VISIBILITY_CLASSIFICATIONS in services/access.py. */
-export const VISIBILITY_CLASSIFICATIONS = ["OFFERING", "PRODUCT"] as const;
 
 export function useVisibilityProfiles(enabled = true) {
   return useQuery({

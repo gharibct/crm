@@ -160,10 +160,12 @@ export function ProfileMenu({ trigger = "avatar", rail = false }: { trigger?: "r
   const logout = useLogout();
   const { data: authConfig } = useAuthConfig();
   const [changeOpen, setChangeOpen] = React.useState(false);
-  const workContext = useSession((s) => s.workContext);
 
   if (!user) return null;
-  const roleLine = workContext ? `${workContext.roleName} (acting)` : roleDisplayName(user.role);
+  // Under Work as the menu shows the person being worked as; the role line says who is really signed in.
+  const roleLine = user.signed_in_user
+    ? `${roleDisplayName(user.role)} · signed in: ${user.signed_in_user.full_name}`
+    : roleDisplayName(user.role);
   const avatar = (
     <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-white">
       {initials(user.full_name)}

@@ -39,7 +39,10 @@ export function ConfirmationDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{message}</DialogDescription>
+          {/* A div, not Radix's default <p>: callers pass rich messages (paragraphs, lists) that can't nest in a <p>. */}
+          <DialogDescription asChild>
+            <div>{message}</div>
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

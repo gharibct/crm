@@ -20,7 +20,7 @@ has live figures.
        delete backend/dev.db
        python -m scripts.bootstrap_sqlite
        python -m scripts.seed_sqlite_dev
-  2) Start the backend (uvicorn app.main:app) and the frontend (npm run dev). Open http://localhost:3000
+  2) Start the backend (uvicorn app.main:app) and the frontend (npm run dev). Open http://localhost:3100 (backend: python -m scripts.run)
   3) Use one browser window per role (normal + incognito, or two browser profiles). This saves
      logging out and back in.
 

@@ -56,3 +56,12 @@ export function useChangePassword() {
       api.post<void>("/auth/change-password", body),
   });
 }
+
+// "Work as" (role administrators; testing and simulating issues, not a sales feature). The server switches the
+// session to that user, so the returned session is theirs; null = back to the signed-in user.
+export function useWorkAs() {
+  return useMutation({
+    mutationFn: (userId: string | null) =>
+      userId ? api.put<SessionUser>("/auth/work-as", { user_id: userId }) : api.delete<SessionUser>("/auth/work-as"),
+  });
+}

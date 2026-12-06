@@ -463,8 +463,8 @@ def check_edit_locks(cfg: ConfigSnapshot, opp: Opportunity, changes: dict, line_
     """Edit (PATCH) locks, decision 2026-11-03 (redesign, HANDOFF rule 9); one place for them:
     - closed (won / lost) records can't be edited at all;
     - the account is fixed (Split / duplicate moves work);
-    - the value is read-only while line items exist (it is their sum);
-    - changing the owner needs a reason.
+    - the value is read-only while line items exist (it is their sum).
+    Owner changes go through services/ownership.transfer (its own checks, reason and effective date).
     Stage changes never come through here (OpportunityUpdate forbids the fields)."""
     if not changes:
         return
@@ -473,7 +473,6 @@ def check_edit_locks(cfg: ConfigSnapshot, opp: Opportunity, changes: dict, line_
         raise unprocessable(f"This opportunity is {stage.name}: closed opportunities can't be edited.", "OPPORTUNITY_CLOSED")
     if changes.get("account_id", opp.account_id) != opp.account_id:
         raise unprocessable("The account of an opportunity can't change. Use Split / duplicate instead.", "ACCOUNT_LOCKED")
-    common.check_owner_change(changes, opp)
 
 
 async def require_workable(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> None:

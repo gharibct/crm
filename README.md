@@ -35,7 +35,7 @@ pip install -r requirements.txt
 cp .env.example .env                                # then set DATABASE_URL=sqlite+aiosqlite:///./dev.db
 python -m scripts.bootstrap_sqlite
 python -m scripts.seed_sqlite_dev                   # baseline config + V1 demo dataset (users, teams, ~43 initiatives, orders, targets, ...)
-uvicorn app.main:app --reload --port 8000
+python -m scripts.run --reload                    # port from PORT in .env (default 8100)
 
 # frontend (separate terminal)
 cd frontend
@@ -44,7 +44,7 @@ cp .env.example .env.local                          # NEXT_PUBLIC_API_KEY must e
 npm run dev
 ```
 
-Sign in at http://localhost:3000 (no password in `no_password` mode) as, for example:
+Sign in at http://localhost:3100 (no password in `no_password` mode) as, for example:
 
 | User | Role | Sees |
 |---|---|---|

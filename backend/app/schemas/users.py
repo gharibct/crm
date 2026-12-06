@@ -82,6 +82,15 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=PASSWORD_MIN_LENGTH)
 
 
+class SessionPerson(BaseModel):
+    id: UUID
+    full_name: str
+
+
+class WorkAsRequest(BaseModel):
+    user_id: UUID
+
+
 class UserSessionRead(UserRead):
     """Login/me response: UserRead plus the nested role and its permissions, so the frontend can build the menu
     and gate actions right after login (the backend still checks every request), and the caller's place in the
@@ -92,3 +101,8 @@ class UserSessionRead(UserRead):
     is_org_head: bool = False
     has_reportees: bool = False
     whole_org: bool = False  # sees a whole organization (its Sales Head or an all-data grant)
+    # "Work as" (testing / support): whether the signed-in user may act as another user, and who signed in while
+    # they do (None when working as themselves). Everything else above describes the user being worked as.
+    can_work_as: bool = False
+    signed_in_user: SessionPerson | None = None
+

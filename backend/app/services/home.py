@@ -467,11 +467,10 @@ async def _activity(db: AsyncSession, scope: Scope, view: str, today: date) -> H
 
 
 async def home_summary(
-    db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, today: date | None = None, view: str | None = None
+    db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, today: date | None = None
 ) -> HomeSummary:
-    """`view` overrides the layout (Administrator "Work as" preview); the data stays the caller's own scope."""
     today = today or date.today()
-    view = view or view_of(scope)
+    view = view_of(scope)
     # A salesperson's quarter is their own quota; a manager's the team's in their view; the head's the company's.
     f = an.DashFilters(owner_id=scope.user_id) if view == "salesperson" else an.DashFilters()
 

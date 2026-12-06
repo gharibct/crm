@@ -24,7 +24,7 @@ from app.models.opportunity import Opportunity, OpportunityLineItem
 from app.models.order import CustomerOrder
 from app.models.users import User
 from app.schemas.common import Page
-from app.schemas.enums import LineStatus, LookupCategory, OriginType, StageType
+from app.schemas.enums import LineStatus, LookupCategory, OriginType, OwnedEntity, StageType
 from app.schemas.opportunity import (
     CarriedOverRead,
     DropLineRequest,
@@ -58,6 +58,7 @@ from app.services import opportunity_delivery as delivery
 from app.services import opportunity_lines as lines
 from app.services import opportunity_split as splitting
 from app.services import orders as order_svc
+from app.services import ownership
 from app.services import sales_common as common
 from app.services.code_generator import generate_code
 from app.services.excel import workbook_response
@@ -303,16 +304,16 @@ async def update_opportunity(
     for required in ("name", "account_id", "owner_id", "currency", "classifications", "contributors", "line_items"):
         if required in changes and changes[required] is None:
             changes.pop(required)
-    # Authorization before the edit locks, so a role without the right gets 403, not a 422.
-    owner_id = changes.get("owner_id", opp.owner_id)
-    reassigned = owner_id != opp.owner_id
-    if reassigned:
-        common.require_reassign_role(scope, "opportunity")
+    # An owner change goes through the shared transfer (same as Bulk Ownership Transfer): its checks come first, so
+    # a role without the right gets 403, not a 422; it records the ownership period, audit and notifications.
+    owner_id = changes.pop("owner_id", opp.owner_id)
+    owner_reason = changes.pop("owner_change_reason", None)
+    owner_effective = changes.pop("owner_effective_date", None)
+    if owner_id != opp.owner_id:
+        await ownership.transfer(db, cfg, scope, OwnedEntity.OPPORTUNITY, opp, owner_id, effective=owner_effective,
+                                 reason=owner_reason)
     line_item_count = await lines.line_item_count(db, opp.id)
     svc.check_edit_locks(cfg, opp, changes, line_item_count)
-    owner_reason = (changes.pop("owner_change_reason", None) or "").strip()
-    if reassigned:
-        await common.check_owner(db, scope, "opportunity", owner_id, opp.owner_id)
     lock = await svc.lock_reason(db, cfg, opp)
     if lock and set(changes) - svc.LOCKED_EDITABLE_FIELDS:
         raise unprocessable(lock[1] + " Only description, remarks and contributors can be edited.", lock[0])
@@ -353,8 +354,6 @@ async def update_opportunity(
         if before != after:
             audit_extra["contributors"] = [sorted(map(str, before)), sorted(map(str, after))]
         changes.pop("contributors")
-    elif reassigned and owner_id in await svc.contributor_ids(db, opp.id):
-        raise unprocessable("The new owner is a contributor: remove them from contributors first.")
     replaced = None
     if "line_items" in changes:
         # Locked records never get here (the lock check above refuses line_items), same as PUT /line-items.
@@ -369,7 +368,6 @@ async def update_opportunity(
         if previous_value != opp.estimated_value:
             audit_extra["estimated_value"] = [previous_value, opp.estimated_value]
 
-    previous_owner = opp.owner_id
     delta = diff(opp, changes)
     for name, value in changes.items():
         setattr(opp, name, value.strip() if name == "name" else value)
@@ -383,16 +381,7 @@ async def update_opportunity(
     await db.flush()
     await delivery.reconcile_revenue(db, cfg, opp)
     if delta or audit_extra:
-        extra = {"owner_change_reason": owner_reason} if reassigned else {}
-        await _audit(db, scope, opp, "update", changes={**delta, **audit_extra}, **extra)
-    if reassigned:
-        await notify_assigned(db, scope, opp)
-        # Rule 9: the previous owner hears about it too, with the reason.
-        await notify_svc.notify(
-            db, recipient_id=previous_owner, actor_id=scope.user_id, type="opportunity_reassigned",
-            title=f"{opp.code} was reassigned", body=f"{opp.name}: {owner_reason}", link=f"/opportunities/{opp.id}",
-            entity_type="opportunity", entity_id=opp.id,
-        )
+        await _audit(db, scope, opp, "update", changes={**delta, **audit_extra})
     return await _read(db, scope, opp)
 
 
@@ -718,6 +707,7 @@ async def delete_opportunity(opp_id: UUID, scope: Scope = Depends(get_scope), db
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "OPPORTUNITY_IN_USE", "message": "This opportunity was converted from a lead and cannot be deleted."})
     await _audit(db, scope, opp, "delete", code=opp.code, name=opp.name)
     await attachment_svc.delete_for_entity(db, "opportunity", opp.id)
+    await ownership.delete_history(db, OwnedEntity.OPPORTUNITY, opp.id)
     account_id = opp.account_id
     await db.delete(opp)
     await db.flush()

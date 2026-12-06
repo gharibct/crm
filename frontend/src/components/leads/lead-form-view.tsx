@@ -8,6 +8,7 @@ import { Check } from "lucide-react";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { EmptyState } from "@/components/forms/empty-state";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
+import { OwnerEffectiveDate } from "@/components/forms/owner-effective-date";
 import { GatedButton } from "@/components/forms/gated-button";
 import { useLeaveGuard } from "@/components/forms/leave-guard";
 import { ResourcePicker } from "@/components/forms/resource-picker";
@@ -250,6 +251,7 @@ export function LeadForm({
   const original = React.useMemo(() => initial(lead, cfg, user?.id, preset), [lead?.id, lead?.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps -- the saved record is the baseline for this visit
   const [d, setD] = React.useState<Draft>(original);
   const [ownerReason, setOwnerReason] = React.useState("");
+  const [ownerFrom, setOwnerFrom] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const canAssign = useCan("lead.reassign");
@@ -296,7 +298,11 @@ export function LeadForm({
       const { sub_stage_id: _stage, ...rest } = payload;
       void _stage;
       update.mutate(
-        { id: lead.id, ...rest, ...(ownerChanged ? { owner_change_reason: ownerReason.trim() } : {}) },
+        {
+          id: lead.id,
+          ...rest,
+          ...(ownerChanged ? { owner_change_reason: ownerReason.trim(), ...(ownerFrom ? { owner_effective_date: ownerFrom } : {}) } : {}),
+        },
         {
           onSuccess: () => {
             banner.showSuccess(`${lead.code} saved.`);
@@ -367,6 +373,9 @@ export function LeadForm({
         <Field label="Reason for changing the owner" htmlFor="f-owner-reason" required error={err("owner_change_reason")} className="sm:col-span-2">
           <Input id="f-owner-reason" className="h-11" aria-invalid={!!err("owner_change_reason")} value={ownerReason} onChange={(e) => setOwnerReason(e.target.value)} />
         </Field>
+      ) : null}
+      {ownerChanged ? (
+        <OwnerEffectiveDate entityType="lead" entityId={lead.id} id="f-owner-from" className="sm:col-span-2" value={ownerFrom} onChange={setOwnerFrom} />
       ) : null}
       <Field label="Stage" htmlFor="f-stage" required error={err("sub_stage_id")} hint={editing ? "Use Change stage on the lead to move it (recorded in its history)." : undefined}>
         <NativeSelect id="f-stage" value={d.sub_stage_id} disabled={editing} onChange={(e) => set({ sub_stage_id: e.target.value })}>

@@ -126,8 +126,8 @@ function Body({ data, onLog }: { data: HomeSummary; onLog: (accountId: string, n
 }
 
 export function HomeView() {
-  // The layout follows the caller's place in the reporting hierarchy (decided by the server); "Work as" only
-  // previews another role's menu, so Home always shows the caller's own data.
+  // The layout follows the caller's place in the reporting hierarchy (decided by the server); under "Work as" the
+  // caller is the user being worked as.
   const home = useHome();
   const [dialog, setDialog] = React.useState<Dialog>(null);
   const [preset, setPreset] = React.useState<ActivityPreset | null>(null);

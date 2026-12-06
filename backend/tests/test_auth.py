@@ -1,6 +1,8 @@
+from uuid import uuid4
+
 from app.core.config import settings
 from app.core.security import hash_password, verify_password
-from app.core.session import SESSION_COOKIE_NAME
+from app.core.session import SESSION_COOKIE_NAME, SessionClaims, create_session_token, decode_session_token
 
 
 async def test_health(client):
@@ -79,3 +81,56 @@ def test_password_hash_roundtrip():
     assert not verify_password("wrong", stored)
     assert not verify_password("anything", None)
     assert not verify_password("anything", "garbage")
+
+
+# --- Work as (role administrators; testing and simulating issues) -----------------------------------------------
+
+
+def _acting(c, ids, user: str, as_user: str) -> None:
+    """Puts the cookie the Work as endpoint issues on the test client (the jar can't replace the fixture's)."""
+    c.cookies.set(SESSION_COOKIE_NAME, create_session_token(ids[user], acting_as=ids[as_user]))
+
+
+async def test_work_as_switches_the_whole_session(admin, seeded_db):
+    resp = await admin.put("/api/v1/auth/work-as", json={"user_id": str(seeded_db["seller"])})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["id"] == str(seeded_db["seller"]) and body["role"]["code"] == "SALESPERSON"
+    assert body["signed_in_user"]["id"] == str(seeded_db["admin"]) and body["can_work_as"] is True
+    assert "admin.roles" not in body["permissions"]
+    assert decode_session_token(resp.cookies[SESSION_COOKIE_NAME]) == SessionClaims(
+        seeded_db["admin"], seeded_db["seller"]
+    )
+
+    _acting(admin, seeded_db, "admin", "seller")
+    me = (await admin.get("/api/v1/auth/me")).json()
+    assert me["id"] == str(seeded_db["seller"]) and me["signed_in_user"]["full_name"]
+    # The seller's permissions apply: Role Management is closed while working as them.
+    assert (await admin.get("/api/v1/roles/permissions")).status_code == 403
+    # Switching to another person works from inside a Work as session (the signed-in user's permission counts).
+    assert (await admin.put("/api/v1/auth/work-as", json={"user_id": str(seeded_db["manager"])})).status_code == 200
+
+    back = await admin.delete("/api/v1/auth/work-as")
+    assert back.status_code == 200 and back.json()["id"] == str(seeded_db["admin"])
+    assert back.json()["signed_in_user"] is None
+    assert decode_session_token(back.cookies[SESSION_COOKIE_NAME]).acting_as is None
+
+
+async def test_work_as_needs_role_management(manager, seeded_db):
+    resp = await manager.put("/api/v1/auth/work-as", json={"user_id": str(seeded_db["seller"])})
+    assert resp.status_code == 403
+    assert (await manager.get("/api/v1/auth/me")).json()["can_work_as"] is False
+    # A forged acting claim without the permission runs as the signed-in user.
+    _acting(manager, seeded_db, "manager", "seller")
+    assert (await manager.get("/api/v1/auth/me")).json()["id"] == str(seeded_db["manager"])
+
+
+async def test_work_as_unknown_or_inactive_user(admin, seeded_db):
+    assert (await admin.put("/api/v1/auth/work-as", json={"user_id": str(uuid4())})).status_code == 404
+    assert (await admin.put("/api/v1/auth/work-as", json={"user_id": "nope"})).status_code == 422
+    seller = str(seeded_db["seller"])
+    assert (await admin.put(f"/api/v1/users/{seller}", json={"is_active": False})).status_code == 200
+    assert (await admin.put("/api/v1/auth/work-as", json={"user_id": seller})).status_code == 404
+    # Deactivated after the switch: requests fall back to the signed-in user.
+    _acting(admin, seeded_db, "admin", "seller")
+    assert (await admin.get("/api/v1/auth/me")).json()["id"] == str(seeded_db["admin"])

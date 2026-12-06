@@ -98,7 +98,11 @@ export function displayValue(d: Draft, key: string, ctx: DisplayContext): string
   }
 }
 
-export type OpportunityPatch = Partial<Omit<OpportunityPayload, "main_status" | "sub_stage_id">> & { owner_change_reason?: string };
+export type OpportunityPatch = Partial<Omit<OpportunityPayload, "main_status" | "sub_stage_id">> & {
+  owner_change_reason?: string;
+  /** The day the new owner takes over (empty = today); services/ownership.py. */
+  owner_effective_date?: string;
+};
 
 /** Only the changed fields (the API forbids unknown ones and audits each change). */
 export function buildPatch(
@@ -106,7 +110,8 @@ export function buildPatch(
   changes: Change[],
   cfg: ConfigBundle,
   classes: Classification[],
-  ownerReason: string
+  ownerReason: string,
+  ownerFrom = ""
 ): OpportunityPatch {
   const full = toPayload(d, cfg, classes);
   const patch: OpportunityPatch = {};
@@ -122,6 +127,9 @@ export function buildPatch(
       put("probability_justification", full.probability_justification);
     } else put(key as keyof OpportunityPatch, full[key as keyof OpportunityPayload] as never);
   }
-  if (changes.some((c) => c.key === "owner_id")) put("owner_change_reason", ownerReason.trim());
+  if (changes.some((c) => c.key === "owner_id")) {
+    put("owner_change_reason", ownerReason.trim());
+    if (ownerFrom) put("owner_effective_date", ownerFrom);
+  }
   return patch;
 }

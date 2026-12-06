@@ -54,11 +54,13 @@ from app.schemas.enums import (
     EngagementStatus,
     LifecycleStatus,
     LookupCategory,
+    OwnedEntity,
 )
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import leads as lead_svc
 from app.services import opportunities as opportunity_svc
+from app.services import ownership
 from app.services.code_generator import generate_code
 from app.services.reference import (
     ConfigSnapshot,
@@ -407,14 +409,20 @@ async def update_account(
     for required in ("name", "owner_id", "currency", "is_strategic"):
         if required in changes and changes[required] is None:
             changes.pop(required)
+    # An owner change goes through the shared transfer (same as Bulk Ownership Transfer): checks, ownership period,
+    # audit and notifications.
+    owner_id = changes.pop("owner_id", obj.owner_id)
+    owner_reason = changes.pop("owner_change_reason", None)
+    owner_effective = changes.pop("owner_effective_date", None)
+    if owner_id != obj.owner_id:
+        await ownership.transfer(db, cfg, scope, OwnedEntity.ACCOUNT, obj, owner_id, effective=owner_effective,
+                                 reason=owner_reason)
     delta = diff(obj, changes)
     if set(delta) & _PRIVILEGED_FIELDS and not scope.can("account.approve"):
         raise _forbidden("Your role cannot transfer ownership or change the Strategic flag.")
     if obj.account_status in _APPROVED_STATUSES and set(delta) & _APPROVED_LOCKED_FIELDS and not scope.can("account.approve"):
         raise _forbidden("This account is approved: only an account approver changes its name, parent, "
                          "geography, region, type or vertical.")
-    if "owner_id" in delta:
-        await require_active_user(db, changes["owner_id"])
     await _validate_account(db, cfg, changes, obj)
     for name, value in changes.items():
         setattr(obj, name, value.strip() if name == "name" else value)
@@ -512,6 +520,7 @@ async def delete_account(account_id: UUID, scope: Scope = Depends(get_scope), db
     await record_audit(db, user_id=scope.user_id, action="account.delete", entity_type="account", entity_id=obj.id,
                        details={"code": obj.code, "name": obj.name})
     await attachment_svc.delete_for_entity(db, "account", obj.id)
+    await ownership.delete_history(db, OwnedEntity.ACCOUNT, obj.id)
     await db.delete(obj)
     await db.flush()
 

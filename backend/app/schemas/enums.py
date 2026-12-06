@@ -160,6 +160,14 @@ class LeadStatus(StrEnum):
     DISQUALIFIED = "disqualified"
 
 
+class OwnedEntity(StrEnum):
+    """Records whose owner can be transferred, with an ownership history (services/ownership.py)."""
+
+    ACCOUNT = "account"
+    LEAD = "lead"
+    OPPORTUNITY = "opportunity"
+
+
 class OrderStatus(StrEnum):
     DRAFT = "Draft"
     OPEN = "Open"

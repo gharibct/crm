@@ -5,9 +5,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "CRMpulse"
+    # Port/host used by `python -m scripts.run` (uvicorn has no config file of its own).
+    port: int = 8100
+    host: str = "127.0.0.1"
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/app_framework"
     api_key: str = "change-me-local-dev-key"
-    cors_origins: str = "http://localhost:3000"
+    cors_origins: str = "http://localhost:3100"
     document_storage_dir: str = "./storage/documents"
     attachment_max_mb: int = 20
     # Hand-formatted Excel import templates ("<slug>-template.xlsx"); a screen
@@ -22,7 +25,7 @@ class Settings(BaseSettings):
     session_ttl_minutes: int = 480
     # False on plain-HTTP internal envs; set True once served over HTTPS.
     session_cookie_secure: bool = False
-    frontend_base_url: str = "http://localhost:3000"
+    frontend_base_url: str = "http://localhost:3100"
 
     # Background notification scans. The APScheduler job runs from main.py's
     # lifespan, which httpx.ASGITransport does not fire, so this is effectively

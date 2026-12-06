@@ -49,7 +49,7 @@ async def test_sales_organization_hierarchy_and_head_change(admin, seeded_db):
 
 async def test_visibility_profile_crud(admin, manager2, seller, seeded_db):
     opp = await create_opportunity(seller, seeded_db, line_items=[line(seeded_db, 10_000, product="MAXIMO")])
-    bad = await admin.post(f"{API}/visibility-profiles", json={"code": "DV9", "name": "x", "value_ids": [str(seeded_db["val:BANKING"])]})
+    bad = await admin.post(f"{API}/visibility-profiles", json={"code": "DV9", "name": "x", "value_ids": [str(uuid4())]})
     assert bad.status_code == 422 and _code(bad) == "INVALID_VALUE"
     created = await admin.post(f"{API}/visibility-profiles", json={
         "code": "dv002", "name": "IP Sales", "hierarchy_visibility": True, "value_ids": [str(seeded_db["val:SAPS4"])]})
@@ -73,7 +73,7 @@ async def test_profile_all_values_of_a_classification(admin, manager2, seller, s
     product = await create_opportunity(seller, seeded_db, line_items=[line(seeded_db, 10_000, product="MAXIMO")])
     services = await create_opportunity(seller, seeded_db)  # offering line, no product
     bad = await admin.post(f"{API}/visibility-profiles", json={"code": "DV8", "name": "x",
-                                                               "all_value_classifications": ["SBU"]})
+                                                               "all_value_classifications": ["NOPE"]})
     assert bad.status_code == 422 and _code(bad) == "INVALID_VALUE"
     created = await admin.post(f"{API}/visibility-profiles", json={
         "code": "DV-PROD", "name": "All products", "all_value_classifications": ["PRODUCT"]})
@@ -104,6 +104,50 @@ async def test_profile_all_values_of_a_classification(admin, manager2, seller, s
     assert (await manager2.get(f"{API}/opportunities/{services['id']}")).status_code == 200
     await admin.patch(f"{API}/visibility-profiles/{profile['id']}", json={"all_value_classifications": []})
     assert (await manager2.get(f"{API}/opportunities/{product['id']}")).status_code == 404
+
+
+async def test_profile_geography_region_and_any_classification(admin, manager2, seller, seeded_db):
+    """Every Sales Structure dimension can be granted (2026-12-04): geographies (with their regions), regions, any
+    classification's values, each with an "All" option. Grants stay read-only and cumulative."""
+    uae = await create_opportunity(seller, seeded_db)  # Middle East / UAE, SBU Digital, GenAI line
+    india = await create_opportunity(seller, seeded_db, geography_id=str(seeded_db["geo:IN"]),
+                                     region_id=str(seeded_db["reg:SOUTH"]),
+                                     line_items=[line(seeded_db, 10_000, sbu="INFRA")])
+    created = await admin.post(f"{API}/visibility-profiles", json={
+        "code": "DV-ME", "name": "Middle East", "geography_ids": [str(seeded_db["geo:ME"])]})
+    assert created.status_code == 201, created.text
+    profile = created.json()
+    assert [g["name"] for g in profile["geographies"]] == ["Middle East"] and profile["all_geographies"] is False
+    await admin.put(f"{API}/users/{seeded_db['manager2']}", json={"visibility_profile_id": profile["id"]})
+
+    async def sees(opp) -> bool:
+        resp = await manager2.get(f"{API}/opportunities/{opp['id']}")
+        assert resp.status_code in (200, 404)
+        return resp.status_code == 200 and resp.json()["can_edit"] is False
+
+    assert await sees(uae) and not await sees(india)
+    # A single region.
+    resp = await admin.patch(f"{API}/visibility-profiles/{profile['id']}",
+                             json={"geography_ids": [], "region_ids": [str(seeded_db["reg:SOUTH"])]})
+    assert resp.status_code == 200 and [r["name"] for r in resp.json()["regions"]] == ["India South"]
+    assert not await sees(uae) and await sees(india)
+    # All geographies covers both.
+    await admin.patch(f"{API}/visibility-profiles/{profile['id']}", json={"region_ids": [], "all_geographies": True})
+    assert await sees(uae) and await sees(india)
+    # An SBU on the opportunity line, then "All SBUs".
+    await admin.patch(f"{API}/visibility-profiles/{profile['id']}",
+                      json={"all_geographies": False, "value_ids": [str(seeded_db["val:INFRA"])]})
+    assert not await sees(uae) and await sees(india)
+    await admin.patch(f"{API}/visibility-profiles/{profile['id']}",
+                      json={"value_ids": [], "all_value_classifications": ["SBU"]})
+    assert await sees(uae) and await sees(india)
+    history = (await admin.get(f"{API}/history/admin/visibility_profile/{profile['id']}")).json()
+    assert len(history) >= 5
+
+    # A value or classification in use by a profile can't be deleted.
+    assert (await admin.delete(f"{API}/sales-structure/classifications/{seeded_db['cls:SBU']}")).status_code in (409, 422)
+    await admin.patch(f"{API}/visibility-profiles/{profile['id']}", json={"value_ids": [str(seeded_db["val:ENERGY"])]})
+    assert (await admin.delete(f"{API}/sales-structure/values/{seeded_db['val:ENERGY']}")).status_code == 409
 
 
 async def test_corporate_team_crud(admin, presales, seller, seeded_db):

@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query, Request, status
@@ -10,6 +11,8 @@ from app.core.session import SESSION_COOKIE_NAME, decode_session_token
 from app.models.access import (
     AccessAllData,
     AccessClassificationGrant,
+    AccessGeographyGrant,
+    AccessRegionGrant,
     AccessValueGrant,
     AccessVisibleOwner,
     RolePermission,
@@ -17,9 +20,14 @@ from app.models.access import (
 )
 from app.models.engagement import Activity, Task
 from app.models.lead import Lead, LeadClassificationValue
-from app.models.opportunity import Opportunity, OpportunityClassificationValue, OpportunityLineItem
+from app.models.opportunity import (
+    Opportunity,
+    OpportunityClassificationValue,
+    OpportunityLineClassificationValue,
+    OpportunityLineItem,
+)
 from app.models.order import CustomerOrder
-from app.models.sales_structure import ClassificationValue
+from app.models.sales_structure import ClassificationValue, Geography, Region
 from app.models.users import Role, User
 from app.schemas.enums import ContextType
 
@@ -37,17 +45,59 @@ def pagination_params(
     return PaginationParams(skip=skip, limit=limit)
 
 
-async def get_current_user(request: Request, db: AsyncSession = Depends(get_db)) -> User:
+# User Access History: how fresh users.last_seen_at is kept. One write per user per window, not one per request.
+LAST_SEEN_EVERY = timedelta(minutes=5)
+
+
+def _touch_last_seen(user: User) -> None:
+    now = datetime.now(UTC)
+    seen = user.last_seen_at
+    if seen is not None and seen.tzinfo is None:  # SQLite returns naive UTC
+        seen = seen.replace(tzinfo=UTC)
+    if seen is None or now - seen >= LAST_SEEN_EVERY:
+        user.last_seen_at = now
+
+
+# Who may "Work as" another user (testing and simulating issues; not a sales feature): role administrators.
+WORK_AS_PERMISSION = "admin.roles"
+
+
+async def get_signed_in_user(request: Request, db: AsyncSession = Depends(get_db)) -> User:
+    """The person who signed in, whoever they are working as. Only the Work as endpoints need this."""
     token = request.cookies.get(SESSION_COOKIE_NAME)
-    user_id = decode_session_token(token) if token else None
-    if user_id is None:
+    claims = decode_session_token(token) if token else None
+    if claims is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
 
-    user = await db.get(User, user_id)
+    user = await db.get(User, claims.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
-
+    request.state.signed_in_user = user
+    request.state.acting_as_id = claims.acting_as
+    # The person at the keyboard was active, whoever they work as (get_db commits it with the request).
+    _touch_last_seen(user)
     return user
+
+
+async def get_current_user(
+    request: Request,
+    signed_in: User = Depends(get_signed_in_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """The user the request runs as: the signed-in user, or the user they "Work as". Working as someone is full
+    impersonation (their permissions, data visibility, Home), so every screen behaves as it does for them.
+
+    Checked on every request: if the signed-in user lost the Work as permission, or the target was deactivated,
+    the request quietly runs as the signed-in user again."""
+    acting_as = request.state.acting_as_id
+    if acting_as is None or acting_as == signed_in.id:
+        return signed_in
+    if WORK_AS_PERMISSION not in await get_permissions(db, signed_in):
+        return signed_in
+    target = await db.get(User, acting_as)
+    if target is None or not target.is_active:
+        return signed_in
+    return target
 
 
 _FORBIDDEN = HTTPException(status.HTTP_403_FORBIDDEN, detail="Not authorized for this action.")
@@ -114,6 +164,8 @@ class Scope:
     direct_reportee_ids: frozenset[UUID] = frozenset()
     all_data_orgs: frozenset[UUID | None] = frozenset()  # None = every organization
     value_grants: dict[UUID | None, frozenset[UUID]] = field(default_factory=dict)  # org (None = any) -> values
+    geography_grants: dict[UUID | None, frozenset[UUID]] = field(default_factory=dict)  # org -> geographies
+    region_grants: dict[UUID | None, frozenset[UUID]] = field(default_factory=dict)  # org -> regions
 
     def can(self, permission: str) -> bool:
         return permission in self.permissions
@@ -182,6 +234,28 @@ async def build_scope(db: AsyncSession, user: User) -> Scope:
     )
     for org, value in rows.tuples():
         grants.setdefault(org, set()).add(value)
+    # A geography covers every region in it; "every geography" (NULL) expands to the current ones, like "all values".
+    geos: dict[UUID | None, set[UUID]] = {}
+    regions: dict[UUID | None, set[UUID]] = {}
+    rows = await db.execute(
+        select(AccessGeographyGrant.sales_org_id, AccessGeographyGrant.geography_id)
+        .where(AccessGeographyGrant.user_id == user.id)
+    )
+    geo_rows = rows.tuples().all()
+    every: set[UUID] = set()
+    if any(g is None for _, g in geo_rows):
+        every = set((await db.execute(select(Geography.id))).scalars())
+    for org, geo in geo_rows:
+        geos.setdefault(org, set()).update(every if geo is None else {geo})
+    for org, ids in geos.items():
+        regions.setdefault(org, set()).update(
+            (await db.execute(select(Region.id).where(Region.geography_id.in_(ids)))).scalars()
+        )
+    rows = await db.execute(
+        select(AccessRegionGrant.sales_org_id, AccessRegionGrant.region_id).where(AccessRegionGrant.user_id == user.id)
+    )
+    for org, region in rows.tuples():
+        regions.setdefault(org, set()).add(region)
     return Scope(
         user_id=user.id,
         permissions=await get_permissions(db, user),
@@ -192,6 +266,8 @@ async def build_scope(db: AsyncSession, user: User) -> Scope:
         direct_reportee_ids=direct & owners,
         all_data_orgs=all_orgs,
         value_grants={org: frozenset(v) for org, v in grants.items()},
+        geography_grants={org: frozenset(v) for org, v in geos.items()},
+        region_grants={org: frozenset(v) for org, v in regions.items()},
     )
 
 
@@ -211,16 +287,34 @@ def _sales_visibility(scope: Scope, model, carries_values, label: str) -> list[C
         return []
     visible: list[ColumnElement] = [model.owner_id.in_(scope.people)]
     visible += [_owned_in_org(model, org) for org in scope.all_data_orgs]
-    for org, values in scope.value_grants.items():
-        match = carries_values(values)
+    def add(match: ColumnElement, org: UUID | None) -> None:
         visible.append(match if org is None else and_(match, _owned_in_org(model, org)))
+
+    for org, values in scope.value_grants.items():
+        add(carries_values(values), org)
+    # Geography and region grants match the record's own location (a geography grant also lists its regions, so a
+    # record with only a region set is covered too).
+    for org, geos in scope.geography_grants.items():
+        add(model.geography_id.in_(geos), org)
+    for org, regions in scope.region_grants.items():
+        add(model.region_id.in_(regions), org)
     return [or_(*visible)]
 
 
 def _opportunity_carries(values: frozenset[UUID]) -> ColumnElement:
+    """Any classification value: on the header, or on an active line (SBU, offering, product, or another line-level
+    classification). A dropped line (LineStatus) grants no visibility."""
+    on_line_values = select(OpportunityLineClassificationValue.line_item_id).where(
+        OpportunityLineClassificationValue.value_id.in_(values)
+    )
     on_lines = select(OpportunityLineItem.opportunity_id).where(
-        or_(OpportunityLineItem.offering_value_id.in_(values), OpportunityLineItem.product_value_id.in_(values)),
-        OpportunityLineItem.status == "Active",  # a dropped line (LineStatus) grants no visibility
+        or_(
+            OpportunityLineItem.sbu_value_id.in_(values),
+            OpportunityLineItem.offering_value_id.in_(values),
+            OpportunityLineItem.product_value_id.in_(values),
+            OpportunityLineItem.id.in_(on_line_values),
+        ),
+        OpportunityLineItem.status == "Active",
     )
     on_header = select(OpportunityClassificationValue.opportunity_id).where(
         OpportunityClassificationValue.value_id.in_(values)

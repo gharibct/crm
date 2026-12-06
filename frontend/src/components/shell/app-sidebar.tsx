@@ -14,7 +14,7 @@ import { APP_NAME } from "@/lib/app-config";
 import { useTaskSummary } from "@/lib/api/engagement";
 import { groupedMenuFor, homeRouteFor, type MenuEntry } from "@/lib/menu-config";
 import { cn } from "@/lib/utils";
-import { useMenuPermissions } from "@/stores/session";
+import { usePermissions } from "@/stores/session";
 import { useUi } from "@/stores/ui";
 
 // Glass sidebar (redesign): app name and collapse toggle on top, a sentence-case label per menu-config group with
@@ -83,7 +83,7 @@ function NavLink({
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const permissions = useMenuPermissions();
+  const permissions = usePermissions();
   const collapsed = useUi((s) => s.sidebarCollapsed);
   const toggle = useUi((s) => s.toggleSidebar);
   const mobileOpen = useUi((s) => s.mobileNavOpen);

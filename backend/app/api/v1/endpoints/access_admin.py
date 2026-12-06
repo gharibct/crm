@@ -18,9 +18,11 @@ from app.models.access import (
     SalesOrganization,
     VisibilityProfile,
     VisibilityProfileClassification,
+    VisibilityProfileGeography,
+    VisibilityProfileRegion,
     VisibilityProfileValue,
 )
-from app.models.sales_structure import Classification, ClassificationValue
+from app.models.sales_structure import Classification, ClassificationValue, Geography, Region
 from app.models.users import Role, User
 from app.schemas.access import (
     CorporateTeamCreate,
@@ -29,6 +31,7 @@ from app.schemas.access import (
     HierarchyNode,
     OrgMemberAdd,
     OrgMemberUpdate,
+    ProfilePlaceRead,
     ProfileValueRead,
     SalesOrganizationCreate,
     SalesOrganizationDetail,
@@ -270,6 +273,23 @@ async def _profile_reads(db: AsyncSession, profiles: list[VisibilityProfile]) ->
         )
         for pid, ccode in rows.tuples():
             whole[pid].append(ccode)
+    geos: dict[UUID, list[ProfilePlaceRead]] = {i: [] for i in ids}
+    regions: dict[UUID, list[ProfilePlaceRead]] = {i: [] for i in ids}
+    if ids:
+        rows = await db.execute(
+            select(VisibilityProfileGeography.profile_id, Geography.id, Geography.name)
+            .join(Geography, Geography.id == VisibilityProfileGeography.geography_id)
+            .where(VisibilityProfileGeography.profile_id.in_(ids)).order_by(Geography.name)
+        )
+        for pid, gid, name in rows.tuples():
+            geos[pid].append(ProfilePlaceRead(id=gid, name=name))
+        rows = await db.execute(
+            select(VisibilityProfileRegion.profile_id, Region.id, Region.name, Region.geography_id)
+            .join(Region, Region.id == VisibilityProfileRegion.region_id)
+            .where(VisibilityProfileRegion.profile_id.in_(ids)).order_by(Region.name)
+        )
+        for pid, rid, name, gid in rows.tuples():
+            regions[pid].append(ProfilePlaceRead(id=rid, name=name, geography_id=gid))
     users = dict((await db.execute(
         select(User.visibility_profile_id, func.count()).where(User.visibility_profile_id.is_not(None))
         .group_by(User.visibility_profile_id)
@@ -280,8 +300,8 @@ async def _profile_reads(db: AsyncSession, profiles: list[VisibilityProfile]) ->
     )).tuples().all())
     return [
         VisibilityProfileRead.model_validate(p).model_copy(
-            update={"values": values[p.id], "all_value_classifications": whole[p.id], "user_count": users.get(p.id, 0),
-                    "team_count": teams.get(p.id, 0)}
+            update={"values": values[p.id], "all_value_classifications": whole[p.id], "geographies": geos[p.id],
+                    "regions": regions[p.id], "user_count": users.get(p.id, 0), "team_count": teams.get(p.id, 0)}
         )
         for p in profiles
     ]
@@ -302,6 +322,18 @@ async def _set_values(db: AsyncSession, profile: VisibilityProfile, value_ids: l
     await db.execute(delete(VisibilityProfileValue).where(VisibilityProfileValue.profile_id == profile.id))
     for vid in sorted(after):
         db.add(VisibilityProfileValue(id=uuid4(), profile_id=profile.id, value_id=vid))
+    await db.flush()
+    return {"added": sorted(str(v) for v in after - before), "removed": sorted(str(v) for v in before - after)}
+
+
+async def _set_links(db: AsyncSession, profile: VisibilityProfile, model, column: str, ids: list[UUID]) -> dict:
+    """Replaces the profile's geographies or regions; returns the added / removed ids for audit."""
+    col = getattr(model, column)
+    before = set((await db.execute(select(col).where(model.profile_id == profile.id))).scalars())
+    after = set(ids)
+    await db.execute(delete(model).where(model.profile_id == profile.id))
+    for i in sorted(after):
+        db.add(model(id=uuid4(), profile_id=profile.id, **{column: i}))
     await db.flush()
     return {"added": sorted(str(v) for v in after - before), "removed": sorted(str(v) for v in before - after)}
 
@@ -339,21 +371,26 @@ async def create_visibility_profile(
 ):
     if await _code_taken(db, VisibilityProfile, payload.code):
         raise HTTPException(status.HTTP_409_CONFLICT, "That visibility code already exists.")
-    await svc.validate_profile(db, None, hierarchy_visibility=payload.hierarchy_visibility, value_ids=payload.value_ids)
+    await svc.validate_profile(db, None, hierarchy_visibility=payload.hierarchy_visibility, value_ids=payload.value_ids,
+                               geography_ids=payload.geography_ids, region_ids=payload.region_ids)
     await svc.visibility_classifications(db, payload.all_value_classifications)
     now = _now()
     profile = VisibilityProfile(
         id=uuid4(), code=payload.code, name=payload.name.strip(), description=payload.description,
-        hierarchy_visibility=payload.hierarchy_visibility, all_data=payload.all_data, is_active=payload.is_active,
-        created_at=now, updated_at=now,
+        hierarchy_visibility=payload.hierarchy_visibility, all_data=payload.all_data,
+        all_geographies=payload.all_geographies, is_active=payload.is_active, created_at=now, updated_at=now,
     )
     db.add(profile)
     await db.flush()
     await _set_values(db, profile, payload.value_ids)
     await _set_whole_classifications(db, profile, payload.all_value_classifications)
+    await _set_links(db, profile, VisibilityProfileGeography, "geography_id", payload.geography_ids)
+    await _set_links(db, profile, VisibilityProfileRegion, "region_id", payload.region_ids)
     await _audit(db, current_user, "visibility_profile.create", "visibility_profile", profile.id,
                  {"code": profile.code, "all_data": profile.all_data, "values": [str(v) for v in payload.value_ids],
-                  "all_values_of": payload.all_value_classifications})
+                  "all_values_of": payload.all_value_classifications, "all_geographies": profile.all_geographies,
+                  "geographies": [str(v) for v in payload.geography_ids],
+                  "regions": [str(v) for v in payload.region_ids]})
     return (await _profile_reads(db, [profile]))[0]
 
 
@@ -364,14 +401,18 @@ async def update_visibility_profile(
 ):
     profile = await _get_profile(db, profile_id)
     changes = _drop_null_required(payload.model_dump(exclude_unset=True),
-                                  ("code", "name", "hierarchy_visibility", "all_data", "is_active"))
+                                  ("code", "name", "hierarchy_visibility", "all_data", "all_geographies", "is_active"))
     value_ids = changes.pop("value_ids", None)
     whole = changes.pop("all_value_classifications", None)
+    geography_ids = changes.pop("geography_ids", None)
+    region_ids = changes.pop("region_ids", None)
     if changes.get("code") and await _code_taken(db, VisibilityProfile, changes["code"], profile.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "That visibility code already exists.")
     await svc.validate_profile(
         db, profile, hierarchy_visibility=changes.get("hierarchy_visibility", profile.hierarchy_visibility),
         value_ids=value_ids if value_ids is not None else [],
+        geography_ids=geography_ids if geography_ids is not None else [],
+        region_ids=region_ids if region_ids is not None else [],
     )
     delta = diff(profile, changes)
     _apply(profile, changes)
@@ -379,10 +420,16 @@ async def update_visibility_profile(
     none = {"added": [], "removed": []}
     value_changes = await _set_values(db, profile, value_ids) if value_ids is not None else none
     whole_changes = await _set_whole_classifications(db, profile, whole) if whole is not None else none
-    if delta or any(value_changes.values()) or any(whole_changes.values()):
+    geo_changes = (await _set_links(db, profile, VisibilityProfileGeography, "geography_id", geography_ids)
+                   if geography_ids is not None else none)
+    region_changes = (await _set_links(db, profile, VisibilityProfileRegion, "region_id", region_ids)
+                      if region_ids is not None else none)
+    links = {"values": value_changes, "all_values_of": whole_changes, "geographies": geo_changes,
+             "regions": region_changes}
+    if delta or any(any(c.values()) for c in links.values()):
         await svc.rebuild_effective_access(db)
         await _audit(db, current_user, "visibility_profile.update", "visibility_profile", profile.id,
-                     {"changes": delta, "values": value_changes, "all_values_of": whole_changes})
+                     {"changes": delta, **links})
     return (await _profile_reads(db, [profile]))[0]
 
 
