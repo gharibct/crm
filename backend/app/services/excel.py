@@ -1,5 +1,5 @@
-"""One way to turn tabular results into an .xlsx download (opportunity export and
-every predefined report), so headers, number formats and filenames are consistent."""
+"""One way to turn tabular results into an .xlsx download (opportunity export,
+every predefined report and the on-screen grid export), so headers, number formats and filenames are consistent."""
 
 import csv
 import io
@@ -9,10 +9,26 @@ from datetime import date, datetime
 
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _cell(value):
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    # Control characters (pasted into remarks, imported data) would make openpyxl refuse the whole file.
+    return ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value
+
+
+def _append(ws, values: Sequence) -> None:
+    ws.append(list(values))
+    # openpyxl reads a string starting with "=" as a formula; record text must stay text.
+    for cell in ws[ws.max_row]:
+        if cell.data_type == "f":
+            cell.data_type = "s"
 
 
 def workbook_response(
@@ -21,19 +37,19 @@ def workbook_response(
     wb = Workbook()
     ws = wb.active
     ws.title = re.sub(r"[\\/*?:\[\]]", "", title)[:31] or "Report"
-    ws.append([title])
+    _append(ws, [_cell(title)])
     ws["A1"].font = Font(bold=True, size=13)
     if subtitle:
-        ws.append([subtitle])
+        _append(ws, [_cell(subtitle)])
     ws.append([])
-    ws.append(list(headers))
+    _append(ws, [_cell(h) for h in headers])
     header_row = ws.max_row
     for cell in ws[header_row]:
         cell.font = Font(bold=True)
     widths = [len(str(h)) for h in headers]
     for row in rows:
-        values = [v.isoformat() if isinstance(v, (date, datetime)) else v for v in row]
-        ws.append(values)
+        values = [_cell(v) for v in row]
+        _append(ws, values)
         for i, v in enumerate(values):
             widths[i] = max(widths[i], min(len(str(v)) if v is not None else 0, 60))
     for i in money_columns or set():
@@ -86,18 +102,18 @@ def multi_sheet_response(
     wb.remove(wb.active)
     for name, headers, rows, money, subtitle in sheets:
         ws = wb.create_sheet(re.sub(r"[\/*?:\[\]]", "", name)[:31] or "Sheet")
-        ws.append([f"{title} · {name}"])
+        _append(ws, [_cell(f"{title} · {name}")])
         ws["A1"].font = Font(bold=True, size=13)
-        ws.append([subtitle or ""])
+        _append(ws, [_cell(subtitle or "")])
         ws.append([])
-        ws.append(list(headers))
+        _append(ws, [_cell(h) for h in headers])
         header_row = ws.max_row
         for cell in ws[header_row]:
             cell.font = Font(bold=True)
         widths = [len(str(h)) for h in headers]
         for row in rows:
-            values = [v.isoformat() if isinstance(v, (date, datetime)) else v for v in row]
-            ws.append(values)
+            values = [_cell(v) for v in row]
+            _append(ws, values)
             for i, v in enumerate(values):
                 widths[i] = max(widths[i], min(len(str(v)) if v is not None else 0, 60))
         for i in money:

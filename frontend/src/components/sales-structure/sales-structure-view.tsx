@@ -3,6 +3,7 @@
 import * as React from "react";
 import { History, Pencil, Plus } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { Field } from "@/components/forms/form-primitives";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { Section } from "@/components/forms/form-section";
@@ -75,7 +76,30 @@ export function SalesStructureView() {
         onChange={setTab}
       />
       {tab !== "classifications" ? (
-        <div className="mb-3 flex justify-end">
+        <div className="mb-3 flex justify-end gap-2">
+          {tab === "geographies" ? (
+            <ExportButton
+              title="Geographies"
+              columns={[
+                { header: "Code", value: (g: Geography) => g.code },
+                { header: "Geography", value: (g) => g.name },
+                { header: "Regions", value: (g) => regionNames(s, g.id) },
+                { header: "Status", value: (g) => (g.is_active ? "Active" : "Inactive") },
+              ]}
+              rows={() => s.geographies.filter(shown)}
+            />
+          ) : (
+            <ExportButton
+              title="Regions"
+              columns={[
+                { header: "Code", value: (r: Region) => r.code },
+                { header: "Region", value: (r) => r.name },
+                { header: "Geography", value: (r) => s.geographies.find((g) => g.id === r.geography_id)?.name },
+                { header: "Status", value: (r) => (r.is_active ? "Active" : "Inactive") },
+              ]}
+              rows={() => s.regions.filter(shown)}
+            />
+          )}
           <NativeSelect aria-label="Status" wrapperClassName="w-36" value={status} onChange={(e) => setStatus(e.target.value as Status)}>
             <option value="">Status [All]</option>
             <option value="active">Active</option>
@@ -86,7 +110,7 @@ export function SalesStructureView() {
       {tab === "geographies" ? (
         <Table
           head={["Code", "Geography", "Regions", "Status"]}
-          rows={s.geographies.filter(shown).map((g) => ({ id: g.id, cells: [g.code, g.name, s.regions.filter((r) => r.geography_id === g.id).map((r) => r.name).join(", ") || "—", <StatusBadge key="s" value={g.is_active ? "Active" : "Inactive"} />], edit: () => setEditing({ kind: "geography", row: g }), history: () => setHistoryOf({ type: "geography", id: g.id, label: g.name }) }))}
+          rows={s.geographies.filter(shown).map((g) => ({ id: g.id, cells: [g.code, g.name, regionNames(s, g.id) || "—", <StatusBadge key="s" value={g.is_active ? "Active" : "Inactive"} />], edit: () => setEditing({ kind: "geography", row: g }), history: () => setHistoryOf({ type: "geography", id: g.id, label: g.name }) }))}
           admin={admin}
         />
       ) : null}
@@ -113,6 +137,9 @@ export function SalesStructureView() {
     </PageShell>
   );
 }
+
+const regionNames = (s: SalesStructure, geographyId: string) =>
+  s.regions.filter((r) => r.geography_id === geographyId).map((r) => r.name).join(", ");
 
 function Table({ head, rows, admin }: { head: string[]; rows: { id: string; cells: React.ReactNode[]; edit: () => void; history: () => void }[]; admin: boolean }) {
   return (

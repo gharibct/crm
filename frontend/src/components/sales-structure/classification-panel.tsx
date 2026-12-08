@@ -4,6 +4,7 @@ import * as React from "react";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
+import { ExportButton } from "@/components/forms/export-button";
 import { PagedGrid } from "@/components/forms/paged-grid";
 import { ListDetail } from "@/components/shared/list-detail";
 import { StatusBadge } from "@/components/forms/status-badge";
@@ -194,6 +195,19 @@ function ClassificationDetail({
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
         </NativeSelect>
+        <ExportButton
+          title={`${c.name} values`}
+          columns={[
+            { header: "Code", value: (v: ClassificationValue) => v.code },
+            { header: "Name", value: (v) => v.name },
+            ...(typeOptions(c).length ? [{ header: "Type", value: (v: ClassificationValue) => v.value_type }] : []),
+            ...(parent ? [{ header: parent.name, value: (v: ClassificationValue) => parentName(v.parent_value_ids) || `Any ${parent.name}` }] : []),
+            { header: "Description", value: (v) => v.description },
+            { header: "Status", value: (v) => (v.is_active ? "Active" : "Inactive") },
+          ]}
+          rows={() => rows}
+          disabled={!rows.length}
+        />
         {admin ? (
           <Button onClick={() => setEditing("new")}>
             <Plus className="size-4" /> Add value

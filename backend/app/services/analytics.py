@@ -347,7 +347,7 @@ async def deal_rows(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row]) -> l
         Account.id.in_({r.si.account_id for r in rows})
     ))).tuples().all()) if rows else {}
     return [
-        DealRow(id=r.si.id, code=r.si.code, name=r.si.name, account_name=accounts.get(r.si.account_id, ""),
+        DealRow(id=r.si.id, code=r.si.code, legacy_code=r.si.legacy_code, name=r.si.name, account_name=accounts.get(r.si.account_id, ""),
                 owner_name=names.get(r.si.owner_id, ""), manager_name=managers.get(r.si.owner_id, ""),
                 sub_stage_name=r.stage_name, funnel_code=r.funnel, value=r.value, probability=r.si.probability,
                 weighted=r.weighted, expected_close_date=r.si.expected_close_date.isoformat() if r.si.expected_close_date else None,
@@ -973,7 +973,8 @@ async def performance_closed(
     ))).tuples().all()) if chunk else {}
     items = [
         ClosedRow(
-            id=r.si.id, code=r.si.code, name=r.si.name, account_name=accounts.get(r.si.account_id, ""),
+            id=r.si.id, code=r.si.code, legacy_code=r.si.legacy_code, name=r.si.name,
+            account_name=accounts.get(r.si.account_id, ""),
             owner_name=names.get(r.si.owner_id, ""), manager_name=managers.get(r.si.owner_id, ""),
             outcome=ClosedOutcome.WON.value if r.stage_type == StageType.WON.value else ClosedOutcome.LOST.value,
             loss_reason=cfg.lookup_label(r.si.loss_reason_id) or None, value=r.value,

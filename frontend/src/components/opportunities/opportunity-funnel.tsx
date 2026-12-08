@@ -3,12 +3,13 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { Def, Empty, Pager, Person, ROW, SortTh, TD } from "@/components/shared/glass-kit";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { useOpportunityFunnel, type FunnelBand } from "@/lib/api/analytics";
-import { useOpportunities } from "@/lib/api/opportunities";
+import { useOpportunities, fetchAllOpportunities, type Opportunity } from "@/lib/api/opportunities";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -158,6 +159,25 @@ function BandList({ band, base }: { band: FunnelBand; base: UrlFilter }) {
           In {meta.name.toLowerCase()}
           {meta.sub ? ` · ${meta.sub.split(" · ")[0]}` : ""} now
         </b>
+        <ExportButton
+          size="sm"
+          className="order-last ml-auto"
+          title={`Opportunities in ${meta.name.toLowerCase()} now`}
+          columns={[
+            { header: "ID", value: (si: Opportunity) => si.code },
+            { header: "Legacy ID", value: (si) => si.legacy_code },
+            { header: "Opportunity", value: (si) => si.name },
+            { header: "Account", value: (si) => si.account_name },
+            { header: "Stage", value: (si) => si.sub_stage_name },
+            { header: "Funnel code", value: (si) => si.funnel_code },
+            { header: "Owner", value: (si) => si.owner_name },
+            { header: "Value (USD)", value: (si) => si.estimated_value_usd, money: true },
+            { header: "Closed", value: (si) => si.actual_close_date },
+            { header: "Days in stage", value: (si) => si.days_in_stage },
+          ]}
+          rows={() => fetchAllOpportunities({ ...base, ...band.drill }, "-value")}
+          disabled={!list.data?.total}
+        />
         <span className="text-xs text-ink-muted tabular-nums">
           {band.now_count} opportunity{band.now_count === 1 ? "" : "s"} · {formatMoney(band.now_value_usd)} · select a row to open it
         </span>

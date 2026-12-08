@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/forms/empty-state";
+import { ExportButton, GRID_EXPORT_BAR_PX, GridExportBar } from "@/components/forms/export-button";
 import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
 import { RegisterTable, type RegisterColumn } from "@/components/forms/register-table";
 import { StatusBadge } from "@/components/forms/status-badge";
@@ -13,8 +14,9 @@ import { LoadingState, PageShell } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { USER_TYPE_LABELS, type User, useRoles, useUsers } from "@/lib/api/users";
-import { formatDayMonYear } from "@/lib/format-date";
+import { USER_TYPE_LABELS, fetchAllUsers, type User, useRoles, useUsers } from "@/lib/api/users";
+import type { ExportColumn } from "@/lib/export";
+import { formatDateTime, formatDayMonYear } from "@/lib/format-date";
 import { roleDisplayName } from "@/lib/role-labels";
 import { useCan } from "@/stores/session";
 import { UserFormDrawer } from "./user-form-drawer";
@@ -35,7 +37,7 @@ export function UsersView() {
   const [drawer, setDrawer] = React.useState<{ open: boolean; user: User | null }>({ open: false, user: null });
 
   const debouncedSearch = useDebouncedValue(search, 300);
-  const PAGE_SIZE = useFitPageSize(60);
+  const PAGE_SIZE = useFitPageSize(60, { extra: GRID_EXPORT_BAR_PX });
   const query = useUsers({ search: debouncedSearch, roleCode, active, skip, limit: PAGE_SIZE });
   const roles = useRoles();
 
@@ -62,6 +64,18 @@ export function UsersView() {
     },
   ];
 
+  const exportColumns: ExportColumn<User>[] = [
+    { header: "Name", value: (u) => u.full_name },
+    { header: "Email", value: (u) => u.email },
+    { header: "Username", value: (u) => u.ldap_username },
+    { header: "Job title", value: (u) => u.job_title },
+    { header: "Role", value: (u) => roleName(u.role_id) },
+    { header: "User type", value: (u) => (u.user_type ? USER_TYPE_LABELS[u.user_type] : "Not classified") },
+    { header: "Status", value: (u) => (u.is_active ? "Active" : "Inactive") },
+    { header: "Password", value: (u) => (u.password_set ? "Set" : "Not set") },
+    { header: "Last sign-in", value: (u) => (u.last_login_at ? formatDateTime(u.last_login_at) : "Never") },
+  ];
+
   if (!canAdminister) {
     return (
       <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
@@ -86,9 +100,18 @@ export function UsersView() {
       title="User Management"
       subtitle="Who can sign in, with which role. Reporting lines and data visibility are set on Sales Organization, Corporate Teams and Data Visibility Profiles."
       actions={
-        <Button size="lg" onClick={() => setDrawer({ open: true, user: null })}>
-          <Plus className="size-4" /> Add user
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExportButton
+            size="lg"
+            title="Users"
+            columns={exportColumns}
+            rows={() => fetchAllUsers({ search: debouncedSearch, roleCode, active })}
+            disabled={!query.data?.total}
+          />
+          <Button size="lg" onClick={() => setDrawer({ open: true, user: null })}>
+            <Plus className="size-4" /> Add user
+          </Button>
+        </div>
       }
     >
       <FilterToolbar active={filtered} onReset={resetFilters}>
@@ -146,6 +169,7 @@ export function UsersView() {
           </Empty>
         ) : (
           <>
+            <GridExportBar title="Users" columns={exportColumns} rows={() => fetchAllUsers({ search: debouncedSearch, roleCode, active })} />
             <RegisterTable
               className="rounded-none border-0"
               items={users}

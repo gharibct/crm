@@ -174,6 +174,9 @@ export function FunnelMatrixView() {
                   <b className="text-ink">{rows.length}</b> {rows.length === 1 ? "row" : "rows"}
                   {m.truncated ? <span className="ml-2 font-semibold text-warning">Only the first 5,000 opportunities are listed; narrow the filters.</span> : null}
                 </span>
+                <Button variant="outline" size="sm" className="ml-auto" disabled={!m.deal_count} onClick={() => download("xlsx")}>
+                  <Download className="size-4" /> Export to Excel
+                </Button>
               </div>
               {rows.length ? (
                 <ReportGrid columns={m.detail_columns} rows={rows} sort={sort} onSort={(k) => setSort((s) => nextSort(s, k))} />

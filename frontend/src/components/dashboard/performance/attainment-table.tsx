@@ -1,9 +1,23 @@
 import type * as React from "react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import type { AttainmentRow } from "@/lib/api/analytics";
+import type { ExportColumn } from "@/lib/export";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Card, Legend, Person, ROW, SoWhat, SortTh, TD, pct } from "@/components/shared/glass-kit";
+
+const EXPORT_COLUMNS: ExportColumn<AttainmentRow>[] = [
+  { header: "Salesperson", value: (u) => u.label },
+  { header: "Detail", value: (u) => u.sub },
+  { header: "Target (USD)", value: (u) => u.target, money: true },
+  { header: "Booked (USD)", value: (u) => u.booked, money: true },
+  { header: "Attainment %", value: (u) => (u.target ? Math.round((u.booked / u.target) * 100) : null) },
+  { header: "Won", value: (u) => u.won },
+  { header: "Lost", value: (u) => u.lost },
+  { header: "Win rate %", value: (u) => (u.won + u.lost ? pct(u.won, u.won + u.lost) : null) },
+  { header: "Avg deal (USD)", value: (u) => u.avg_deal, money: true },
+];
 
 /** Zone 3: bookings against each salesperson's own target (targets are never added together). Salespeople only:
  *  the By reporting manager tab was removed (user decision 2026-12-02). Sorted by attainment; a row opens its
@@ -36,8 +50,9 @@ export function AttainmentTable({
         </span>
       }
       aside={
-        <span className="pr-5 sm:pr-6">
+        <span className="flex flex-wrap items-center gap-3 pr-5 sm:pr-6">
           <Legend items={[["bg-forecast-won", "Met target"], ["bg-perf-below", "Below target"], ["tick", "100%"]]} />
+          <ExportButton size="sm" title="Attainment by salesperson" columns={EXPORT_COLUMNS} rows={() => units} disabled={!units.length} />
         </span>
       }
     >

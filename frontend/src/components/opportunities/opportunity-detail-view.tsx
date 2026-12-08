@@ -208,7 +208,6 @@ function Subtitle({ si }: { si: Opportunity }) {
           </Link>
         </span>
       ) : null}
-      {si.legacy_code ? <span title="Code before Leads and Opportunities were split">Was {si.legacy_code}</span> : null}
       {si.origin_code ? (
         <span>
           {si.origin_type === "Split" ? "Split from " : "Follow-on of "}

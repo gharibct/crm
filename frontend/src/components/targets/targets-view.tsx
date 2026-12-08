@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
 import { Empty, Pager, PillTabs } from "@/components/shared/glass-kit";
 import { LoadingState } from "@/components/shared/page-shell";
@@ -15,13 +16,30 @@ import {
 } from "@/lib/api/sales-structure";
 import {
   DIMENSION_LABELS,
+  fetchAllPlanRows,
   useTargetPlan,
   type PlanRow,
   type TargetDimension,
 } from "@/lib/api/targets";
+import type { ExportColumn } from "@/lib/export";
 import { TargetPlanGrid } from "./target-plan-grid";
 import { TargetRowDrawer } from "./target-row-drawer";
 
+
+function exportColumns(valueHeader: string): ExportColumn<PlanRow>[] {
+  return [
+    { header: valueHeader, value: (r) => r.label },
+    { header: "Detail", value: (r) => r.sub },
+    { header: "Active", value: (r) => (r.is_active ? "Yes" : "No") },
+    ...[0, 1, 2, 3].flatMap((i): ExportColumn<PlanRow>[] => [
+      { header: `Q${i + 1} target (USD)`, value: (r) => r.quarters[i]?.target_usd, money: true },
+      { header: `Q${i + 1} won (USD)`, value: (r) => r.quarters[i]?.achievement_usd, money: true },
+    ]),
+    { header: "Annual target (USD)", value: (r) => r.annual_target_usd, money: true },
+    { header: "Achieved (USD)", value: (r) => r.annual_achievement_usd, money: true },
+    { header: "Achieved %", value: (r) => r.achievement_pct },
+  ];
+}
 
 /** Sales Targets & Allocation (UX blue-glass redesign, targets.html): one tab per independent dimension (Geography, Region, Salesperson and each
  *  classification), each a read-only Q1–Q4 grid of that dimension's values; Edit opens the row drawer.
@@ -83,6 +101,14 @@ export function TargetsView() {
           eyebrow="Sales targets"
           title="Sales targets & allocation"
           meta="Monthly booking targets, shown by quarter, vs closed won (USD). Each dimension is planned on its own; targets are never added across dimensions."
+          actions={
+            <ExportButton
+              title={`Sales targets ${fy?.label ?? ""} by ${valueHeader}`}
+              columns={exportColumns(valueHeader)}
+              rows={() => fetchAllPlanRows({ fy_id: fyId, dimension, classification_id: classificationId, search: filter.q })}
+              disabled={!plan.data?.total}
+            />
+          }
         />
 
         <FilterToolbar
@@ -106,16 +132,24 @@ export function TargetsView() {
           aria-label={`Targets by ${valueHeader.toLowerCase()}`}
           className="rounded-card border border-glass-line bg-glass-card pt-5 pb-4 shadow-card backdrop-blur-[var(--blur-card)] sm:pt-6"
         >
-          <PillTabs
-            label="Dimension"
-            className="mb-4 px-5 sm:px-6"
-            value={tab}
-            onChange={(id) => {
-              setSearch("");
-              patch({ tab: id === "geography" ? "" : id, q: "", skip: "" });
-            }}
-            tabs={tabs.map((t) => ({ key: t.id, label: t.label }))}
-          />
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6">
+            <PillTabs
+              label="Dimension"
+              value={tab}
+              onChange={(id) => {
+                setSearch("");
+                patch({ tab: id === "geography" ? "" : id, q: "", skip: "" });
+              }}
+              tabs={tabs.map((t) => ({ key: t.id, label: t.label }))}
+            />
+            <ExportButton
+              size="sm"
+              title={`Sales targets ${fy?.label ?? ""} by ${valueHeader}`}
+              columns={exportColumns(valueHeader)}
+              rows={() => fetchAllPlanRows({ fy_id: fyId, dimension, classification_id: classificationId, search: filter.q })}
+              disabled={!plan.data?.total}
+            />
+          </div>
           {!fyId ? (
             <Empty title="No financial year">Configure a financial year first (Administration).</Empty>
           ) : plan.isLoading ? (

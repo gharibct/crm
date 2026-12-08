@@ -88,6 +88,7 @@ async def _opportunity_rows(db, cfg, rows: list[an.Row], *extra_cols) -> list[di
     for r in rows:
         row = {
             "code": r.si.code, "name": r.si.name, "account": accounts.get(r.si.account_id, ""),
+            "legacy_code": r.si.legacy_code or "",  # not a screen column: the downloads add it
             "owner": names.get(r.si.owner_id, ""), "manager": managers.get(r.si.owner_id, ""),
             "sub_stage": r.stage_name, "funnel": r.funnel or "",
             "value": r.value, "probability": r.si.probability, "weighted": r.weighted,

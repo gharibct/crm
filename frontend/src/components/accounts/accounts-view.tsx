@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 
+import { ExportButton, GRID_EXPORT_BAR_PX, GridExportBar } from "@/components/forms/export-button";
 import { GatedButton } from "@/components/forms/gated-button";
 import { Empty, Pager } from "@/components/shared/glass-kit";
 import { LoadingState } from "@/components/shared/page-shell";
@@ -11,11 +12,30 @@ import { DashboardHeader } from "@/components/shared/page-header";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useFitPageSizeBelow } from "@/hooks/use-fit-page-size";
 import { useUrlFilter } from "@/hooks/use-url-filter";
-import { useAccountSummary, useAccounts, type Account, type AccountSort } from "@/lib/api/accounts";
+import { fetchAllAccounts, useAccountSummary, useAccounts, type Account, type AccountSort } from "@/lib/api/accounts";
+import type { ExportColumn } from "@/lib/export";
 import { useCan } from "@/stores/session";
 import { AccountGroupCards, GROUP_FILTERS, activeGroup } from "./account-group-cards";
 import { ACCOUNT_LIST_DEFAULTS, AccountListFilters, accountQuery } from "./account-list-filters";
 import { AccountsTable } from "./accounts-table";
+
+const EXPORT_COLUMNS: ExportColumn<Account>[] = [
+  { header: "ID", value: (a) => a.code },
+  { header: "Account", value: (a) => a.name },
+  { header: "Account type", value: (a) => a.account_type },
+  { header: "Vertical", value: (a) => a.vertical_name },
+  { header: "Geography", value: (a) => a.geography_name },
+  { header: "Region", value: (a) => a.region_name },
+  { header: "Strategic", value: (a) => (a.is_strategic ? "Yes" : "No") },
+  { header: "Lifecycle", value: (a) => a.lifecycle_status },
+  { header: "Account status", value: (a) => a.account_status },
+  { header: "Engagement", value: (a) => a.engagement_status },
+  { header: "Owner", value: (a) => a.owner_name },
+  { header: "Open pipeline (USD)", value: (a) => a.open_pipeline, money: true },
+  { header: "Open opportunities", value: (a) => a.open_opportunity_count },
+  { header: "Customer value (USD)", value: (a) => a.customer_value, money: true },
+  { header: "Last interaction", value: (a) => a.last_interaction_date },
+];
 
 // The page must fit the window without scrolling, so the row count follows the space left under the tiles.
 // Rows are 64px (h-16) + a 1px rule; a row with "need attention" tags is taller, so a page full of those can
@@ -23,7 +43,7 @@ import { AccountsTable } from "./accounts-table";
 const ROW_HEIGHT = 65;
 // Under the first row's top, besides rows: header row (~41), pager (~52), card bottom padding (16), page bottom
 // padding (40) and a small margin.
-const BELOW_ROWS = 160;
+const BELOW_ROWS = 160 + GRID_EXPORT_BAR_PX;
 
 /** /accounts (UX blue-glass redesign, accounts.html): header with New account, the filter row, the five
  *  scope tiles, then one glass card with the table and pager. */
@@ -64,9 +84,12 @@ export function AccountsView() {
           eyebrow="Accounts"
           meta="Prospective and existing customer organisations"
           actions={
-            <GatedButton reason={canSell ? null : "Your role doesn't create accounts"} onClick={() => router.push("/accounts/new")}>
-              <Plus className="size-4" /> New account
-            </GatedButton>
+            <>
+              <ExportButton title="Accounts" columns={EXPORT_COLUMNS} rows={() => fetchAllAccounts(query)} disabled={!list.data?.total} />
+              <GatedButton reason={canSell ? null : "Your role doesn't create accounts"} onClick={() => router.push("/accounts/new")}>
+                <Plus className="size-4" /> New account
+              </GatedButton>
+            </>
           }
         />
 
@@ -103,6 +126,7 @@ export function AccountsView() {
             </Empty>
           ) : (
             <>
+              <GridExportBar title="Accounts" columns={EXPORT_COLUMNS} rows={() => fetchAllAccounts(query)} />
               <AccountsTable
                 accounts={list.data.items}
                 sort={sort}

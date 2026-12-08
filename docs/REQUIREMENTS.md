@@ -1309,6 +1309,19 @@ kept. Changing the owner on a record's own edit screen and the **Bulk Ownership 
 - Not moved with them: tasks, activities and customer orders keep their own assignee / salesperson.
 - Deployed databases: `db/add_ownership_transfer.sql` (table + permission for ADMIN and SALES_HEAD).
 
+## Export to Excel from grids (*requested 2026-12-08*)
+- Every list and record grid has **Export to Excel**. List screens show it twice: in the page header and on the grid's
+  own header row (both give the same file). The file holds **every row matching the screen's filters,
+  search, tab and sort**, not only the visible page, as `.xlsx` with a title row and column headers.
+- No new permission: a grid export reads through the screen's own list API, so permission and visibility are those
+  of the screen. Reports and the Funnel Matrix export still need `report.export`.
+- **Legacy ID** (*decision 2026-12-08*): an opportunity's Legacy ID is its Salesforce `Opportunity_number_new__c`. It
+  is a column in the opportunity exports (list, funnel, pipeline and closed grids, reports, Funnel Matrix) and is
+  **not shown on screen**; the list search still finds it.
+- Limit 20,000 rows per file; above it the user is asked to narrow the filters.
+- Not exported: grids that are entry forms (opportunity line items and contributors editors), Kanban boards, and the
+  dashboard drill-down panels (their records are in the lists they link to).
+
 ## Audit & History
 
 `user_activity_log` rows with `{changes: {field: [previous, new]}}` for every sensitive change (initiatives incl.

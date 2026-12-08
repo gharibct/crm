@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 
 // User Access History (backend/app/api/v1/endpoints/access_history.py): who has used the application and when.
 
@@ -76,16 +77,26 @@ export type UserAccessQuery = {
   limit: number;
 };
 
+function userAccessParams(q: Omit<UserAccessQuery, "skip" | "limit">): URLSearchParams {
+  const params = new URLSearchParams();
+  if (q.search.trim()) params.set("search", q.search.trim());
+  if (q.roleCode) params.set("role_code", q.roleCode);
+  if (q.active) params.set("is_active", q.active);
+  if (q.activity) params.set("activity", q.activity);
+  return params;
+}
+
+export const fetchAllUserAccess = (q: Omit<UserAccessQuery, "skip" | "limit">) =>
+  fetchAll<UserAccess>("/access-history/users", userAccessParams(q));
+
 export function useUserAccess(q: UserAccessQuery) {
   const search = q.search.trim();
   return useQuery({
     queryKey: ["access-history", "users", search, q.roleCode, q.active, q.activity, q.skip, q.limit] as const,
     queryFn: () => {
-      const params = new URLSearchParams({ skip: String(q.skip), limit: String(q.limit) });
-      if (search) params.set("search", search);
-      if (q.roleCode) params.set("role_code", q.roleCode);
-      if (q.active) params.set("is_active", q.active);
-      if (q.activity) params.set("activity", q.activity);
+      const params = userAccessParams(q);
+      params.set("skip", String(q.skip));
+      params.set("limit", String(q.limit));
       return api.get<Page<UserAccess>>(`/access-history/users?${params.toString()}`);
     },
     placeholderData: keepPreviousData,
@@ -107,15 +118,25 @@ function localMidnight(isoDate: string, addDays = 0): string {
   return new Date(y, m - 1, d + addDays).toISOString();
 }
 
+function eventParams(q: Omit<AccessEventQuery, "skip" | "limit">): URLSearchParams {
+  const params = new URLSearchParams();
+  if (q.userId) params.set("user_id", q.userId);
+  if (q.event) params.set("event", q.event);
+  if (q.from) params.set("since", localMidnight(q.from));
+  if (q.to) params.set("until", localMidnight(q.to, 1));
+  return params;
+}
+
+export const fetchAllAccessEvents = (q: Omit<AccessEventQuery, "skip" | "limit">) =>
+  fetchAll<AccessEventRow>("/access-history/events", eventParams(q));
+
 export function useAccessEvents(q: AccessEventQuery) {
   return useQuery({
     queryKey: ["access-history", "events", q.userId ?? "", q.event, q.from, q.to, q.skip, q.limit] as const,
     queryFn: () => {
-      const params = new URLSearchParams({ skip: String(q.skip), limit: String(q.limit) });
-      if (q.userId) params.set("user_id", q.userId);
-      if (q.event) params.set("event", q.event);
-      if (q.from) params.set("since", localMidnight(q.from));
-      if (q.to) params.set("until", localMidnight(q.to, 1));
+      const params = eventParams(q);
+      params.set("skip", String(q.skip));
+      params.set("limit", String(q.limit));
       return api.get<Page<AccessEventRow>>(`/access-history/events?${params.toString()}`);
     },
     placeholderData: keepPreviousData,

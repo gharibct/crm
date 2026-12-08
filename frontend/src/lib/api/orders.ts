@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 
 // Mirrors backend/app/schemas/order.py (Basic Customer Order Register).
 
@@ -117,3 +118,5 @@ export const useOrderStatus = () =>
   useInvalidating(({ id, ...p }: { id: string; status: OrderStatus; cancellation_reason?: string | null; completion_date?: string | null; variance_reason?: string | null }) =>
     api.post<Order>(`/orders/${id}/status`, p)
   );
+
+export const fetchAllOrders = (f: UrlFilter) => fetchAll<Order>("/orders", toQuery(f));

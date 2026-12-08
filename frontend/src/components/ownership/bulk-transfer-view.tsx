@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AlertTriangle, ArrowRightLeft, Lock } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { DateField } from "@/components/forms/date-field";
 import { EmptyState } from "@/components/forms/empty-state";
@@ -280,7 +281,24 @@ function RecordsCard({
             setTerm("");
           }}
         />
-        <SearchFilter aria-label={`Search ${plural}`} placeholder={`Search ${plural}…`} value={term} onChange={(e) => setTerm(e.target.value)} />
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchFilter aria-label={`Search ${plural}`} placeholder={`Search ${plural}…`} value={term} onChange={(e) => setTerm(e.target.value)} />
+          <ExportButton
+            title={`${data.from_user_name} ${plural}`}
+            columns={[
+              { header: "ID", value: (c: TransferCandidate) => c.code },
+              { header: OWNED_ENTITY_LABELS[tab].one, value: (c) => c.name },
+              { header: "Account", value: (c) => c.account_name },
+              { header: tab === "account" ? "Status" : "Stage", value: (c) => c.status },
+              { header: "Currency", value: (c) => c.currency },
+              { header: "Value", value: (c) => c.value, money: true },
+              { header: "Owner since", value: (c) => c.owner_since },
+              { header: "Cannot transfer because", value: (c) => c.blocked_reason },
+            ]}
+            rows={() => shown}
+            disabled={!shown.length}
+          />
+        </div>
       </div>
       {closed ? (
         <p className="mx-5 mt-3 flex items-center gap-2 text-xs text-ink-muted">

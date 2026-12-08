@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { Empty, Pager, Person, ROW, SortTh, TD, plural } from "@/components/shared/glass-kit";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
@@ -10,11 +11,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { ApiError } from "@/lib/api/client";
 import { todayIso } from "@/lib/api/config";
-import { recordHref, useTask, useTaskGroups, useTasks, useUpdateTask, type Task, type TaskSort } from "@/lib/api/engagement";
+import { fetchAllTasks, recordHref, useTask, useTaskGroups, useTasks, useUpdateTask, type Task, type TaskSort } from "@/lib/api/engagement";
 import { formatDayMonYear } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { useSession } from "@/stores/session";
+import { TASK_EXPORT_COLUMNS } from "./task-actions";
 import { TaskFormDrawer } from "./task-form-drawer";
 import { TaskStatusChip } from "./task-status-chip";
 
@@ -69,8 +71,11 @@ export function TaskTable({
   const closedCount = groups.data?.closed ?? 0;
 
   return (
-    <section aria-label="Tasks" className={cn("rounded-card border border-glass-line bg-glass-card pb-4 shadow-card backdrop-blur-[var(--blur-card)]", header && "pt-5 sm:pt-6")}>
-      {header ? <div className="mb-3 px-5 sm:px-6">{header}</div> : null}
+    <section aria-label="Tasks" className="rounded-card border border-glass-line bg-glass-card pt-4 pb-4 shadow-card backdrop-blur-[var(--blur-card)] sm:pt-5">
+      <div className="mb-3 flex flex-wrap items-start justify-end gap-3 px-5 sm:px-6">
+        {header ? <div className="min-w-0 flex-1">{header}</div> : null}
+        <ExportButton size="sm" title="Tasks" columns={TASK_EXPORT_COLUMNS} rows={() => fetchAllTasks(api)} disabled={!list.data?.total} />
+      </div>
       {list.isLoading ? (
         <LoadingState />
       ) : list.isError ? (

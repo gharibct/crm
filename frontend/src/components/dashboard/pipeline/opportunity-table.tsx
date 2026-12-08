@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import type { UrlFilter } from "@/hooks/use-url-filter";
-import { usePipelineOpportunities, type AttentionFlag, type DealRow, type PipelineSort } from "@/lib/api/analytics";
+import { fetchAllPipelineOpportunities, usePipelineOpportunities, type AttentionFlag, type DealRow, type PipelineSort } from "@/lib/api/analytics";
 import { opportunitiesHref } from "@/lib/api/opportunities";
+import type { ExportColumn } from "@/lib/export";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -32,6 +34,24 @@ export function flagText(flag: AttentionFlag, r: DealRow): [string, boolean] {
       return [`Open ${r.days_open} days`, false];
   }
 }
+
+const EXPORT_COLUMNS: ExportColumn<DealRow>[] = [
+  { header: "ID", value: (r) => r.code },
+  { header: "Legacy ID", value: (r) => r.legacy_code },
+  { header: "Opportunity", value: (r) => r.name },
+  { header: "Account", value: (r) => r.account_name },
+  { header: "Owner", value: (r) => r.owner_name },
+  { header: "Reporting manager", value: (r) => r.manager_name },
+  { header: "Stage", value: (r) => r.sub_stage_name },
+  { header: "Funnel code", value: (r) => r.funnel_code },
+  { header: "Forecast category", value: (r) => r.forecast_category },
+  { header: "Value (USD)", value: (r) => r.value, money: true },
+  { header: "Probability %", value: (r) => r.probability },
+  { header: "Weighted (USD)", value: (r) => r.weighted, money: true },
+  { header: "Expected close", value: (r) => r.expected_close_date },
+  { header: "Days in stage", value: (r) => r.days_in_stage },
+  { header: "Needs attention", value: (r) => r.attention_flags.map((f) => flagText(f, r)[0]).join("; ") },
+];
 
 const DEFAULT_DIR: Record<PipelineSort, "asc" | "desc"> = {
   name: "asc",
@@ -98,9 +118,17 @@ export function OpportunityTable({
           </h2>
           <p className="mt-1 text-xs text-ink-muted">{summary} · select a row to open the record</p>
         </div>
+        <ExportButton
+          size="sm"
+          className="ml-auto"
+          title={`${tabs.find(([key]) => key === tab)?.[1] ?? "Open"} opportunities`}
+          columns={EXPORT_COLUMNS}
+          rows={() => fetchAllPipelineOpportunities(filter, { attention: tab === "attn", long_open: tab === "long", sort })}
+          disabled={!q.data?.total}
+        />
         <Link
           href={opportunitiesHref(tabDrill[tab])}
-          className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-link hover:underline hover:underline-offset-3"
+          className="inline-flex items-center gap-1 text-sm font-medium text-link hover:underline hover:underline-offset-3"
         >
           Open in opportunities <ArrowRight className="size-4" aria-hidden />
         </Link>

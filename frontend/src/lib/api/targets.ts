@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 
 // Mirrors backend/app/schemas/target.py: one target per FY + month for exactly one dimension value
 // (a geography, region, salesperson or classification value); a quarter's target is the sum of its months
@@ -148,3 +149,10 @@ export const useSaveTargetPlan = () =>
   useInvalidating((p: PlanSave) =>
     api.put<{ changed: number }>("/targets/plan", p),
   );
+
+export function fetchAllPlanRows(q: Omit<PlanQuery, "skip" | "limit">) {
+  const p = new URLSearchParams({ fy_id: q.fy_id, dimension: q.dimension });
+  if (q.classification_id) p.set("classification_id", q.classification_id);
+  if (q.search) p.set("search", q.search);
+  return fetchAll<PlanRow>("/targets/plan", p);
+}

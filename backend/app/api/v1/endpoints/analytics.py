@@ -138,6 +138,14 @@ async def funnel_matrix(
     return await matrix_svc.build(db, await load_config(db), scope, f, p)
 
 
+def _with_legacy_id(columns, rows) -> list[tuple[str, str, str]]:
+    """Opportunity rows carry the Legacy ID in downloads only, beside the Opportunity ID; screens don't show it."""
+    out = list(columns)
+    if rows and "legacy_code" in rows[0]:
+        out.insert(1, ("legacy_code", "Legacy ID", "text"))
+    return out
+
+
 @router.get("/dashboards/funnel-matrix/export", dependencies=[Depends(require_permission("performance.view", "report.export"))])
 async def export_funnel_matrix(
     f: svc.DashFilters = Depends(svc.dash_filter_params),
@@ -148,8 +156,9 @@ async def export_funnel_matrix(
 ):
     m = await matrix_svc.build(db, await load_config(db), scope, f, p)
     title = "Funnel & Performance Matrix"
-    detail_headers = [f"{label} ({REPORTING_CURRENCY})" if kind == "money" else label for _, label, kind in matrix_svc.DETAIL_COLUMNS]
-    detail_rows = [[row.get(key) for key, _, _ in matrix_svc.DETAIL_COLUMNS] for row in m.detail]
+    columns = _with_legacy_id(matrix_svc.DETAIL_COLUMNS, m.detail)
+    detail_headers = [f"{label} ({REPORTING_CURRENCY})" if kind == "money" else label for _, label, kind in columns]
+    detail_rows = [[row.get(key) for key, _, _ in columns] for row in m.detail]
     if format_ == "csv":
         return csv_response(title, detail_headers, detail_rows)
     headers = ["Salesperson", "Funnel"]
@@ -165,7 +174,7 @@ async def export_funnel_matrix(
             line += [cell.count if cell else 0, cell.value if cell else 0]
         summary.append(line + [r.total.count, r.total.value])
     scope_note = f"{m.fy_label} · period by {m.grain} · {m.outcome} · {m.team} · {m.deal_count} deals"
-    detail_money = {i for i, (_, _, kind) in enumerate(matrix_svc.DETAIL_COLUMNS) if kind in ("money", "number")}
+    detail_money = {i for i, (_, _, kind) in enumerate(columns) if kind in ("money", "number")}
     return multi_sheet_response(title, [
         ("Summary", headers, summary, money, scope_note),
         ("Detail", detail_headers, detail_rows, detail_money, scope_note + (" (truncated)" if m.truncated else "")),
@@ -208,10 +217,11 @@ async def export_report(
     db: AsyncSession = Depends(get_db),
 ):
     result = await _run(db, scope, report_id, f, state, lead_status, classification_id)
-    headers = [f"{c.label} ({REPORTING_CURRENCY})" if c.kind == "money" else c.label for c in result.columns]
-    rows = [[row.get(c.key) for c in result.columns] for row in result.rows]
+    columns = _with_legacy_id([(c.key, c.label, c.kind) for c in result.columns], result.rows)
+    headers = [f"{label} ({REPORTING_CURRENCY})" if kind == "money" else label for _, label, kind in columns]
+    rows = [[row.get(key) for key, _, _ in columns] for row in result.rows]
     if format_ == "csv":
         return csv_response(result.title, headers, rows)
-    money = {i for i, c in enumerate(result.columns) if c.kind in ("money", "number")}
+    money = {i for i, (_, _, kind) in enumerate(columns) if kind in ("money", "number")}
     subtitle = f"{result.period_label} · {result.description}" + (" (truncated)" if result.truncated else "")
     return workbook_response(result.title, headers, rows, subtitle=subtitle, money_columns=money)

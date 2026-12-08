@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Search } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { SortTh, TD } from "@/components/shared/glass-kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -48,6 +49,21 @@ export function OwnerListDialog({
             see their deals.
           </DialogDescription>
         </DialogHeader>
+        <ExportButton
+          size="sm"
+          className="mx-6 self-end"
+          title="Open pipeline by sales owner"
+          columns={[
+            { header: "#", value: (r: (typeof rows)[number]) => r.rank },
+            { header: "Sales owner", value: (r) => r.b.label },
+            { header: "Deals", value: (r) => r.b.count },
+            { header: "Open value (USD)", value: (r) => r.b.value, money: true },
+            { header: "Weighted (USD)", value: (r) => r.b.weighted, money: true },
+            { header: "Share %", value: (r) => (total ? Math.round((r.b.value / total) * 100) : 0) },
+          ]}
+          rows={() => rows}
+          disabled={!rows.length}
+        />
         <div className="relative mx-6">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-field-placeholder" />
           <Input aria-label="Search sales owners" placeholder="Search owners…" className="h-9 pl-9" value={q} onChange={(e) => setQ(e.target.value)} />

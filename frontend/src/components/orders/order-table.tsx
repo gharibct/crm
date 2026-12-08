@@ -5,6 +5,7 @@ import * as React from "react";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { todayIso } from "@/lib/api/config";
 import type { Order } from "@/lib/api/orders";
+import type { ExportColumn } from "@/lib/export";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,22 @@ export function vsWon(o: Order): { label: string; title: string; off: boolean } 
   const reason = o.variance_reason ? ` Reason: ${o.variance_reason}` : "";
   return { label: pct, title: `${gap > 0 ? "+" : "−"}${formatMoney(Math.abs(gap), o.currency)} against ${formatMoney(o.won_value, o.won_currency)} won.${reason}`, off: true };
 }
+
+export const ORDER_EXPORT_COLUMNS: ExportColumn<Order>[] = [
+  { header: "Order", value: (o) => o.code },
+  { header: "Account", value: (o) => o.account_name },
+  { header: "Opportunity ID", value: (o) => o.opportunity_code },
+  { header: "Opportunity", value: (o) => o.opportunity_name },
+  { header: "Owner", value: (o) => o.salesperson_name },
+  { header: "PO", value: (o) => o.customer_reference },
+  { header: "Order date", value: (o) => o.order_date },
+  { header: "Currency", value: (o) => o.currency },
+  { header: "Order value", value: (o) => o.order_value, money: true },
+  { header: "Order value (USD)", value: (o) => o.order_value_usd, money: true },
+  { header: "vs won value", value: (o) => vsWon(o).label },
+  { header: "Status", value: (o) => o.status },
+  { header: "Type", value: (o) => o.order_type },
+];
 
 export const isFutureDate = (iso: string | null | undefined) => !!iso && iso > todayIso();
 

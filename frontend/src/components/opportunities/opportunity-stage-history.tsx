@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { SegmentFilter } from "@/components/forms/filter-toolbar";
 import { SortTh, TD } from "@/components/shared/glass-kit";
 import { LoadingState } from "@/components/shared/page-shell";
@@ -184,6 +185,23 @@ function Road({ rows, journey }: { rows: HistoryRow[]; journey: Journey }) {
 function HistoryTable({ rows, journey }: { rows: HistoryRow[]; journey: Journey }) {
   return (
     <div className="-mx-5 overflow-x-auto sm:-mx-6">
+      <div className="flex justify-end px-5 pb-2 sm:px-6">
+        <ExportButton
+          size="sm"
+          title="Opportunity stage history"
+          columns={[
+            { header: "Stage", value: (h: HistoryRow) => h.to_sub_stage },
+            { header: "Funnel code", value: (h) => h.to_funnel_code },
+            { header: "Entered", value: (h) => h.effective_date },
+            { header: "Days in stage", value: (h) => h.days_in_stage },
+            { header: "Probability %", value: (h) => h.probability },
+            { header: "Moved back", value: (h) => (h.is_backward ? "Yes" : "No") },
+            { header: "Changed by", value: (h) => h.changed_by_name },
+            { header: "Remarks", value: (h) => h.remarks },
+          ]}
+          rows={() => rows}
+        />
+      </div>
       <table className="w-full min-w-[760px] table-fixed border-collapse text-sm">
         <colgroup>
           <col className="w-[5%]" />

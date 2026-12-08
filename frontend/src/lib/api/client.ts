@@ -117,10 +117,11 @@ async function postForm<T>(path: string, formData: FormData): Promise<T> {
 // For file downloads (document-processing) — a plain <a href> can't attach
 // the X-API-Key header this backend requires on every route, so downloads
 // fetch a Blob here and the caller turns it into a synthetic anchor click.
-async function getBlob(path: string): Promise<Blob> {
+async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
   const res = await fetch(`${BASE_URL}${path}`, {
+    ...init,
     credentials: "include",
-    headers: { "X-API-Key": API_KEY },
+    headers: { "X-API-Key": API_KEY, ...init?.headers },
   });
 
   if (res.status === 401) handleUnauthorized();
@@ -144,7 +145,10 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: "PATCH", body: body === undefined ? undefined : JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
-  getBlob: (path: string) => getBlob(path),
+  getBlob: (path: string) => requestBlob(path),
+  /** A file built from a JSON body (the grid export). */
+  postBlob: (path: string, body: unknown) =>
+    requestBlob(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
 };
 
 export type Page<T> = {

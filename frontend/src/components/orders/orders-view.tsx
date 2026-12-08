@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
+import { ExportButton, GRID_EXPORT_BAR_PX, GridExportBar } from "@/components/forms/export-button";
 import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
 import { GatedButton } from "@/components/forms/gated-button";
 import { PaginationBar } from "@/components/forms/pagination-bar";
@@ -12,12 +13,12 @@ import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import { useUrlFilter } from "@/hooks/use-url-filter";
 import { periodOptions, useConfig } from "@/lib/api/config";
-import { useOrder, useOrderSummary, useOrders, type Order, type OrderStatus } from "@/lib/api/orders";
+import { fetchAllOrders, useOrder, useOrderSummary, useOrders, type Order, type OrderStatus } from "@/lib/api/orders";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useCan } from "@/stores/session";
 import { OrderFormDrawer } from "./order-form-drawer";
-import { OrderTable } from "./order-table";
+import { ORDER_EXPORT_COLUMNS, OrderTable } from "./order-table";
 
 // /orders (design-ideas/customers/Orders.dc.html, REVIEW items 29-34): a strip of drafts waiting for
 // a PO, status tabs, the current orders with Owner and "vs won value" and a totals row, and the
@@ -32,7 +33,7 @@ const TABS: { value: "" | OrderStatus; label: string; key: "all" | OrderStatus }
 ];
 
 export function OrdersView() {
-  const PAGE = useFitPageSize(56);
+  const PAGE = useFitPageSize(56, { extra: GRID_EXPORT_BAR_PX });
   const HISTORY_PAGE = PAGE;
   const cfg = useConfig().data;
   const { filter, setFilter, patch } = useUrlFilter();
@@ -69,13 +70,22 @@ export function OrdersView() {
       title="Customer orders"
       subtitle="A draft order is created when an opportunity is won. Confirming it with the customer's PO counts it in customer value."
       actions={
-        <GatedButton
-          size="lg"
-          reason={canRegister ? null : "Only an order maintainer can register historical orders"}
-          onClick={() => setRegistering(true)}
-        >
-          <Plus className="size-4" /> Register historical order
-        </GatedButton>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExportButton
+            size="lg"
+            title="Customer orders"
+            columns={ORDER_EXPORT_COLUMNS}
+            rows={() => fetchAllOrders({ ...shared, status, order_type: "Current" })}
+            disabled={!list.data?.total}
+          />
+          <GatedButton
+            size="lg"
+            reason={canRegister ? null : "Only an order maintainer can register historical orders"}
+            onClick={() => setRegistering(true)}
+          >
+            <Plus className="size-4" /> Register historical order
+          </GatedButton>
+        </div>
       }
     >
       {s && s.drafts_count > 0 ? (
@@ -155,6 +165,11 @@ export function OrdersView() {
         <EmptyState>{filtered || status ? "No orders match these filters." : "No customer orders yet. Draft orders arrive when an opportunity is Closed Won."}</EmptyState>
       ) : (
         <section aria-label="Orders" className="overflow-hidden rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">
+          <GridExportBar
+            title="Customer orders"
+            columns={ORDER_EXPORT_COLUMNS}
+            rows={() => fetchAllOrders({ ...shared, status, order_type: "Current" })}
+          />
           <OrderTable
             items={list.data.items}
             onOpen={setSelected}
@@ -199,6 +214,14 @@ export function OrdersView() {
             <div className="px-4 pb-4"><EmptyState>No historical orders.</EmptyState></div>
           ) : (
             <div className="border-t border-line-soft">
+              <div className="flex justify-end px-4 py-2">
+                <ExportButton
+                  size="sm"
+                  title="Historical orders"
+                  columns={ORDER_EXPORT_COLUMNS}
+                  rows={() => fetchAllOrders({ ...shared, order_type: "Historical" })}
+                />
+              </div>
               <OrderTable items={history.data.items} onOpen={setSelected} />
               <div className="border-t border-line-soft px-4 py-1">
                 <PaginationBar skip={historySkip} limit={HISTORY_PAGE} total={history.data.total} onPageChange={setHistorySkip} />

@@ -37,7 +37,7 @@ Salesforce Ids and reasons, never customer data.
 | Account Status | always Approved; Strategic off; Lifecycle / Engagement derived |
 | Contact | FirstName, LastName, Title, Email, MobilePhone, Phone, Department (to the DEPARTMENT list, original in remarks) |
 | Opportunity stage | Opportunity Identification, Client Meeting and Services Scope Discussion (to Client Meeting / Scope Discussion), Product Demo / Whitepaper presentation (to Solution Development), Proposal Preparation, Proposal Submission, Commercials Negotiation, Contract Finalization, Closed Won, Contract Extension (to Closed Won – Extension) |
-| Opportunity | Name, Amount, CloseDate, Type (to Business Category), LeadSource, Description, NextStep, SRSBU__c (to SBU) |
+| Opportunity | Opportunity_number_new__c (to Legacy ID), Name, Amount, CloseDate, Type (to Business Category), LeadSource, Description, NextStep, SRSBU__c (to SBU) |
 | Lead stage | Qualified to Qualified; Active Dialog and "Interested ..." to Qualification; every other first-touch status (and its typos) to Active Dialogue |
 | Lead | name "Company – Business Unit", Business_Unit__c (to SBU), Lead_Type__c, LeadSource, description plus the lead's contact person |
 | Probability | the sub-stage default (no override) |

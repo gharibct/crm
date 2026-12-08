@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     attachments,
     config,
     engagement,
+    exports,
     history,
     home,
     leads,
@@ -42,3 +43,4 @@ api_router.include_router(analytics.router)
 api_router.include_router(history.router)
 api_router.include_router(home.router)
 api_router.include_router(attachments.router)
+api_router.include_router(exports.router)

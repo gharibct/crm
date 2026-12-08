@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Lock, Pencil, Plus, Trash2 } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { ChoiceChips } from "@/components/forms/choice-chips";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { EmptyState } from "@/components/forms/empty-state";
@@ -131,9 +132,27 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
       title="Revenue"
       note="Revenue projection by financial-year month or quarter, for a line or the whole opportunity. The total always equals the estimated value: the system generated row takes up what your rows don't cover."
       action={
-        <GatedButton reason={lockReason} variant="outline" className="h-8" onClick={() => setEditing("new")}>
-          {lockReason ? <Lock className="size-3.5" /> : <Plus className="size-3.5" />} Add revenue
-        </GatedButton>
+        <div className="flex gap-2">
+          <ExportButton
+            size="sm"
+            title={`${si.code} revenue`}
+            columns={[
+              { header: "Line", value: (x: RevenueRow) => x.line_number ?? "All" },
+              { header: "Revenue", value: (x) => x.description },
+              { header: "Type", value: (x) => x.revenue_type },
+              { header: "Period", value: (x) => x.period_label },
+              { header: "Financial year", value: (x) => x.fy_label },
+              { header: "Status", value: (x) => x.status },
+              { header: `Value (${si.currency})`, value: (x) => x.amount, money: true },
+              { header: "Remarks", value: (x) => x.remarks },
+            ]}
+            rows={() => r.items}
+            disabled={!r.items.length}
+          />
+          <GatedButton reason={lockReason} variant="outline" className="h-8" onClick={() => setEditing("new")}>
+            {lockReason ? <Lock className="size-3.5" /> : <Plus className="size-3.5" />} Add revenue
+          </GatedButton>
+        </div>
       }
     >
       {r.items.length === 0 ? (
@@ -398,9 +417,26 @@ export function SaleItemsTab({ si, lockReason }: { si: Opportunity; lockReason: 
       title="Sale Items"
       note="What is actually delivered as per the order, from L1 (Commit) onwards."
       action={
-        <GatedButton reason={reason} variant="outline" className="h-8" onClick={() => setEditing("new")}>
-          {reason ? <Lock className="size-3.5" /> : <Plus className="size-3.5" />} Add sale item
-        </GatedButton>
+        <div className="flex gap-2">
+          <ExportButton
+            size="sm"
+            title={`${si.code} sale items`}
+            columns={[
+              { header: "#", value: (x: SaleItem) => x.sr_no },
+              { header: "Opportunity line", value: (x) => lineLabel(lines.data ?? [], x.line_item_id) },
+              { header: "Item type", value: (x) => x.item_type },
+              { header: "Qty", value: (x) => x.quantity },
+              { header: `Price (${si.currency})`, value: (x) => x.unit_price, money: true },
+              { header: `Value (${si.currency})`, value: (x) => x.value, money: true },
+              { header: "Remarks", value: (x) => x.remarks },
+            ]}
+            rows={() => s.items}
+            disabled={!s.items.length}
+          />
+          <GatedButton reason={reason} variant="outline" className="h-8" onClick={() => setEditing("new")}>
+            {reason ? <Lock className="size-3.5" /> : <Plus className="size-3.5" />} Add sale item
+          </GatedButton>
+        </div>
       }
     >
       {s.items.length === 0 ? (

@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 import type { Lead } from "./leads";
 import type { Opportunity } from "./opportunities";
 
@@ -307,3 +308,6 @@ export function duplicatesOf(detail: unknown): Duplicate[] {
   if (detail && typeof detail === "object" && "duplicates" in detail) return (detail as { duplicates: Duplicate[] }).duplicates;
   return [];
 }
+
+export const fetchAllAccounts = (f: UrlFilter) => fetchAll<Account>("/accounts", toQuery(f));
+export const fetchAllContacts = (f: UrlFilter) => fetchAll<Contact>("/contacts", toQuery(f));

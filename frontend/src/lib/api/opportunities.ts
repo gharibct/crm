@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { downloadFile } from "@/lib/download";
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 import type { FunnelCode, StageType } from "./config";
 
 // Mirrors backend/app/schemas/opportunity.py and schemas/sales.py. Leads are a separate module (lib/api/leads.ts,
@@ -437,3 +438,9 @@ export const useSaveOpportunityContacts = () =>
     api.put<OpportunityContact[]>(`/opportunities/${id}/contacts`, contacts.map((c) => ({ contact_id: c.contact_id, role_ids: c.role_ids })))
   );
 export const useDeleteOpportunity = () => useInvalidating((id: string) => api.delete<void>(`/opportunities/${id}`));
+
+export const fetchAllOpportunities = (f: UrlFilter, sort: string) => {
+  const p = toQuery(f, ["view", "open", "tab", "sort"]);
+  p.set("sort", sort);
+  return fetchAll<Opportunity>("/opportunities", p);
+};

@@ -172,6 +172,9 @@ export function OpportunitiesView() {
                 </button>
               ) : null}
               <span className="flex-1" />
+              <Button variant="outline" size="sm" onClick={exportXlsx} disabled={!list.data?.total}>
+                <Download className="size-4" /> Export to Excel
+              </Button>
               <SegmentFilter<View>
                 label="View"
                 value={view}

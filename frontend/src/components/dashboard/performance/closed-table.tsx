@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import type { UrlFilter } from "@/hooks/use-url-filter";
-import { usePerformanceClosed, type ClosedOutcome, type ClosedRow, type ClosedSort, type PeriodBucket } from "@/lib/api/analytics";
+import { fetchAllPerformanceClosed, usePerformanceClosed, type ClosedOutcome, type ClosedRow, type ClosedSort, type PeriodBucket } from "@/lib/api/analytics";
 import { opportunitiesHref } from "@/lib/api/opportunities";
+import type { ExportColumn } from "@/lib/export";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -40,6 +42,20 @@ export function ResultCell({ r }: { r: ClosedRow }) {
     </>
   );
 }
+
+const exportColumns = (quarters: PeriodBucket[]): ExportColumn<ClosedRow>[] => [
+  { header: "ID", value: (r) => r.code },
+  { header: "Legacy ID", value: (r) => r.legacy_code },
+  { header: "Opportunity", value: (r) => r.name },
+  { header: "Account", value: (r) => r.account_name },
+  { header: "Owner", value: (r) => r.owner_name },
+  { header: "Reporting manager", value: (r) => r.manager_name },
+  { header: "Result", value: (r) => (r.outcome === "won" ? "Won" : "Lost") },
+  { header: "Loss reason", value: (r) => r.loss_reason },
+  { header: "Value (USD)", value: (r) => r.value, money: true },
+  { header: "Closed", value: (r) => r.actual_close_date },
+  { header: "Quarter", value: (r) => quarterOf(r.actual_close_date, quarters) },
+];
 
 /** Zone 4: the closed records behind every number above; tabs, sortable headers, server-side paging. */
 export function ClosedTable({
@@ -89,9 +105,17 @@ export function ClosedTable({
           </h2>
           <p className="mt-1 text-xs text-ink-muted">{summary} · select a row to open the record</p>
         </div>
+        <ExportButton
+          size="sm"
+          className="ml-auto"
+          title={tab === "all" ? "Closed opportunities" : `Closed ${tab} opportunities`}
+          columns={exportColumns(quarters)}
+          rows={() => fetchAllPerformanceClosed(filter, { outcome: tab === "all" ? undefined : tab, sort })}
+          disabled={!q.data?.total}
+        />
         <Link
           href={opportunitiesHref(tabDrill[tab])}
-          className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-link hover:underline hover:underline-offset-3"
+          className="inline-flex items-center gap-1 text-sm font-medium text-link hover:underline hover:underline-offset-3"
         >
           Open in opportunities <ArrowRight className="size-4" aria-hidden />
         </Link>

@@ -161,6 +161,9 @@ export function LeadsView() {
               {summary.data ? ` · ${formatMoney(summary.data.total.value_usd)} indicative` : ""}
             </span>
           ) : null}
+          <Button variant="outline" size="sm" onClick={download} disabled={!list.data?.total}>
+            <Download className="size-4" /> Export to Excel
+          </Button>
         </div>
 
         {list.isLoading ? (

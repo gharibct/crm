@@ -2,6 +2,7 @@ import * as React from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 
 export type Role = { id: string; code: string; name: string; description: string | null; is_active: boolean };
 
@@ -57,15 +58,24 @@ export type UserQuery = {
 };
 
 // Admin list view: server-side search / role / active filter and paging.
+function userParams(q: Omit<UserQuery, "skip" | "limit">): URLSearchParams {
+  const params = new URLSearchParams();
+  if (q.search?.trim()) params.set("search", q.search.trim());
+  if (q.roleCode) params.set("role_code", q.roleCode);
+  if (q.active) params.set("is_active", q.active);
+  return params;
+}
+
+export const fetchAllUsers = (q: Omit<UserQuery, "skip" | "limit">) => fetchAll<User>("/users", userParams(q));
+
 export function useUsers(q: UserQuery) {
   const search = q.search?.trim() ?? "";
   return useQuery({
     queryKey: ["users", "list", search, q.roleCode ?? "", q.active ?? "", q.skip, q.limit] as const,
     queryFn: () => {
-      const params = new URLSearchParams({ skip: String(q.skip), limit: String(q.limit) });
-      if (search) params.set("search", search);
-      if (q.roleCode) params.set("role_code", q.roleCode);
-      if (q.active) params.set("is_active", q.active);
+      const params = userParams(q);
+      params.set("skip", String(q.skip));
+      params.set("limit", String(q.limit));
       return api.get<Page<User>>(`/users?${params.toString()}`);
     },
     placeholderData: keepPreviousData,

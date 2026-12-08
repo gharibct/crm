@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ArrowDown, ArrowUp, Pencil, Plus, Search } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { FormDrawer, useDrawerSave, useRequired } from "@/components/forms/form-drawer";
 import { Field } from "@/components/forms/form-primitives";
 import { Section } from "@/components/forms/form-section";
@@ -119,6 +120,7 @@ function EditButton({ label, onClick }: { label: string; onClick: () => void }) 
 }
 
 const statusCell = (active: boolean) => <StatusBadge value={active ? "Active" : "Inactive"} />;
+const activeText = (active: boolean) => (active ? "Active" : "Inactive");
 const nameCell = (name: string, active: boolean, title?: string | null) => (
   <span className={cn("block truncate", active ? "text-ink" : "text-ink-muted")} title={title ?? undefined}>
     {name}
@@ -223,9 +225,25 @@ function StageDetail({ cfg, status }: { cfg: ConfigBundle; status: MainStatus })
           : "Default probabilities apply on the next stage change."
       }
       actions={
-        <Button size="sm" onClick={() => setEditing("new")}>
-          <Plus className="size-3.5" /> Add sub-stage
-        </Button>
+        <div className="flex gap-2">
+          <ExportButton
+            size="sm"
+            title={`${status} sub-stages`}
+            columns={[
+              { header: "Sub-Stage", value: (s: SubStage) => s.name },
+              { header: "Default probability %", value: (s) => s.probability },
+              { header: "Funnel code", value: (s) => s.funnel_code },
+              { header: "Mandatory from here", value: (s) => MANDATORY_FLAGS.filter(([k]) => s[k]).map(([, l]) => l).join(", ") },
+              { header: "Suggested activity purpose", value: (s) => (s.activity_purpose_id ? lookupLabel(cfg, s.activity_purpose_id) : "") },
+              { header: "Status", value: (s) => activeText(s.is_active) },
+            ]}
+            rows={() => stages}
+            disabled={!stages.length}
+          />
+          <Button size="sm" onClick={() => setEditing("new")}>
+            <Plus className="size-3.5" /> Add sub-stage
+          </Button>
+        </div>
       }
       bodyClassName="p-0"
     >
@@ -431,6 +449,20 @@ function ListDetailCard({ cfg, category }: { cfg: ConfigBundle; category: Lookup
     <Card
       title={label}
       subtitle={[LIST_NOTES[category], `${all.filter((l) => l.is_active).length} active of ${all.length}`].filter(Boolean).join(" · ")}
+      actions={
+        <ExportButton
+          size="sm"
+          title={label}
+          columns={[
+            { header: "Label", value: (l: Lookup) => l.label },
+            { header: "Description", value: (l) => l.description },
+            ...(flag ? [{ header: flag.header, value: (l: Lookup) => (l[flag.key] ? "Yes" : "No") }] : []),
+            { header: "Status", value: (l) => activeText(l.is_active) },
+          ]}
+          rows={() => rows}
+          disabled={!rows.length}
+        />
+      }
       bodyClassName="p-0"
     >
       <SearchStatusToolbar
@@ -519,9 +551,24 @@ function Years({ cfg }: { cfg: ConfigBundle }) {
       title="Financial years"
       subtitle="Quarters are four consecutive three-month periods from the start date. The current year drives dashboards and targets."
       actions={
-        <Button size="sm" onClick={() => setEditing("new")}>
-          <Plus className="size-3.5" /> Add financial year
-        </Button>
+        <div className="flex gap-2">
+          <ExportButton
+            size="sm"
+            title="Financial years"
+            columns={[
+              { header: "Label", value: (y: FinancialYear) => y.label },
+              { header: "Start", value: (y) => y.start_date },
+              { header: "End", value: (y) => y.end_date },
+              { header: "Status", value: (y) => activeText(y.is_active) },
+              { header: "Current", value: (y) => (cfg.settings.current_fy_id === y.id ? "Yes" : "No") },
+            ]}
+            rows={() => cfg.financial_years}
+            disabled={!cfg.financial_years.length}
+          />
+          <Button size="sm" onClick={() => setEditing("new")}>
+            <Plus className="size-3.5" /> Add financial year
+          </Button>
+        </div>
       }
       bodyClassName="p-0"
     >
@@ -640,9 +687,23 @@ function Settings({ cfg }: { cfg: ConfigBundle }) {
         title="Currencies & exchange rates"
         subtitle={`All dashboard, report, target and Customer Value figures are in ${s.reporting_currency}. Rate = USD per 1 unit.`}
         actions={
-          <Button size="sm" onClick={() => setEditing("new")}>
-            <Plus className="size-3.5" /> Add currency
-          </Button>
+          <div className="flex gap-2">
+            <ExportButton
+              size="sm"
+              title="Currencies"
+              columns={[
+                { header: "Code", value: (c: Currency) => c.code },
+                { header: "Symbol", value: (c) => c.symbol },
+                { header: "USD per unit", value: (c) => c.rate_to_usd },
+                { header: "Status", value: (c) => activeText(c.is_active) },
+              ]}
+              rows={() => cfg.currencies}
+              disabled={!cfg.currencies.length}
+            />
+            <Button size="sm" onClick={() => setEditing("new")}>
+              <Plus className="size-3.5" /> Add currency
+            </Button>
+          </div>
         }
         bodyClassName="p-0"
       >

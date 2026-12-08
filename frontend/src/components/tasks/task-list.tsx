@@ -4,6 +4,7 @@ import * as React from "react";
 import { Pencil, Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
+import { ExportButton } from "@/components/forms/export-button";
 import { GatedButton } from "@/components/forms/gated-button";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { StatusBadge } from "@/components/forms/status-badge";
@@ -12,10 +13,10 @@ import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
 import { useFitPageSize } from "@/hooks/use-fit-page-size";
 import type { UrlFilter } from "@/hooks/use-url-filter";
-import { useTask, useTasks, type Task } from "@/lib/api/engagement";
+import { fetchAllTasks, useTask, useTasks, type Task } from "@/lib/api/engagement";
 import { formatDayMonYear } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
-import { taskEditBlock } from "./task-actions";
+import { TASK_EXPORT_COLUMNS, taskEditBlock } from "./task-actions";
 import { TaskFormDrawer, type TaskPreset } from "./task-form-drawer";
 
 /** Task list for any filter; overdue tasks are highlighted. `openId` opens one directly (notification links). */
@@ -31,13 +32,14 @@ export function TaskList({ filter, preset, canCreate = true, openId }: { filter:
 
   return (
     <div>
-      {canCreate ? (
-        <div className="mb-3 flex justify-end">
+      <div className="mb-3 flex justify-end gap-2">
+        <ExportButton size="sm" title="Tasks" columns={TASK_EXPORT_COLUMNS} rows={() => fetchAllTasks(filter)} disabled={!list.data?.total} />
+        {canCreate ? (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus className="size-3.5" /> New task
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {list.isLoading ? (
         <LoadingState />
       ) : list.isError ? (

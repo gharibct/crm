@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Pencil, Plus } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { FilterToolbar, SearchFilter, SegmentFilter, SelectFilter, alwaysShownChip, type FilterChip } from "@/components/forms/filter-toolbar";
 import { GatedButton } from "@/components/forms/gated-button";
 import { Empty, Pager, ROW, SortTh, TD } from "@/components/shared/glass-kit";
@@ -14,8 +15,9 @@ import { DashboardHeader } from "@/components/shared/page-header";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useFitPageSizeBelow } from "@/hooks/use-fit-page-size";
 import { FILTER_ALL, useUrlFilter, withoutAll, type UrlFilter } from "@/hooks/use-url-filter";
-import { ACCOUNT_STATUSES, LIFECYCLE_STATUSES, useContactSummary, useContacts, type Contact, type ContactSummary } from "@/lib/api/accounts";
+import { ACCOUNT_STATUSES, LIFECYCLE_STATUSES, fetchAllContacts, useContactSummary, useContacts, type Contact, type ContactSummary } from "@/lib/api/accounts";
 import { lookupsOf, useConfig, type Lookup } from "@/lib/api/config";
+import type { ExportColumn } from "@/lib/export";
 import { cn } from "@/lib/utils";
 import { useCan } from "@/stores/session";
 import { CHIP, ContactLine, ContactStatusChip, RoleChip } from "./contact-parts";
@@ -27,6 +29,21 @@ import { CHIP, ContactLine, ContactStatusChip, RoleChip } from "./contact-parts"
 // KPI tiles over the list (like Accounts) filter by key-role holders, people with no role, and accounts with no
 // decision maker; the view switch sits at the right of the "Showing:" line.
 // The name opens the contact record; no side panel.
+
+const EXPORT_COLUMNS: ExportColumn<Contact>[] = [
+  { header: "ID", value: (c) => c.code },
+  { header: "First name", value: (c) => c.first_name },
+  { header: "Last name", value: (c) => c.last_name },
+  { header: "Account", value: (c) => c.account_name },
+  { header: "Account status", value: (c) => c.account_status },
+  { header: "Designation", value: (c) => c.designation },
+  { header: "Department", value: (c) => c.department },
+  { header: "Role", value: (c) => c.account_role },
+  { header: "Email", value: (c) => c.email },
+  { header: "Mobile", value: (c) => c.mobile },
+  { header: "Office phone", value: (c) => c.office_phone },
+  { header: "Contact status", value: (c) => c.status },
+];
 
 type View = "list" | "account";
 // The list opens on contacts at Active (engaged) accounts; the other status filters start at All. "all" is the
@@ -130,9 +147,17 @@ export function ContactsView() {
           eyebrow="Contacts"
           meta="People at customer and prospect accounts, one account each."
           actions={
-            <GatedButton reason={canSell ? null : "Your role doesn't add contacts"} onClick={() => router.push("/contacts/new?from=contacts")}>
-              <Plus className="size-4" /> New contact
-            </GatedButton>
+            <>
+              <ExportButton
+                title="Contacts"
+                columns={EXPORT_COLUMNS}
+                rows={() => fetchAllContacts(view === "account" ? { ...serverFilter, group_by_account: "true" } : serverFilter)}
+                disabled={!total}
+              />
+              <GatedButton reason={canSell ? null : "Your role doesn't add contacts"} onClick={() => router.push("/contacts/new?from=contacts")}>
+                <Plus className="size-4" /> New contact
+              </GatedButton>
+            </>
           }
         />
 
@@ -141,15 +166,24 @@ export function ContactsView() {
           onReset={reset}
           chips={chips}
           chipsAside={
-            <SegmentFilter<View>
-              label="View"
-              value={view}
-              onChange={(v) => change({ view: v === "list" ? "list" : "" })}
-              options={[
-                { value: "account", label: "By account" },
-                { value: "list", label: "List" },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <ExportButton
+                size="sm"
+                title="Contacts"
+                columns={EXPORT_COLUMNS}
+                rows={() => fetchAllContacts(view === "account" ? { ...serverFilter, group_by_account: "true" } : serverFilter)}
+                disabled={!total}
+              />
+              <SegmentFilter<View>
+                label="View"
+                value={view}
+                onChange={(v) => change({ view: v === "list" ? "list" : "" })}
+                options={[
+                  { value: "account", label: "By account" },
+                  { value: "list", label: "List" },
+                ]}
+              />
+            </div>
           }
         >
           <SearchFilter
@@ -477,7 +511,15 @@ export function AccountContactsCard({ accountId, addReason, onAdd }: { accountId
           <h2 className="text-md font-semibold text-ink">Contacts</h2>
           <p className="mt-1 text-xs text-ink-muted">People at this account; each contact belongs to this account only</p>
         </div>
-        <GatedButton reason={addReason} variant="outline" className="ml-auto h-8" onClick={onAdd}>
+        <ExportButton
+          title="Account contacts"
+          columns={EXPORT_COLUMNS}
+          rows={() => fetchAllContacts({ account_id: accountId })}
+          disabled={!list.data?.total}
+          size="sm"
+          className="ml-auto"
+        />
+        <GatedButton reason={addReason} variant="outline" className="h-8" onClick={onAdd}>
           <Plus className="size-3.5" /> Add contact
         </GatedButton>
       </div>

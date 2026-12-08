@@ -529,7 +529,7 @@ async def test_report_exports_as_csv_with_a_plain_header_row(head, seller, seede
     assert resp.headers["content-disposition"].endswith('.csv"')
     text = resp.content.decode("utf-8-sig")
     lines = text.strip().splitlines()
-    assert lines[0].startswith("Opportunity ID,Name,Account") and "Value (USD)" in lines[0]
+    assert lines[0].startswith("Opportunity ID,Legacy ID,Name,Account") and "Value (USD)" in lines[0]
     assert len(lines) == 1 + (await head.get(f"{API}/reports/open-pipeline")).json()["kpis"][0]["value"]
     assert (await head.get(f"{API}/reports/open-pipeline/export", params={"format": "pdf"})).status_code == 422
 

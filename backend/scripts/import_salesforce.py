@@ -875,6 +875,7 @@ class Importer:
                 business_category=self.lookup(LookupCategory.BUSINESS_CATEGORY, category) if category else None,
                 description=desc, bant_need=clip(desc, 500) or "Imported from Salesforce", next_step=s(row, "NextStep"),
             )
+            si.legacy_code = s(row, "Opportunity_number_new__c") or None  # the number users know from Salesforce
             if lost:
                 si.loss_reason_id = self.lookup(LookupCategory.LOSS_REASON, reason_label(s(row, "Lost_Reason__c"), s(row, "Hold_Lost_Reason__c")))
                 competitor = self.sf_account_names.get(s(row, "LOST_TO_COMPETITOR__c"))

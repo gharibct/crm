@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { EmptyState } from "@/components/forms/empty-state";
+import { ExportButton, GRID_EXPORT_BAR_PX, GridExportBar } from "@/components/forms/export-button";
 import { FilterToolbar, SearchFilter, SelectFilter } from "@/components/forms/filter-toolbar";
 import { RegisterTable, type RegisterColumn } from "@/components/forms/register-table";
 import { ResourcePicker } from "@/components/forms/resource-picker";
@@ -20,12 +21,15 @@ import {
   type AccessEvent,
   type AccessEventRow,
   type UserAccess,
+  fetchAllAccessEvents,
+  fetchAllUserAccess,
   useAccessEvents,
   useAccessSummary,
   useUserAccess,
 } from "@/lib/api/access-history";
 import { useRoles } from "@/lib/api/users";
 import { formatDateTime, formatTimeAgo, isoDaysFromToday } from "@/lib/format-date";
+import type { ExportColumn } from "@/lib/export";
 import { roleDisplayName } from "@/lib/role-labels";
 import { useCan } from "@/stores/session";
 
@@ -98,6 +102,23 @@ function lastActive(u: UserAccess): string | null {
   return u.last_seen_at ?? u.last_login_at;
 }
 
+const USER_EXPORT_COLUMNS: ExportColumn<UserAccess>[] = [
+  { header: "Name", value: (u) => u.full_name },
+  { header: "Email", value: (u) => u.email },
+  { header: "Username", value: (u) => u.ldap_username },
+  { header: "Role", value: (u) => u.role_name },
+  { header: "Status", value: (u) => (u.is_active ? "Active" : "Inactive") },
+  {
+    header: "Last active",
+    value: (u) => {
+      const t = lastActive(u);
+      return t ? formatDateTime(t) : "Never";
+    },
+  },
+  { header: "Last sign-in", value: (u) => (u.last_login_at ? formatDateTime(u.last_login_at) : "Never") },
+  { header: "Sign-ins (30 days)", value: (u) => u.sign_ins_30d },
+];
+
 function UsersTab({
   activity,
   onActivity,
@@ -112,7 +133,7 @@ function UsersTab({
   const [active, setActive] = React.useState<"true" | "false" | "">("true");
   const [skip, setSkip] = React.useState(0);
   const debounced = useDebouncedValue(search, 300);
-  const limit = useFitPageSize(60);
+  const limit = useFitPageSize(60, { extra: GRID_EXPORT_BAR_PX });
   const roles = useRoles();
   const query = useUserAccess({ search: debounced, roleCode, active, activity, skip, limit });
   const items = query.data?.items ?? [];
@@ -148,7 +169,18 @@ function UsersTab({
 
   return (
     <>
-      <FilterToolbar active={filtered} onReset={reset}>
+      <FilterToolbar
+        active={filtered}
+        onReset={reset}
+        actions={
+          <ExportButton
+            title="Last access by user"
+            columns={USER_EXPORT_COLUMNS}
+            rows={() => fetchAllUserAccess({ search: debounced, roleCode, active, activity })}
+            disabled={!query.data?.total}
+          />
+        }
+      >
         <SearchFilter aria-label="Search users" placeholder="Search name, username or email…" value={search} onChange={(e) => at(setSearch)(e.target.value)} />
         <SelectFilter width="lg" aria-label="Activity filter" value={activity} onChange={(e) => at(onActivity)(e.target.value as AccessActivity | "")}>
           <option value="">Activity [All]</option>
@@ -186,6 +218,11 @@ function UsersTab({
           </Empty>
         ) : (
           <>
+            <GridExportBar
+              title="Last access by user"
+              columns={USER_EXPORT_COLUMNS}
+              rows={() => fetchAllUserAccess({ search: debounced, roleCode, active, activity })}
+            />
             <RegisterTable
               className="rounded-none border-0"
               items={items}
@@ -206,7 +243,7 @@ function LogTab({ user, onUser }: { user: { id: string; name: string } | null; o
   const [event, setEvent] = React.useState<AccessEvent | "">("");
   const [period, setPeriod] = React.useState<Period>("30");
   const [skip, setSkip] = React.useState(0);
-  const limit = useFitPageSize(60);
+  const limit = useFitPageSize(60, { extra: GRID_EXPORT_BAR_PX });
   // Today = from local midnight; n days = today and the n-1 days before.
   const from = period ? isoDaysFromToday(1 - Number(period)) : "";
   const query = useAccessEvents({ userId: user?.id ?? null, event, from, to: "", skip, limit });
@@ -233,9 +270,27 @@ function LogTab({ user, onUser }: { user: { id: string; name: string } | null; o
     { key: "detail", label: "Details", render: (e) => detail(e) || <span className="text-ink-muted">–</span> },
   ];
 
+  const eventColumns: ExportColumn<AccessEventRow>[] = [
+    { header: "When", value: (e) => formatDateTime(e.at) },
+    { header: "User", value: (e) => e.user_name },
+    { header: "Event", value: (e) => ACCESS_EVENT_LABELS[e.event] },
+    { header: "Details", value: detail },
+  ];
+
   return (
     <>
-      <FilterToolbar active={filtered} onReset={reset}>
+      <FilterToolbar
+        active={filtered}
+        onReset={reset}
+        actions={
+          <ExportButton
+            title="Sign-in log"
+            columns={eventColumns}
+            rows={() => fetchAllAccessEvents({ userId: user?.id ?? null, event, from, to: "" })}
+            disabled={!query.data?.total}
+          />
+        }
+      >
         <div className="w-64">
           <ResourcePicker
             className="h-10 text-sm"
@@ -284,6 +339,11 @@ function LogTab({ user, onUser }: { user: { id: string; name: string } | null; o
           </Empty>
         ) : (
           <>
+            <GridExportBar
+              title="Sign-in log"
+              columns={eventColumns}
+              rows={() => fetchAllAccessEvents({ userId: user?.id ?? null, event, from, to: "" })}
+            />
             <RegisterTable className="rounded-none border-0" items={items} columns={columns} emptyLabel="Nothing in this period." />
             <Pager skip={skip} limit={limit} total={query.data?.total ?? 0} onPage={setSkip} />
           </>

@@ -2,6 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 
 // Mirrors backend/app/schemas/engagement.py: Sales Activities (primary context
 // Account, Lead or Opportunity) and Tasks.
@@ -268,3 +269,5 @@ export const useDeleteTask = () => useInvalidating((id: string) => api.delete<vo
 export function recordHref(r: { lead_id: string | null; opportunity_id: string | null }): string | null {
   return r.lead_id ? `/leads/${r.lead_id}` : r.opportunity_id ? `/opportunities/${r.opportunity_id}` : null;
 }
+
+export const fetchAllTasks = (f: UrlFilter) => fetchAll<Task>("/tasks", toQuery(f, ["open", "tab"]));

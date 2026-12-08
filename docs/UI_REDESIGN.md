@@ -90,6 +90,8 @@ Screens with no UX design yet. Built only from theme tokens and the shared kit s
 | Data Visibility Profiles | `/visibility-profiles` · `components/access/visibility-profiles-view.tsx` | 2026-11-28 | dev-designed: list + detail (facts, then a "Data access" card with one tile per dimension: Geography & region, then each Sales Structure classification in order, showing All / n selected / None and the granted names as chips, "+n more" past 8); add / edit in the right drawer: profile fields, an "All sales data" card, then one collapsible row per dimension with a count badge; opening a row shows "All <dimension> (including ones added later)", a search box, Select shown / Clear and the checklist (geographies with their regions indented; ticking a geography covers and locks its regions). Redesigned 2026-12-04 when profiles were extended to every dimension |
 | Notifications, Login | `components/notifications/`, `components/auth/` | – | planned |
 
+**Grid export buttons (dev-designed, 2026-12-08).** Where UX shows no export, an outline "Export to Excel" button sits with the grid's other actions: the page header on list screens, the card header on dashboard and record grids, the filter toolbar's right end on User Access History. List screens repeat it on the grid's own header row (user decision 2026-12-08): the card's tab / view row, else `GridExportBar`.
+
 ## Consistency pass (2026-11-29)
 Dev-designed and admin screens brought in line with the UX-designed ones through the shared kit:
 - **Page header:** `PageShell` (every non-dashboard list / admin screen) uses the `DashboardHeader` look: breadcrumb in

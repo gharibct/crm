@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { toQuery, type UrlFilter } from "@/hooks/use-url-filter";
 import { downloadFile } from "@/lib/download";
 import { api, type Page } from "./client";
+import { fetchAll } from "./paging";
 
 // Mirrors backend/app/schemas/analytics.py. All money is USD. Every bucket carries
 // `drill`: the Opportunity list query showing the records behind it.
@@ -32,6 +33,7 @@ export type Kpi = {
 export type DealRow = {
   id: string;
   code: string;
+  legacy_code: string | null;
   name: string;
   account_name: string;
   owner_name: string;
@@ -140,6 +142,7 @@ export type ClosedOutcome = "won" | "lost";
 export type ClosedRow = {
   id: string;
   code: string;
+  legacy_code: string | null;
   name: string;
   account_name: string;
   owner_name: string;
@@ -264,12 +267,7 @@ export type PipelineListParams = {
   limit: number;
 };
 
-/** The dashboard's opportunity list: same filters as the dashboard, narrowed, sorted and paged server-side. */
-export function usePipelineOpportunities(
-  f: UrlFilter,
-  params: PipelineListParams,
-  enabled = true,
-) {
+function pipelineParams(f: UrlFilter, params: Omit<PipelineListParams, "skip" | "limit">): URLSearchParams {
   const p = new URLSearchParams(dashQuery(f));
   if (params.sub_stage_id) p.set("sub_stage_id", params.sub_stage_id);
   if (params.funnel_code) p.set("funnel_code", params.funnel_code);
@@ -277,6 +275,19 @@ export function usePipelineOpportunities(
   if (params.attention) p.set("attention", "true");
   if (params.long_open) p.set("long_open", "true");
   p.set("sort", params.sort);
+  return p;
+}
+
+export const fetchAllPipelineOpportunities = (f: UrlFilter, params: Omit<PipelineListParams, "skip" | "limit">) =>
+  fetchAll<DealRow>("/dashboards/pipeline/opportunities", pipelineParams(f, params));
+
+/** The dashboard's opportunity list: same filters as the dashboard, narrowed, sorted and paged server-side. */
+export function usePipelineOpportunities(
+  f: UrlFilter,
+  params: PipelineListParams,
+  enabled = true,
+) {
+  const p = pipelineParams(f, params);
   p.set("skip", String(params.skip));
   p.set("limit", String(params.limit));
   const q = p.toString();
@@ -302,15 +313,25 @@ export function usePerformanceDashboard(f: UrlFilter) {
 /** The closed records behind Sales Performance: same filters, narrowed by outcome / loss reason, paged server-side. */
 export type ClosedSort = "closed" | "name" | "value";
 
-export function usePerformanceClosed(
-  f: UrlFilter,
-  params: { outcome?: ClosedOutcome; loss_reason_id?: string; sort?: ClosedSort; skip: number; limit: number },
-  enabled = true,
-) {
+type ClosedParams = { outcome?: ClosedOutcome; loss_reason_id?: string; sort?: ClosedSort };
+
+function closedParams(f: UrlFilter, params: ClosedParams): URLSearchParams {
   const p = new URLSearchParams(dashQuery(f));
   if (params.outcome) p.set("outcome", params.outcome);
   if (params.loss_reason_id) p.set("loss_reason_id", params.loss_reason_id);
   if (params.sort && params.sort !== "closed") p.set("sort", params.sort);
+  return p;
+}
+
+export const fetchAllPerformanceClosed = (f: UrlFilter, params: ClosedParams) =>
+  fetchAll<ClosedRow>("/dashboards/performance/closed", closedParams(f, params));
+
+export function usePerformanceClosed(
+  f: UrlFilter,
+  params: ClosedParams & { skip: number; limit: number },
+  enabled = true,
+) {
+  const p = closedParams(f, params);
   p.set("skip", String(params.skip));
   p.set("limit", String(params.limit));
   const q = p.toString();

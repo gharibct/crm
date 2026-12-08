@@ -4,15 +4,16 @@ import * as React from "react";
 import { Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/forms/empty-state";
+import { ExportButton } from "@/components/forms/export-button";
 import { PaginationBar } from "@/components/forms/pagination-bar";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
 import type { UrlFilter } from "@/hooks/use-url-filter";
 import { useFitPageSize } from "@/hooks/use-fit-page-size";
-import { useOrders, type Order } from "@/lib/api/orders";
+import { fetchAllOrders, useOrders, type Order } from "@/lib/api/orders";
 import { OrderFormDrawer, type OrderPreset } from "./order-form-drawer";
-import { OrderTable } from "./order-table";
+import { ORDER_EXPORT_COLUMNS, OrderTable } from "./order-table";
 
 /** The orders of one account (account page, Orders tab). The full register is /orders. */
 export function OrderList({ filter, preset, canCreate = true }: { filter: UrlFilter; preset?: OrderPreset; canCreate?: boolean }) {
@@ -24,13 +25,14 @@ export function OrderList({ filter, preset, canCreate = true }: { filter: UrlFil
 
   return (
     <div>
-      {canCreate ? (
-        <div className="mb-3 flex justify-end">
+      <div className="mb-3 flex justify-end gap-2">
+        <ExportButton size="sm" title="Account orders" columns={ORDER_EXPORT_COLUMNS} rows={() => fetchAllOrders(filter)} disabled={!list.data?.total} />
+        {canCreate ? (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus className="size-3.5" /> Register order
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {list.isLoading ? (
         <LoadingState />
       ) : list.isError ? (

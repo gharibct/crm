@@ -139,10 +139,13 @@ export function ReportViewerView({ id }: { id: string }) {
         <QueryErrorState error={report.error} onRetry={() => report.refetch()} />
       ) : (
         <>
-          <div className="mb-3 text-sm text-ink-body tabular-nums">
+          <div className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm text-ink-body tabular-nums">
             <b className="text-ink">{rows.length}</b> {rows.length === 1 ? "row" : "rows"}
             {term && rows.length !== r.rows.length ? <span className="text-ink-muted"> of {r.rows.length}</span> : null}
             {r.truncated ? <span className="ml-2 font-semibold text-warning">Only the first 5,000 rows are shown; narrow the filters.</span> : null}
+            <Button variant="outline" size="sm" className="ml-auto" disabled={!r.rows.length} onClick={() => download("xlsx")}>
+              <Download className="size-4" /> Export to Excel
+            </Button>
           </div>
           {!rows.length ? (
             <EmptyState>{r.rows.length ? "No rows match the search." : "No records for these filters."}</EmptyState>

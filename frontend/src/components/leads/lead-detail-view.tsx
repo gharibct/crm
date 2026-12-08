@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRightLeft, BadgeCheck, XCircle } from "lucide-react";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { ActivityTimelineCards } from "@/components/activities/activity-timeline-cards";
 import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
 import { GatedButton } from "@/components/forms/gated-button";
@@ -345,6 +346,22 @@ function StageHistory({ id }: { id: string }) {
   const rows = history.data ?? [];
   return (
     <section aria-label="Timeline" className="overflow-hidden rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">
+      <div className="flex justify-end px-4 py-2">
+        <ExportButton
+          size="sm"
+          title="Lead stage history"
+          columns={[
+            { header: "Stage", value: (h: (typeof rows)[number]) => h.to_sub_stage },
+            { header: "Entered", value: (h) => h.effective_date },
+            { header: "Days in stage", value: (h) => h.days_in_stage },
+            { header: "Moved back", value: (h) => (h.is_backward ? "Yes" : "No") },
+            { header: "Changed by", value: (h) => h.changed_by_name },
+            { header: "Remarks", value: (h) => h.remarks },
+          ]}
+          rows={() => rows}
+          disabled={!rows.length}
+        />
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] table-fixed border-collapse text-sm">
           <thead className="border-b border-line text-left text-xs text-ink-muted">

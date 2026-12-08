@@ -31,6 +31,7 @@ class Kpi(BaseModel):
 class DealRow(BaseModel):
     id: UUID
     code: str
+    legacy_code: str | None = None  # for the grid's Excel export; not shown on screen
     name: str
     account_name: str
     owner_name: str
@@ -144,6 +145,7 @@ class AttainmentRow(BaseModel):
 class ClosedRow(BaseModel):
     id: UUID
     code: str
+    legacy_code: str | None = None  # for the grid's Excel export; not shown on screen
     name: str
     account_name: str
     owner_name: str

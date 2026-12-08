@@ -1,8 +1,10 @@
 import Link from "next/link";
 
+import { ExportButton } from "@/components/forms/export-button";
 import { Card, initialsOf } from "@/components/shared/glass-kit";
 import { hrefWith } from "@/hooks/use-url-filter";
 import type { HomePersonRow } from "@/lib/api/home";
+import type { ExportColumn } from "@/lib/export";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -97,6 +99,17 @@ function MobileRow({ r, pace, total }: { r: HomePersonRow; pace: number; total?:
   );
 }
 
+const exportColumns = (who: string): ExportColumn<HomePersonRow>[] => [
+  { header: who, value: (r) => r.label },
+  { header: "Target (USD)", value: (r) => r.target, money: true },
+  { header: "Closed won (USD)", value: (r) => r.won, money: true },
+  { header: "Commit (USD)", value: (r) => r.commit, money: true },
+  { header: "Won vs target %", value: (r) => (r.target ? Math.round((r.won / r.target) * 100) : null) },
+  { header: "Coverage", value: (r) => r.coverage },
+  { header: "Open", value: (r) => r.open_count },
+  { header: "Need attention", value: (r) => r.attention_count },
+];
+
 /** By salesperson (manager) / By sales team (head): one row per direct reportee, each rolling up their reporting
  *  branch against their own target, then the total. */
 export function PeopleTable({
@@ -114,7 +127,20 @@ export function PeopleTable({
 }) {
   const title = head ? "By sales team" : "By salesperson";
   return (
-    <Card title={title} subtitle={quarterLabel} aria-label={title}>
+    <Card
+      title={title}
+      subtitle={quarterLabel}
+      aria-label={title}
+      aside={
+        <ExportButton
+          size="sm"
+          title={`${title} ${quarterLabel}`}
+          columns={exportColumns(head ? "Sales team" : "Salesperson")}
+          rows={() => [...rows, total]}
+          disabled={!rows.length}
+        />
+      }
+    >
       {rows.length === 0 ? (
         <p className="pt-1 pb-2 text-sm text-ink-muted">Nobody reports to you yet.</p>
       ) : (
