@@ -29,6 +29,8 @@ export type ResourcePickerProps = {
   hierarchyCandidateFor?: string;
   /** Restrict to users whose role grants this permission. */
   permission?: string;
+  /** Restrict to the caller's reporting branch (see useUserSearch). */
+  team?: "members" | "managers";
   activeOnly?: boolean;
   placeholder?: string;
   disabled?: boolean;
@@ -54,6 +56,7 @@ export function ResourcePicker({
   salesOrgId,
   hierarchyCandidateFor,
   permission,
+  team,
   activeOnly = true,
   placeholder = "Search people…",
   disabled = false,
@@ -74,6 +77,7 @@ export function ResourcePicker({
     salesOrgId,
     hierarchyCandidateFor,
     permission,
+    team,
     activeOnly,
   });
 

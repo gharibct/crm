@@ -206,7 +206,8 @@ class Syncer:
                 imp.db.add(CustomerOrder(
                     id=uuid4(), code=imp.order_codes.next(), account_id=opp.account_id, opportunity_id=opp.id,
                     customer_reference=clip(s(row, "CONTRACT_PO_NUMBER__c"), 255), order_date=None,
-                    order_value=opp.estimated_value, currency=opp.currency, status=OrderStatus.DRAFT.value,
+                    order_value=opp.estimated_value, currency=opp.currency, exchange_rate=opp.exchange_rate,
+                    order_value_usd=opp.estimated_value_usd, status=OrderStatus.DRAFT.value,
                     order_type=OrderType.CURRENT.value, expected_completion_date=None, actual_completion_date=None,
                     salesperson_id=opp.owner_id, cancellation_reason=None, variance_reason=None,
                     remarks=f"Created from the Salesforce update of {opp.code}; replace the value with the PO value.",
@@ -217,7 +218,7 @@ class Syncer:
         if outcome == "open" and not was_closed:
             imp.open_opp_accounts.add(opp.account_id)
         if abs((opp.estimated_value or 0) - float(s(row, "Amount") or 0)) > 0.5:
-            self.r.notes["Amount differs from the CRM value (not changed: open deals take their value from lines)"] += 1
+            self.r.notes["Amount differs from the CRM value (not changed: check the deal)"] += 1
         opp.updated_at, opp.updated_by = imp.now, imp.admin_id
         self.r.created["opportunities updated"] += 1
 

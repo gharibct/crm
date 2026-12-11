@@ -56,6 +56,7 @@ class OrderRead(BaseModel):
     order_date: date | None = None
     order_value: float
     currency: str
+    exchange_rate: float
     order_value_usd: float = 0
     status: OrderStatus
     order_type: OrderType
@@ -70,6 +71,7 @@ class OrderRead(BaseModel):
     # the days since it was won (waiting for the PO).
     won_value: float | None = None
     won_currency: str = ""
+    won_rate: float | None = None
     days_waiting: int | None = None
     can_edit: bool = False
     created_at: datetime

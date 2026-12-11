@@ -99,8 +99,23 @@ without a grant administers the application without sales data.
 ## Currency
 
 *Decision A1 (confirmed):* every dashboard, report, target comparison and Customer Value figure is in **USD**.
-Transactions (initiatives, orders, targets) keep their own currency; each currency has a static **rate to USD**
+Leads, opportunities and orders keep their own currency; each currency has a **rate to USD** (1 unit = rate USD)
 maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deactivated.
+
+**Stored USD** (*decision 2026-12-08*; `services/usd.py`):
+- Leads, opportunities, lines, revenue rows and orders **store** their USD value. Lists, board, funnel, dashboards,
+  reports, Home, accounts and exports read it; nothing converts at read time.
+- A lead, opportunity or order stores the **rate** it was created with, shown read-only. An Administrator's rate
+  change applies to **new records only**. A split, follow-on, carry-over, Convert and the Closed Won draft order keep
+  the source's rate.
+- A USD value is calculated (value × the record's rate) and can be **overwritten** by the user on opportunity lines,
+  leads and the Convert dialog. It stays while the value is unchanged and is recalculated when the value changes.
+- The opportunity header cannot be typed: value and USD are the **sums of the lines**. A migrated header that differs
+  from its lines stays until the lines are changed.
+- Revenue rows get their USD in proportion to their line (an All row: to the header); the system row takes what is
+  left of the header USD.
+- A USD record has one value column and no rate field.
+- **Targets are entered in USD only.**
 
 ## Account Management
 
@@ -462,8 +477,9 @@ opportunity often sells several things (Salesforce: 17,400 lines on 13,429 oppor
   Classification Performance report and classification targets on SBU / Offering / Product credit each won
   opportunity **per line, pro rata**: a closed opportunity whose booked value differs from its lines' total (kept
   Salesforce Amount) is spread over its lines in proportion, so the buckets add up to the bookings.
-- **Value rule for imported data**: open and on-hold opportunities = the sum of their lines; Closed Won / Lost keep
-  the Salesforce Amount (bookings and targets don't move); differences are listed in `report_value_mismatch.csv`.
+- **Value rule for imported data** (*decision 2026-12-08*): every opportunity keeps the Salesforce Amount, whatever
+  its lines add up to; without an Amount it takes the sum of its lines. Rate and USD come from Salesforce
+  (see docs/SALESFORCE_IMPORT.md). Differences are listed for the sales team.
 
 The rules below were written for the unified initiative; they now apply to **Opportunities** (and, where they concern
 Prospect / Lead, to Leads as described above).
@@ -485,6 +501,9 @@ Prospect / Lead, to Leads as described above).
   back-dated but not in the future and not before the previous change. **Backward** to an earlier Main Status
   needs a justification (`422 JUSTIFICATION_REQUIRED`); *Decision A14:* anyone who may edit the initiative may do
   it. No transitions while on hold (`422 INITIATIVE_ON_HOLD`).
+  While held, the record's **funnel status is Hold** (*decision 2026-12-08*) in lists, the record, exports and
+  `opportunities_vw`, in place of the stage's funnel code, and no funnel code filter matches it. Resume brings the
+  code back; the stage itself never changes.
 - **Probability**: each transition resets it to the target sub-stage default; an override needs a role in
   Settings (*Decision A11:* default includes Salesperson) and a justification; 0–100; audited.
   Weighted value = estimated value × probability / 100.
@@ -606,7 +625,7 @@ Prospect / Lead, to Leads as described above).
     - status cards and sub-stage choice;
     - account and owner;
     - offering and name;
-    - value with currency, USD equivalent at the configured rate, and the close date's forecast quarter
+    - value with currency, its USD value, and the close date's forecast quarter
       (configured financial years);
     - probability, defaulting to the sub-stage's, with Reset; an override needs a reason and a permitted role;
     - Next step and follow-up date;
@@ -665,7 +684,7 @@ Prospect / Lead, to Leads as described above).
     a closed record; Discontinue needs Prospect or Lead; stage changes need an open record that isn't on hold, with
     an active account.
   - **Opportunity Lines (on Overview):** what is sold (type, SBU, offering / product, description, value) with the
-    total (= estimated value), plus the USD equivalent when the currency isn't USD. Edited on the Edit page, which
+    total (= estimated value), plus each line's and the header's stored USD when the currency isn't USD. Edited on the Edit page, which
     needs an open, editable record on an active account.
   - **Sale Items tab** and **Revenue tab:** see "Opportunity line items, Sale Items and Revenue (decision
     2026-11-29)".
@@ -873,8 +892,8 @@ Prospect / Lead, to Leads as described above).
 - Order value is independent of the initiative's (booking) value; editing an order never changes the initiative.
 - **Variance reason** (*decision 2026-11-04, review O1*, `customer_orders.variance_reason`). For a current order:
   - The comparison is the **total of the initiative's non-cancelled current orders** (this one included)
-    against the won value, with **no tolerance**. Both are in the initiative's currency, or in USD at the
-    configured rates when the currencies differ.
+    against the won value, with **no tolerance**. Both are in the opportunity's currency; an order in another
+    currency is brought into it from its stored USD at the opportunity's rate.
   - A reason is required (`422 VARIANCE_REASON_REQUIRED`) on **Confirm**, and when an Open order's value is
     edited, whenever that leaves the total different from the won value. Phased orders that end up matching the
     won value don't need one.
@@ -942,8 +961,8 @@ Prospect / Lead, to Leads as described above).
   dimensions are never added together (dashboards roll up *within* a hierarchy, see Target roll-up below).
 - **Screen**: one tab per dimension, a read-only grid of that dimension's values (active master values plus any with
   a target) showing Q1–Q4 targets (sums of months) with achievement under each and annual totals. **Edit** opens the
-  right drawer for that value: the twelve months, grouped by quarter, each with its target value and remarks, plus
-  the currency for new targets. To save typing, the planner may enter an **annual target** and press **Split
+  right drawer for that value: the twelve months, grouped by quarter, each with its target value and remarks, in
+  USD. To save typing, the planner may enter an **annual target** and press **Split
   equally**: each month gets one twelfth (in cents, the rounding remainder on the last month, so the months add up
   exactly), and any month can then be adjusted. Everything is saved together (all or nothing; an emptied month
   deletes that month's target after confirmation). The drawer in view mode shows each month's target, achievement,
@@ -978,6 +997,10 @@ exportable (Excel: Summary + Detail sheets; CSV: detail).
 - Every choice is in the URL, so a view can be bookmarked or shared.
 
 ## Pipeline, forecast and performance (dashboards and reports)
+
+- **People filters on Pipeline & Forecast and Sales Performance** (*decision 2026-12-08*): a Sales User picks Owner from
+  themself and their reportees, and Manager from those of them who have reportees. An Administrator (sees and edits all
+  opportunities) picks from everyone. Corporate Users don't get the two filters.
 
 - **Pipeline** = Main Status Opportunity, open, not discontinued, not on hold. **Counted from revenue rows**
   (*decision 2026-12-02*; was the estimated value at the expected close date): a period holds the open revenue dated

@@ -222,7 +222,7 @@ async def test_bookings_and_targets_split_over_lines(head, seller, seeded_db):
     assert await achievement() == {"Digital": 60_000, "Infrastructure": 40_000}
     # A closed record that kept a booked value different from its lines (Salesforce Amount) is split pro rata.
     async with AsyncSessionLocal() as db:
-        await db.execute(update(Opportunity).where(Opportunity.id == UUID(opp["id"])).values(estimated_value=200_000))
+        await db.execute(update(Opportunity).where(Opportunity.id == UUID(opp["id"])).values(estimated_value=200_000, estimated_value_usd=200_000))
         await db.commit()
     assert await bookings() == {"Digital": 120_000, "Infrastructure": 80_000}
     assert await achievement() == {"Digital": 120_000, "Infrastructure": 80_000}

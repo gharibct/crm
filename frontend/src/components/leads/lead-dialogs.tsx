@@ -19,6 +19,7 @@ import { LINE_ITEM_TYPES, type LineItemType } from "@/lib/api/opportunities";
 import { byCode, useSalesStructure } from "@/lib/api/sales-structure";
 import { usePageBanner } from "@/stores/page-banner";
 import { useCan } from "@/stores/session";
+import { REPORTING_CURRENCY, atRate, formatRate } from "@/lib/money";
 
 export type LeadAction = "transition" | "convert" | "disqualify";
 
@@ -115,6 +116,10 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
   const [itemType, setItemType] = React.useState<LineItemType>("Services");
   const [soldId, setSoldId] = React.useState<string | null>(null);
   const [value, setValue] = React.useState(String(lead.provisional_value ?? ""));
+  // The opportunity keeps the lead's rate; its USD is the lead's while the value is the lead's own.
+  const [usdTyped, setUsdTyped] = React.useState<string | null>(null);
+  const foreign = lead.currency !== REPORTING_CURRENCY;
+  const usdDefault = value === "" ? "" : String(Number(value) === lead.indicative_value ? lead.indicative_value_usd : atRate(Number(value), lead.exchange_rate));
   const [closeDate, setCloseDate] = React.useState("");
   const [probability, setProbability] = React.useState("");
   const [justification, setJustification] = React.useState("");
@@ -143,6 +148,7 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
           offering_value_id: itemType === "Services" ? soldId : null,
           product_value_id: itemType === "Product" ? soldId : null,
           line_value: value === "" ? null : Number(value),
+          ...(foreign && usdTyped?.trim() ? { line_value_usd: Number(usdTyped) } : {}),
         },
         expected_close_date: closeDate,
         probability: prob,
@@ -220,8 +226,23 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
               </NativeSelect>
             </Field>
             <Field label={`Value (${lead.currency})`} htmlFor="cv-value" required hint="The opportunity's estimated value until more lines are added.">
-              <Input id="cv-value" type="number" min={0} className="h-11" value={value} onChange={(e) => setValue(e.target.value)} />
+              <Input
+                id="cv-value"
+                type="number"
+                min={0}
+                className="h-11"
+                value={value}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setUsdTyped(null);
+                }}
+              />
             </Field>
+            {foreign ? (
+              <Field label={`Value (${REPORTING_CURRENCY})`} htmlFor="cv-usd" hint={`At ${formatRate(lead.currency, lead.exchange_rate)}; you can change it.`}>
+                <Input id="cv-usd" type="number" min={0} className="h-11" value={usdTyped ?? usdDefault} onChange={(e) => setUsdTyped(e.target.value)} />
+              </Field>
+            ) : null}
           </div>
         </div>
         {target ? (

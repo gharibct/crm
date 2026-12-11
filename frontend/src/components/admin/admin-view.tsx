@@ -685,7 +685,7 @@ function Settings({ cfg }: { cfg: ConfigBundle }) {
       </Card>
       <Card
         title="Currencies & exchange rates"
-        subtitle={`All dashboard, report, target and Customer Value figures are in ${s.reporting_currency}. Rate = USD per 1 unit.`}
+        subtitle={`All dashboard, report, target and Customer Value figures are in ${s.reporting_currency}. Rate = USD per 1 unit. A changed rate applies to new records only; saved leads, opportunities and orders keep theirs.`}
         actions={
           <div className="flex gap-2">
             <ExportButton

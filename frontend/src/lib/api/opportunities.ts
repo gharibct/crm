@@ -47,6 +47,8 @@ export type LineItemInput = {
   quantity?: number | null;
   unit_price?: number | null;
   line_value?: number | null;
+  /** Left out: kept while the value is unchanged, else calculated at the record's rate. */
+  line_value_usd?: number | null;
   revenue_stream_id?: string | null;
   arr?: number | null;
   remarks?: string | null;
@@ -57,6 +59,7 @@ export type LineItem = LineItemInput & {
   id: string;
   line_number: number;
   line_value: number;
+  line_value_usd: number;
   sbu: string;
   offering: string;
   product: string;
@@ -103,6 +106,7 @@ export type RevenueRow = {
   period_label: string; // "Q2" or "Jun 2026"
   fy_label: string;
   amount: number;
+  amount_usd: number;
   status: RevenueStatus;
   remarks: string | null;
   milestone: string | null;
@@ -116,7 +120,14 @@ export type RevenueRow = {
 /** Revenue type reserved for the system row (backend services/opportunity_lines.SYSTEM_REVENUE_TYPE). */
 export const SYSTEM_REVENUE_TYPE = "System Generated";
 /** `unscheduled` (estimated value − total) is a warning, never a block. */
-export type RevenueSummary = { items: RevenueRow[]; total: number; estimated_value: number; unscheduled: number };
+export type RevenueSummary = {
+  items: RevenueRow[];
+  total: number;
+  estimated_value: number;
+  unscheduled: number;
+  total_usd: number;
+  estimated_value_usd: number;
+};
 
 // --- Sale Items tab (what is delivered as per the order, from L1; 2026-11-29) ------------------------------------
 export type SaleItemInput = {
@@ -144,7 +155,7 @@ export type Opportunity = {
   sub_stage_name: string;
   stage_type: StageType;
   stage_color: string;
-  funnel_code: FunnelCode | null;
+  funnel_code: FunnelCode | "Hold" | null;
   stage_effective_date: string;
   days_in_stage: number;
   ageing_bucket: AgeingBucket | null;
@@ -164,6 +175,7 @@ export type Opportunity = {
   currency: string;
   provisional_value: number | null;
   estimated_value: number;
+  exchange_rate: number;
   probability: number;
   probability_overridden: boolean;
   probability_justification: string | null;

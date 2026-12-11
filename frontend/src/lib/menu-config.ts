@@ -36,6 +36,8 @@ export type MenuEntry = {
   icon: LucideIcon;
   group: string;
   permission: string;
+  /** Left out of the sidebar for everyone; the screen itself stays reachable by its address. */
+  hidden?: boolean;
 };
 
 export const MENU: readonly MenuEntry[] = [
@@ -70,6 +72,7 @@ export const MENU: readonly MenuEntry[] = [
     icon: Grid3x3,
     group: "Dashboards",
     permission: "performance.view",
+    hidden: true, // user decision 2026-12-08
   },
   {
     id: "leads",
@@ -94,6 +97,7 @@ export const MENU: readonly MenuEntry[] = [
     icon: CalendarCheck,
     group: "Sales",
     permission: "activity.view",
+    hidden: true, // user decision 2026-12-08
   },
   {
     id: "tasks",
@@ -218,7 +222,7 @@ export const MENU: readonly MenuEntry[] = [
 ];
 
 export function menuFor(permissions: readonly string[]): MenuEntry[] {
-  return MENU.filter((entry) => permissions.includes(entry.permission));
+  return MENU.filter((entry) => !entry.hidden && permissions.includes(entry.permission));
 }
 
 /** Landing page after sign-in: the app home when the menu has it, else the first entry. */

@@ -34,10 +34,9 @@ SEASONAL_WEIGHT = 0.5  # share of the monthly split taken from history; the rest
 REMARK = "Set from FY{prev} Closed Won x {growth:.2f}, by monthly seasonality (seeded {today})."
 
 WON = """
-SELECT si.id, si.owner_id, si.actual_close_date, si.estimated_value * COALESCE(c.rate_to_usd, 1) AS usd
+SELECT si.id, si.owner_id, si.actual_close_date, si.estimated_value_usd AS usd
 FROM opportunities si
 JOIN sub_stages ss ON ss.id = si.sub_stage_id
-LEFT JOIN currencies c ON c.code = si.currency
 WHERE ss.stage_type = 'won' AND si.actual_close_date BETWEEN :start AND :end
 """
 

@@ -194,6 +194,7 @@ async def main() -> None:
         def stage(name: str) -> UUID:
             return base.stages[name]
 
+        usd_rate = {code: rate for code, _symbol, rate in CURRENCIES} | {"USD": 1.0}
         for code, symbol, rate in CURRENCIES:
             db.add(Currency(id=uuid4(), code=code, symbol=symbol, rate_to_usd=rate, is_active=True))
         fy_start_year = TODAY.year if TODAY.month >= 4 else TODAY.year - 1
@@ -331,7 +332,7 @@ async def main() -> None:
                 geography_id=acc.geography_id, region_id=acc.region_id,
                 lead_type_id=lk(LC.LEAD_TYPE, "Existing Account New Lead" if n % 3 else "Green Field Lead"),
                 lead_source_id=lk(LC.LEAD_SOURCE, ["Referral", "Website", "Partner", "Event / Conference"][n % 4]),
-                currency=acc.currency, provisional_value=round(value / rate, -3),
+                currency=acc.currency, provisional_value=round(value / rate, -3), exchange_rate=usd_rate[acc.currency],
                 next_step=None if terminal else "Schedule follow-up meeting",
                 next_follow_up_date=None if terminal else TODAY + timedelta(days=7 + n % 10),
                 description=f"{offering_names[offering]} for {acc.name}.", bant_budget="Approved" if n % 2 else None,
@@ -341,7 +342,9 @@ async def main() -> None:
             )
             if module == "Lead":
                 record = Lead(id=uuid4(), code=await generate_code(db, "LEAD"), business_category_id=None,
-                              indicative_value=common["provisional_value"], status="open", disposition=None,
+                              indicative_value=common["provisional_value"],
+                              indicative_value_usd=round(common["provisional_value"] * common["exchange_rate"], 2),
+                              status="open", disposition=None,
                               disposition_remarks=None, disposition_date=None, **common)
                 leads.append(record)
                 cls_model, contact_model, role_model, history_model, fk = (
@@ -351,7 +354,9 @@ async def main() -> None:
                     id=uuid4(), code=await generate_code(db, "OPPORTUNITY"),
                     business_category_id=lk(LC.BUSINESS_CATEGORY, [
                         "Existing Customer – Existing Business", "Existing Customer – New Business", "New Customer – New Business"][n % 3]),
-                    estimated_value=common["provisional_value"], probability=0, probability_overridden=False,
+                    estimated_value=common["provisional_value"],
+                    estimated_value_usd=round(common["provisional_value"] * common["exchange_rate"], 2),
+                    probability=0, probability_overridden=False,
                     probability_justification=None, expected_close_date=close, actual_close_date=close if terminal else None,
                     loss_reason_id=lk(LC.LOSS_REASON, LOSS_REASONS[n % 5]) if final_stage == "Closed Lost" else None,
                     closure_remarks=None, on_hold=False, hold_reason_id=None, hold_remarks=None, hold_resume_date=None,
@@ -377,20 +382,20 @@ async def main() -> None:
                 db.add(OpportunityLineItem(
                     id=uuid4(), opportunity_id=record.id, line_number=1, sbu_value_id=sbu, item_type="Services",
                     offering_value_id=values[offering], product_value_id=None, description="Implementation services",
-                    quantity=None, unit_price=None, line_value=services,
+                    quantity=None, unit_price=None, line_value=services, line_value_usd=round(services * record.exchange_rate, 2),
                     revenue_stream_id=lk(LC.REVENUE_STREAM, "Implementation Services"), arr=None, remarks=None))
                 rest = record.estimated_value - services
                 if n % 2:
                     db.add(OpportunityLineItem(
                         id=uuid4(), opportunity_id=record.id, line_number=2, sbu_value_id=sbu, item_type="Product",
                         offering_value_id=None, product_value_id=values[DEMO_PRODUCTS[n % len(DEMO_PRODUCTS)][0]],
-                        description="Licences", quantity=None, unit_price=None, line_value=rest,
+                        description="Licences", quantity=None, unit_price=None, line_value=rest, line_value_usd=round(rest * record.exchange_rate, 2),
                         revenue_stream_id=lk(LC.REVENUE_STREAM, "Product License"), arr=None, remarks=None))
                 else:
                     db.add(OpportunityLineItem(
                         id=uuid4(), opportunity_id=record.id, line_number=2, sbu_value_id=sbu, item_type="Services",
                         offering_value_id=values[offering], product_value_id=None, description="Support",
-                        quantity=None, unit_price=None, line_value=rest,
+                        quantity=None, unit_price=None, line_value=rest, line_value_usd=round(rest * record.exchange_rate, 2),
                         revenue_stream_id=lk(LC.REVENUE_STREAM, "AMC Support"), arr=rest, remarks=None))
             # Contacts with roles, contributors.
             if contacts[key]:
@@ -440,6 +445,8 @@ async def main() -> None:
                 customer_reference=f"PO-{1000 + i}" if confirmed else None,
                 order_date=si.actual_close_date + timedelta(days=7) if confirmed else None,
                 order_value=round(si.estimated_value * (0.95 if i % 2 else 1.0), -2), currency=si.currency,
+                exchange_rate=si.exchange_rate,
+                order_value_usd=round(round(si.estimated_value * (0.95 if i % 2 else 1.0), -2) * si.exchange_rate, 2),
                 status="Completed" if completed else "Open" if confirmed else "Draft", order_type="Current",
                 expected_completion_date=si.actual_close_date + timedelta(days=180),
                 actual_completion_date=si.actual_close_date + timedelta(days=150) if completed else None,
@@ -451,7 +458,7 @@ async def main() -> None:
             acc = accounts[key]
             db.add(CustomerOrder(
                 id=uuid4(), code=await generate_code(db, "ORDER"), account_id=acc.id, opportunity_id=None,
-                customer_reference=f"LEGACY-{year}", order_date=date(year, 6, 1), order_value=value, currency="USD",
+                customer_reference=f"LEGACY-{year}", order_date=date(year, 6, 1), order_value=value, currency="USD", exchange_rate=1.0, order_value_usd=value,
                 status="Completed", order_type="Historical", expected_completion_date=None,
                 actual_completion_date=date(year, 12, 31), salesperson_id=acc.owner_id, cancellation_reason=None,
                 remarks="Migrated from the legacy order book.", created_by=users["neha"], created_at=now, updated_at=now,

@@ -12,6 +12,7 @@ from app.core.db import Base
 from app.models.mixins import TimestampColumns, UUIDPrimaryKey
 
 Money = Numeric(18, 2, asdecimal=False)
+Rate = Numeric(18, 10, asdecimal=False)  # 1 unit of the currency = rate USD
 
 
 class Opportunity(Base, UUIDPrimaryKey, TimestampColumns):
@@ -34,6 +35,9 @@ class Opportunity(Base, UUIDPrimaryKey, TimestampColumns):
     currency: Mapped[str]
     provisional_value: Mapped[float | None] = mapped_column(Money)
     estimated_value: Mapped[float] = mapped_column(Money)
+    # Stored, never converted at read time (services/usd.py). The rate is the one the record was created with.
+    exchange_rate: Mapped[float] = mapped_column(Rate)
+    estimated_value_usd: Mapped[float] = mapped_column(Money)
     probability: Mapped[int]
     probability_overridden: Mapped[bool]
     probability_justification: Mapped[str | None]
@@ -111,6 +115,7 @@ class OpportunityLineItem(Base, UUIDPrimaryKey):
     quantity: Mapped[float | None] = mapped_column(Money)
     unit_price: Mapped[float | None] = mapped_column(Money)
     line_value: Mapped[float] = mapped_column(Money)
+    line_value_usd: Mapped[float] = mapped_column(Money)
     revenue_stream_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lookup_values.id"))
     arr: Mapped[float | None] = mapped_column(Money)
     remarks: Mapped[str | None]
@@ -149,6 +154,7 @@ class OpportunityRevenueTerm(Base, UUIDPrimaryKey):
     period_type: Mapped[str] = mapped_column(default="Month")  # schemas.enums.RevenuePeriod
     revenue_date: Mapped[date]  # end of the month / quarter
     amount: Mapped[float] = mapped_column(Money)
+    amount_usd: Mapped[float] = mapped_column(Money)
     status: Mapped[str] = mapped_column(default="Projected")  # schemas.enums.RevenueStatus
     remarks: Mapped[str | None] = mapped_column(default=None)
     # Kept from Salesforce, not edited on the Revenue tab.

@@ -27,7 +27,7 @@ M = svc.MODELS
 
 # Everything else of the source is copied to the new opportunity.
 _NOT_COPIED = {
-    "id", "code", "legacy_code", "name", "provisional_value", "estimated_value", "origin_opportunity_id",
+    "id", "code", "legacy_code", "name", "provisional_value", "estimated_value", "estimated_value_usd", "origin_opportunity_id",
     "origin_type", "origin_at", "created_by", "updated_by", "created_at", "updated_at",
 }
 
@@ -46,7 +46,7 @@ async def spawn_from(
     copied.update(overrides)
     new = Opportunity(
         id=uuid4(), code=await generate_code(db, "OPPORTUNITY"), name=name.strip(), **copied,
-        provisional_value=None, estimated_value=0, origin_opportunity_id=source.id,
+        provisional_value=None, estimated_value=0, estimated_value_usd=0, origin_opportunity_id=source.id,
         origin_type=OriginType.SPLIT.value, origin_at=now, created_by=user_id, updated_by=user_id,
         created_at=now, updated_at=now,
     )

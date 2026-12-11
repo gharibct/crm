@@ -248,7 +248,7 @@ export function OpportunityTable({ items, onOpen, compact = false }: { items: Op
                 </Link>
                 <div className="mt-0.5 flex flex-wrap gap-1">
                   {si.on_hold ? <StatusBadge value="On Hold" /> : null}
-                  {si.funnel_code ? <span className="rounded bg-line-soft px-1.5 text-2xs font-bold text-ink-body">{si.funnel_code}</span> : null}
+                  {si.funnel_code && !si.on_hold ? <span className="rounded bg-line-soft px-1.5 text-2xs font-bold text-ink-body">{si.funnel_code}</span> : null}
                 </div>
               </td>
               {!compact ? <td className="px-3 py-2.5 text-ink-body">{si.account_name}</td> : null}

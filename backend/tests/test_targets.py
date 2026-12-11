@@ -75,9 +75,11 @@ async def test_achievement_matches_the_single_dimension(head, seller, seeded_db)
     assert rows[infra["id"]]["achievement_pct"] is None  # zero target -> N/A
 
 
-async def test_target_currency_converts_to_usd(head, seeded_db):
-    created = (await head.post(f"{API}/targets", json=_target(seeded_db, currency="INR", target_value=10_000_000))).json()
-    assert round(created["target_usd"]) == 120_000
+async def test_targets_are_always_in_usd(head, seeded_db):
+    resp = await head.post(f"{API}/targets", json=_target(seeded_db, currency="INR", target_value=10_000_000))
+    assert resp.status_code == 422
+    created = (await head.post(f"{API}/targets", json=_target(seeded_db, target_value=120_000))).json()
+    assert created["currency"] == "USD" and created["target_usd"] == 120_000
 
 
 async def test_revision_is_audited_and_readable_by_everyone(head, seller, seeded_db):
@@ -136,16 +138,6 @@ async def test_plan_grid_lists_every_value_with_months_quarters_and_annual(head,
     assert any(r["value_id"] == str(seeded_db["seller"]) for r in people["items"])
     missing = await head.get(f"{API}/targets/plan", params={"fy_id": str(seeded_db["fy"]), "dimension": "classification"})
     assert missing.status_code == 422
-
-
-async def test_quarter_of_mixed_currencies_is_shown_in_usd(head, seeded_db):
-    await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:IN", month=1, target_value=100_000))
-    await head.post(f"{API}/targets", json=_target(seeded_db, "geography", "geo:IN", month=2, currency="INR",
-                                                   target_value=10_000_000))
-    india = next(r for r in (await _plan(head, seeded_db, "geography"))["items"]
-                 if r["value_id"] == str(seeded_db["geo:IN"]))
-    q1 = india["quarters"][0]
-    assert q1["currency"] == "USD" and round(q1["target_value"]) == 220_000 and round(q1["target_usd"]) == 220_000
 
 
 async def test_month_period_drills_down_to_won_opportunities(head, seller, seeded_db):

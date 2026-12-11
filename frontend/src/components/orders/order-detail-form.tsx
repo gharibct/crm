@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
 import { todayIso, useConfig } from "@/lib/api/config";
 import { VARIANCE_REASONS, useOrderStatus, useOrders, useUpdateOrder, type Order } from "@/lib/api/orders";
-import { formatMoney } from "@/lib/money";
+import { atRate, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { OrderProgress } from "./order-progress";
@@ -75,15 +75,16 @@ export function OrderDetailForm({ order, onClose }: { order: Order; onClose: () 
   const tracked = order.won_value != null && order.order_type === "Current";
   const siblings = useOrders({ opportunity_id: order.opportunity_id ?? "" }, 0, 100, { enabled: tracked && !!order.opportunity_id });
   const rate = (code: string) => cfg?.currencies.find((c) => c.code === code)?.rate_to_usd;
-  const toWon = (value: number, code: string) => {
-    const from = rate(code);
-    const to = rate(order.won_currency);
-    return from && to ? (value * from) / to : null;
-  };
   const value = Number(d.order_value) || 0;
-  const mine = toWon(value, d.currency);
+  // The USD this order will hold: unchanged, what is saved; else at the order's rate (a new currency: today's).
+  const unchanged = value === order.order_value && d.currency === order.currency;
+  const mineUsd = unchanged ? order.order_value_usd : atRate(value, d.currency === order.currency ? order.exchange_rate : (rate(d.currency) ?? 1));
+  // In the won currency: as entered, else from its USD at the opportunity's rate.
+  const toWon = (amount: number, code: string, inUsd: number) =>
+    code === order.won_currency ? amount : order.won_rate ? inUsd / order.won_rate : null;
+  const mine = toWon(value, d.currency, mineUsd);
   const others = (siblings.data?.items ?? []).filter((o) => o.id !== order.id && o.order_type === "Current" && o.status !== "Cancelled");
-  const othersTotal = others.reduce((sum, o) => sum + (toWon(o.order_value, o.currency) ?? 0), 0);
+  const othersTotal = others.reduce((sum, o) => sum + (toWon(o.order_value, o.currency, o.order_value_usd) ?? 0), 0);
   const total = mine == null ? null : mine + othersTotal;
   const gap = tracked && total != null ? total - (order.won_value ?? 0) : null;
   const needReason = gap != null && Math.abs(gap) >= 0.005 && order.status !== "Cancelled";
@@ -165,7 +166,7 @@ export function OrderDetailForm({ order, onClose }: { order: Order; onClose: () 
         {tracked ? (
           <div className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-surface-subtle px-3.5 py-3 text-sm">
             <Figure label="Won value" value={formatMoney(order.won_value, order.won_currency)} sub="Booking value stays as won" />
-            <Figure label="Order value" value={formatMoney(value, d.currency)} sub={d.currency === "USD" ? "USD" : formatMoney(cfg ? value * (rate(d.currency) ?? 0) : 0)} />
+            <Figure label="Order value" value={formatMoney(value, d.currency)} sub={d.currency === "USD" ? "USD" : formatMoney(mineUsd)} />
             <Figure
               label={others.length ? "All orders vs won" : "Difference"}
               value={gapText}

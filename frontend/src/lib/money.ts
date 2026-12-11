@@ -32,3 +32,11 @@ export function formatPct(value: number | null | undefined, digits = 0): string 
   if (value === null || value === undefined || !Number.isFinite(value)) return "N/A";
   return `${value.toFixed(digits)}%`;
 }
+
+/** A record's exchange rate as it is read: "1 INR = 0.0113 USD". */
+export function formatRate(currency: string, rate: number): string {
+  return `1 ${currency} = ${rate.toLocaleString("en-US", { maximumSignificantDigits: 6 })} ${REPORTING_CURRENCY}`;
+}
+
+/** value x rate to 2 decimals: the USD the API fills in when none is typed (services/usd.py). */
+export const atRate = (value: number, rate: number) => Math.round(value * rate * 100) / 100;

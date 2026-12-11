@@ -1,10 +1,11 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import PaginationParams, get_current_user, pagination_params, require_permission
+from app.api.deps import PaginationParams, Scope, get_current_user, get_scope, pagination_params, require_permission
 from app.core.db import get_db
 from app.core.security import hash_password
 from app.crud.audit import diff, record_audit
@@ -56,8 +57,14 @@ async def list_users(
     ids: str | None = Query(
         default=None, description="Comma-separated user UUIDs; returns exactly those, ignoring search/paging."
     ),
+    team: Literal["members", "managers"] | None = Query(
+        default=None,
+        description="Dashboard people filters: only the caller and their reportees (managers: those of them who have "
+        "reportees). Not restricted for a caller who sees and edits all opportunities (Administrator).",
+    ),
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
+    scope: Scope = Depends(get_scope),
 ):
     conditions = []
     if ids:
@@ -74,6 +81,12 @@ async def list_users(
             )
         if is_active is not None:
             conditions.append(User.is_active.is_(is_active))
+        if team is not None and not scope.edits_all("opportunity"):
+            conditions.append(User.id.in_(scope.people))
+            if team == "managers":
+                conditions.append(User.id.in_(
+                    select(User.reports_to_id).where(User.reports_to_id.is_not(None), User.is_active.is_(True))
+                ))
         if role_code:
             conditions.append(User.role_id.in_(select(Role.id).where(Role.code.in_(role_code))))
         if user_type is not None:

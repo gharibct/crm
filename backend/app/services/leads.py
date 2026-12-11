@@ -12,12 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import Scope, get_scope, lead_scope_conditions
 from app.models.accounts import Account
-from app.models.config import Currency, SubStage
+from app.models.config import SubStage
 from app.models.lead import Lead, LeadClassificationValue, LeadContact, LeadContactRole, LeadHistory
 from app.models.opportunity import Opportunity
 from app.models.users import User
 from app.schemas.enums import AgeingBucket, LeadStatus, MainStatus
 from app.schemas.lead import LeadHistoryRead, LeadRead
+from app.services import usd
 from app.services import sales_common as common
 from app.services.opportunities import LONG_OPEN_DAYS, STALE_STAGE_DAYS, parse_classification_filters
 from app.services.access import manager_names
@@ -164,9 +165,8 @@ LIFECYCLE_CARDS: dict[str, LeadStatus | None] = {
 
 
 def value_usd_expr():
-    """Indicative value in USD, for ORDER BY and SQL aggregates."""
-    rate = select(Currency.rate_to_usd).where(Currency.code == Lead.currency).scalar_subquery()
-    return Lead.indicative_value * func.coalesce(rate, 1)
+    """Indicative value in USD (stored), for ORDER BY and SQL aggregates."""
+    return Lead.indicative_value_usd
 
 
 async def stage_totals(db: AsyncSession, scope: Scope, f: LeadFilters) -> list[dict]:
@@ -231,7 +231,6 @@ async def serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, items: 
             "region_name": cfg.regions[x.region_id].name if x.region_id in cfg.regions else "",
             "lead_type": cfg.lookup_label(x.lead_type_id), "lead_source": cfg.lookup_label(x.lead_source_id),
             "business_category": cfg.lookup_label(x.business_category_id),
-            "indicative_value_usd": cfg.to_usd(x.indicative_value, x.currency),
             "converted_opportunity_code": opp_codes.get(x.converted_opportunity_id, ""),
             "classifications": classes.get(x.id, {}),
             "is_open": open_, "can_edit": common.can_edit(scope, x, "lead"), "needs_attention": needs_attention(x, today),
@@ -273,9 +272,14 @@ def check_stage_choice(cfg: ConfigSnapshot, stage_id: UUID) -> SubStage:
     return stage
 
 
-async def recompute_value(db: AsyncSession, lead: Lead) -> None:
-    """Indicative Value = the provisional value (a lead has no line items, decision 2026-11-27)."""
-    lead.indicative_value = lead.provisional_value or 0
+async def recompute_value(db: AsyncSession, lead: Lead, in_usd: float | None = None, *, recurrency: bool = False) -> None:
+    """Indicative Value = the provisional value (a lead has no line items, decision 2026-11-27); its USD as entered,
+    else calculated at the lead's rate when the value or currency changed (services/usd.entered)."""
+    value = lead.provisional_value or 0
+    lead.indicative_value_usd = usd.entered(
+        lead.currency, value, lead.exchange_rate, in_usd,
+        None if recurrency else lead.indicative_value, None if recurrency else lead.indicative_value_usd)
+    lead.indicative_value = value
     await db.flush()
 
 

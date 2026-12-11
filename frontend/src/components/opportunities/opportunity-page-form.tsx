@@ -37,13 +37,13 @@ import {
 import { useCreateOpportunity, useOpportunities, useUpdateOpportunity, type LineItem, type Opportunity } from "@/lib/api/opportunities";
 import { useUsersByIds } from "@/lib/api/users";
 import { formatDayMonYear } from "@/lib/format-date";
-import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
+import { REPORTING_CURRENCY, formatMoney, formatRate } from "@/lib/money";
 import { nextStageAfter, stepLabelsFor } from "@/lib/next-steps";
 import { headerClassifications, selectableValues, type SalesStructure } from "@/lib/api/sales-structure";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { useCan, useSession } from "@/stores/session";
-import { draftTotal, hasBant, initialDraft, isEarlyStage, isOverriding, newOpportunityBack, requirements, toPayload, validateDraft, type Draft, type OpportunityPreset } from "./opportunity-form-model";
+import { draftTotal, draftUsdTotal, hasBant, initialDraft, isEarlyStage, isOverriding, newOpportunityBack, recalculated, requirements, toPayload, validateDraft, type Draft, type OpportunityPreset } from "./opportunity-form-model";
 import { ContributorDraftList } from "./contributors-editor";
 import { LineDraftList, soldName } from "./line-items-editor";
 import { EditChanges, NewSummaryRail, changeNote, readinessFor } from "./opportunity-form-rail";
@@ -142,7 +142,11 @@ export function OpportunityPageForm({
   const offeringName = soldName(structure, d.lines[0]);
   const suggested = acct && offeringName ? `${acct.short_name || acct.name} – ${offeringName}` : "";
   const name = nameTouched ? d.name : suggested || d.name;
-  const draft: Draft = { ...d, name };
+  // New: the currency follows the account's until one is picked. A saved record keeps its currency and rate.
+  const [currencyPicked, setCurrencyPicked] = React.useState(editing);
+  const currency = currencyPicked ? d.currency : acct?.currency || d.currency;
+  const rate = si ? si.exchange_rate : currency === REPORTING_CURRENCY ? 1 : (cfg.currencies.find((c) => c.code === currency)?.rate_to_usd ?? 1);
+  const draft: Draft = { ...d, name, currency };
   const rules = { cfg, classes, hasLineItems };
 
   // --- Edit tracking ----------------------------------------------------------------
@@ -280,7 +284,7 @@ export function OpportunityPageForm({
         <AccountCombo
           id={fieldId("account_id")}
           value={d.account_id}
-          onChange={(id) => set({ account_id: id })}
+          onChange={(id) => set({ account_id: id, ...(currencyPicked ? {} : { lines: recalculated(d.lines) }) })}
           disabled={!!preset?.follow_on_of_id}
           initialLabel={si?.account_name ?? preset?.account_name}
         />
@@ -345,38 +349,55 @@ export function OpportunityPageForm({
       />
     </Tracked>
   );
-  const fValue = si ? (
-    <Tracked track={track} k="estimated_value" label="Estimated value">
-      <div>
+  const foreign = currency !== REPORTING_CURRENCY;
+  const fCurrency = (
+    <>
+      {si ? (
+        <LockedField label="Currency" value={si.currency} help="Fixed once the opportunity is created." />
+      ) : (
+        <Field label="Currency" htmlFor="ni-currency" hint="Defaults to the account's currency.">
+          <NativeSelect
+            id="ni-currency"
+            value={currency}
+            onChange={(e) => {
+              setCurrencyPicked(true);
+              set({ currency: e.target.value, lines: recalculated(d.lines) });
+            }}
+          >
+            {cfg.currencies.filter((c) => c.is_active || c.code === currency).map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+      )}
+      {foreign ? (
+        <LockedField label="Exchange rate to USD" value={formatRate(currency, rate)} help="Set by the Administrator; the record keeps the rate it was created with." />
+      ) : null}
+    </>
+  );
+  // A migrated header may differ from its lines: it stands until the lines are changed.
+  const linesChanged = !si || rawValue(original, "line_items") !== rawValue(d, "line_items");
+  const total = si && !linesChanged ? si.estimated_value : draftTotal(d);
+  const totalUsd = si && !linesChanged ? si.estimated_value_usd : draftUsdTotal(draft, rate);
+  const fValue = (
+    <>
+      <Tracked track={track} k="estimated_value" label={foreign ? `Estimated value (${currency})` : "Estimated value"}>
         <LockedValue>
-          <span className="flex-1">{formatMoney(draftTotal(d), si.currency, false)}</span>
-          <span className="text-xs text-ink-muted">sum of the lines</span>
+          <span className="flex-1">{formatMoney(total, currency, false)}</span>
+          <span className="text-xs text-ink-muted">{linesChanged ? "sum of the lines" : "as saved"}</span>
         </LockedValue>
-        <p className="mt-1.5 text-xs text-ink-muted">
-          {d.lines.length} line{d.lines.length === 1 ? "" : "s"}
-          {si.currency !== REPORTING_CURRENCY ? ` · saved value ${formatMoney(si.estimated_value_usd)} USD` : ""}
-        </p>
-      </div>
-    </Tracked>
-  ) : (
-    <Tracked track={track} k="currency" label="Estimated value" hint={usdHint(cfg, d)}>
-      <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-2">
-        <label htmlFor="ni-currency" className="sr-only">
-          Currency
-        </label>
-        <NativeSelect id="ni-currency" value={d.currency} onChange={(e) => set({ currency: e.target.value })}>
-          {cfg.currencies.filter((c) => c.is_active || c.code === d.currency).map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.code}
-            </option>
-          ))}
-        </NativeSelect>
-        <LockedValue>
-          <span className="flex-1">{formatMoney(draftTotal(d), d.currency, false)}</span>
-          <span className="text-xs text-ink-muted">sum of the lines</span>
-        </LockedValue>
-      </div>
-    </Tracked>
+      </Tracked>
+      {foreign ? (
+        <Tracked track={track} k="estimated_value_usd" label={`Estimated value (${REPORTING_CURRENCY})`} hint="Change it on the lines.">
+          <LockedValue>
+            <span className="flex-1">{formatMoney(totalUsd, REPORTING_CURRENCY, false)}</span>
+            <span className="text-xs text-ink-muted">{linesChanged ? "sum of the lines" : "as saved"}</span>
+          </LockedValue>
+        </Tracked>
+      ) : null}
+    </>
   );
   const fSelling = (
     <div id={fieldId("line_items")} tabIndex={-1} className="outline-none">
@@ -384,7 +405,8 @@ export function OpportunityPageForm({
       <LineDraftList
         rows={d.lines}
         onChange={(lines) => set({ lines })}
-        currency={d.currency}
+        currency={currency}
+        rate={rate}
         invalid={!!errors.line_items}
         saved={savedLines}
         lockReason={track.lock("line_items")}
@@ -706,6 +728,7 @@ export function OpportunityPageForm({
                     <div className="grid gap-x-6 gap-y-[18px] sm:grid-cols-2">
                       {fAccount}
                       {fOwner}
+                      {fCurrency}
                     </div>
                     {fOwnerReason}
                     {fName}
@@ -764,6 +787,7 @@ export function OpportunityPageForm({
                   <div className="grid gap-x-6 gap-y-[18px] sm:grid-cols-2">
                     {fAccount}
                     {fOwner}
+                    {fCurrency}
                   </div>
                   {d.account_id ? <DuplicateWarning accountId={d.account_id} offeringName={offeringName} /> : null}
                   {fName}
@@ -835,14 +859,6 @@ export function OpportunityPageForm({
 }
 
 export const fieldId = (key: string) => `ni-${key.replace(":", "-")}`;
-
-function usdHint(cfg: ConfigBundle, d: Draft): string {
-  const value = draftTotal(d);
-  if (d.currency === REPORTING_CURRENCY) return "Reported in USD.";
-  const rate = cfg.currencies.find((c) => c.code === d.currency)?.rate_to_usd;
-  if (!rate) return "No USD rate for this currency.";
-  return value > 0 ? `≈ ${formatMoney(value * rate)} USD for reporting.` : `Reported in USD at ${rate} per ${d.currency}.`;
-}
 
 function closeHint(cfg: ConfigBundle, d: Draft): string {
   if (!d.expected_close_date) return "Required: it dates the system revenue row the forecast counts.";

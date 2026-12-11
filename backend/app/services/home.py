@@ -332,13 +332,13 @@ async def _draft_orders(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, tod
 
     orders.sort(key=lambda o: -waiting(o))
     return HomeDraftOrders(
-        count=len(orders), total_value=sum(cfg.to_usd(o.order_value, o.currency) for o in orders),
+        count=len(orders), total_value=sum(float(o.order_value_usd or 0) for o in orders),
         oldest_days=waiting(orders[0]) if orders else 0,
         rows=[
             HomeDraftOrder(
                 id=o.id, code=o.code, account_name=accounts.get(o.account_id, ""), opportunity_id=o.opportunity_id,
                 opportunity_name=opportunities[o.opportunity_id].name if o.opportunity_id in opportunities else "",
-                value=cfg.to_usd(o.order_value, o.currency), days_waiting=waiting(o),
+                value=float(o.order_value_usd or 0), days_waiting=waiting(o),
             )
             for o in orders[:SECTION_ROWS]
         ],
@@ -393,7 +393,7 @@ async def _quiet(
         for si in (await db.execute(select(Opportunity).where(
             Opportunity.account_id.in_([a.id for a in accounts]), *account_svc.open_opportunity_conditions()
         ))).scalars():
-            open_value[si.account_id] += cfg.to_usd(si.estimated_value, si.currency)
+            open_value[si.account_id] += float(si.estimated_value_usd or 0)
     return HomeQuiet(
         count=count, stale_days=stale_days, strategic_only=view == "head",
         rows=[

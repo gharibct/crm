@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import Scope, get_scope, opportunity_scope_conditions
 from app.models.accounts import Account
 from app.models.attachment import Attachment
-from app.models.config import Currency, LookupValue, SubStage
+from app.models.config import LookupValue, SubStage
 from app.models.lead import Lead
 from app.models.opportunity import (
     Opportunity,
@@ -211,7 +211,8 @@ def filter_conditions(cfg: ConfigSnapshot, f: OpportunityFilters, today: date | 
         conditions.extend(state_conditions(cfg, f.state))
     if f.funnel_code:
         ids = [s.id for s in cfg.sub_stages.values() if s.funnel_code == f.funnel_code.value]
-        conditions.append(Opportunity.sub_stage_id.in_(ids))
+        # Held deals are "Hold", so they are under no funnel code.
+        conditions.extend([Opportunity.sub_stage_id.in_(ids), Opportunity.on_hold.is_(False)])
     if f.expected_period and f.expected_period.startswith("before:"):
         # "Older" in the Expected close list: closing before the given financial year starts.
         period = cfg.resolve_period(f.expected_period.removeprefix("before:"))
@@ -314,9 +315,8 @@ LIFECYCLE_CARDS: dict[str, OpportunityState | None] = {
 
 
 def value_usd_expr():
-    """Estimated value in USD, for ORDER BY and SQL aggregates."""
-    rate = select(Currency.rate_to_usd).where(Currency.code == Opportunity.currency).scalar_subquery()
-    return Opportunity.estimated_value * func.coalesce(rate, 1)
+    """Estimated value in USD (stored), for ORDER BY and SQL aggregates."""
+    return Opportunity.estimated_value_usd
 
 
 async def stage_totals(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: OpportunityFilters) -> list[dict]:
@@ -414,7 +414,8 @@ async def serialize(
             "account_status": account.account_status if account else "",
             "lead_code": lead_codes.get(o.lead_id, ""),
             "sub_stage_name": stage.name, "stage_type": StageType(stage.stage_type), "stage_color": stage.color,
-            "funnel_code": FunnelCode(stage.funnel_code) if stage.funnel_code else None,
+            # A held deal's funnel status is Hold, not its stage's code (decision 2026-12-08).
+            "funnel_code": "Hold" if o.on_hold and open_ else FunnelCode(stage.funnel_code) if stage.funnel_code else None,
             "days_in_stage": days, "ageing_bucket": common.ageing_bucket(days) if open_ else None,
             "owner_name": names.get(o.owner_id, ""),
             "manager_name": managers.get(o.owner_id, ""),
@@ -424,8 +425,7 @@ async def serialize(
             "business_category": cfg.lookup_label(o.business_category_id),
             "loss_reason": cfg.lookup_label(o.loss_reason_id), "hold_reason": cfg.lookup_label(o.hold_reason_id),
             "weighted_value": weighted,
-            "estimated_value_usd": cfg.to_usd(o.estimated_value, o.currency),
-            "weighted_value_usd": cfg.to_usd(weighted, o.currency),
+            "weighted_value_usd": o.estimated_value_usd * o.probability / 100,
             "origin_code": origin_codes.get(o.origin_opportunity_id, ""),
             "po_attachment_name": po_names.get(o.po_attachment_id, ""),
             "classifications": classes.get(o.id, {}),
@@ -584,8 +584,9 @@ async def contributor_ids(db: AsyncSession, opp_id: UUID) -> set[UUID]:
 
 
 async def recompute_value(db: AsyncSession, opp: Opportunity) -> None:
-    """Estimated Value = the sum of the line items (an opportunity always has at least one, 2026-11-27)."""
-    opp.estimated_value = await lines.lines_total(db, opp.id)
+    """Estimated Value (and its USD) = the sum of the line items (an opportunity always has at least one, 2026-11-27).
+    Called only when the lines change: a migrated header that differs from its lines stays until then."""
+    opp.estimated_value, opp.estimated_value_usd = await lines.lines_totals(db, opp.id)
     await db.flush()
 
 

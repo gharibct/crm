@@ -23,6 +23,8 @@ class CustomerOrder(Base, UUIDPrimaryKey, TimestampColumns):
     order_date: Mapped[date | None]
     order_value: Mapped[float] = mapped_column(Numeric(18, 2, asdecimal=False))
     currency: Mapped[str]
+    exchange_rate: Mapped[float] = mapped_column(Numeric(18, 10, asdecimal=False))
+    order_value_usd: Mapped[float] = mapped_column(Numeric(18, 2, asdecimal=False))
     status: Mapped[str]  # schemas.enums.OrderStatus
     order_type: Mapped[str]  # schemas.enums.OrderType
     expected_completion_date: Mapped[date | None]

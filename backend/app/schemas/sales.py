@@ -48,6 +48,8 @@ class LineItemIn(BaseModel):
     unit_price: float | None = Field(default=None, ge=0)
     # Entered directly when unit pricing does not apply; otherwise quantity x unit price.
     line_value: float | None = Field(default=None, ge=0)
+    # Left out: kept while the value is unchanged, else value x the opportunity's rate (services/usd.entered).
+    line_value_usd: float | None = Field(default=None, ge=0)
     revenue_stream_id: UUID | None = None
     arr: float | None = Field(default=None, ge=0)
     remarks: str | None = None
@@ -83,6 +85,7 @@ class LineItemRead(BaseModel):
     quantity: float | None = None
     unit_price: float | None = None
     line_value: float
+    line_value_usd: float
     revenue_stream_id: UUID | None = None
     revenue_stream: str = ""
     arr: float | None = None
@@ -133,6 +136,7 @@ class RevenueRead(BaseModel):
     period_label: str = ""  # "Q2" or "Jun 2026"
     fy_label: str = ""  # "FY26-27"; empty when no financial year covers the date
     amount: float
+    amount_usd: float
     status: RevenueStatus
     remarks: str | None = None
     milestone: str | None = None
@@ -150,6 +154,8 @@ class RevenueSummary(BaseModel):
     total: float
     estimated_value: float
     unscheduled: float  # estimated value - total
+    total_usd: float
+    estimated_value_usd: float
 
 
 class SaleItemIn(BaseModel):

@@ -45,6 +45,7 @@ export type Lead = {
   currency: string;
   provisional_value: number | null;
   indicative_value: number;
+  exchange_rate: number;
   indicative_value_usd: number;
   next_step: string | null;
   next_follow_up_date: string | null;
@@ -83,6 +84,7 @@ export type LeadPayload = {
   business_category_id?: string | null;
   currency: string;
   provisional_value?: number | null;
+  indicative_value_usd?: number | null;
   next_step?: string | null;
   next_follow_up_date?: string | null;
   description?: string | null;
@@ -103,6 +105,7 @@ export type ConvertFirstLine = {
   product_value_id?: string | null;
   description?: string | null;
   line_value?: number | null;
+  line_value_usd?: number | null;
 };
 
 export type ConvertPayload = {

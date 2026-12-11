@@ -13,6 +13,7 @@ import { currentFy, useConfig } from "@/lib/api/config";
 import { activeClassifications, useSalesStructure } from "@/lib/api/sales-structure";
 import { cn } from "@/lib/utils";
 import { CATEGORY_CODE, CodePill, Swatch } from "@/components/shared/glass-kit";
+import { useSession } from "@/stores/session";
 
 const CATEGORY_SWATCH: Record<ForecastCategory, string> = {
   Commit: "bg-forecast-commit",
@@ -80,6 +81,7 @@ export function DashboardToolbar({
   categories?: boolean;
   closeChoices?: boolean;
 }) {
+  const corporate = useSession((s) => s.user?.user_type === "CORPORATE");
   const cfg = useConfig().data;
   const structure = useSalesStructure().data;
   const classifications = activeClassifications(structure);
@@ -176,33 +178,40 @@ export function DashboardToolbar({
           })}
         </div>
 
-        <div className={cn(PILL, "pl-3.5", filter.manager_id ? "border-forecast-commit bg-surface" : "border-surface")}>
-          <span className="text-sm text-ink-muted">Manager</span>
-          <div className="w-44">
-            {/* Owned by this person or anyone reporting to them (the reporting hierarchy replaced sales teams). */}
-            <ResourcePicker
-              className="h-9 border-0 bg-transparent text-sm"
-              value={filter.manager_id || null}
-              onChange={(id) => set({ manager_id: id ?? "", skip: "" })}
-              userType="SALES"
-              placeholder="All"
-            />
-          </div>
-        </div>
+        {/* Corporate Users view across the organization and have no team to pick from (decision 2026-12-08). */}
+        {corporate ? null : (
+          <>
+            <div className={cn(PILL, "pl-3.5", filter.manager_id ? "border-forecast-commit bg-surface" : "border-surface")}>
+              <span className="text-sm text-ink-muted">Manager</span>
+              <div className="w-44">
+                {/* Owned by this person or anyone reporting to them (the reporting hierarchy replaced sales teams). */}
+                <ResourcePicker
+                  className="h-9 border-0 bg-transparent text-sm"
+                  value={filter.manager_id || null}
+                  onChange={(id) => set({ manager_id: id ?? "", skip: "" })}
+                  userType="SALES"
+                  team="managers"
+                  placeholder="All"
+                />
+              </div>
+            </div>
 
-        <div className={cn(PILL, "pl-3.5", filter.owner_id ? "border-forecast-commit bg-surface" : "border-surface")}>
-          <span className="text-sm text-ink-muted">Owner</span>
-          <div className="w-44">
-            <ResourcePicker
-              className="h-[38px] border-0 bg-transparent pl-1.5 text-sm font-medium shadow-none hover:bg-transparent"
-              value={filter.owner_id || null}
-              onChange={(id) => set({ owner_id: id ?? "", skip: "" })}
-              // Anyone who can create (so own) opportunities, not only Sales Users: a CRM Admin owns deals too.
-              permission="opportunity.create"
-              placeholder="All owners"
-            />
-          </div>
-        </div>
+            <div className={cn(PILL, "pl-3.5", filter.owner_id ? "border-forecast-commit bg-surface" : "border-surface")}>
+              <span className="text-sm text-ink-muted">Owner</span>
+              <div className="w-44">
+                <ResourcePicker
+                  className="h-[38px] border-0 bg-transparent pl-1.5 text-sm font-medium shadow-none hover:bg-transparent"
+                  value={filter.owner_id || null}
+                  onChange={(id) => set({ owner_id: id ?? "", skip: "" })}
+                  // Anyone who can create (so own) opportunities, not only Sales Users: a CRM Admin owns deals too.
+                  permission="opportunity.create"
+                  team="members"
+                  placeholder="All owners"
+                />
+              </div>
+            </div>
+          </>
+        )}
 
         <Popover>
           <PopoverTrigger asChild>

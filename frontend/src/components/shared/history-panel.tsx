@@ -10,7 +10,8 @@ import { formatDayMonYear } from "@/lib/format-date";
 
 const FIELD_LABELS: Record<string, string> = {
   owner_id: "Owner", account_status: "Account Status", sales_team_id: "Sales Team", probability: "Probability",
-  estimated_value: "Estimated Value", provisional_value: "Provisional Value", main_status: "Main Status",
+  estimated_value: "Estimated Value", estimated_value_usd: "Estimated Value (USD)", indicative_value_usd: "Indicative Value (USD)",
+  line_items_usd: "Line values (USD)", provisional_value: "Provisional Value", main_status: "Main Status",
   sub_stage_id: "Sub-Stage", assignee_id: "Assigned To", status: "Status", target_value: "Target Value",
   head_id: "Head", manager_id: "Team Manager", is_strategic: "Strategic Account", on_hold: "On Hold",
 };

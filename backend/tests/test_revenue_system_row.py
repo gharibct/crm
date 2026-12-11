@@ -271,7 +271,7 @@ async def test_reconcile_script_fixes_existing_data(seller, seeded_db):
         db.add(OpportunityRevenueTerm(
             id=uuid4(), opportunity_id=row.opportunity_id, line_item_id=None, sr_no=row.sr_no + 1, description="gap",
             revenue_type_id=ids["REVENUE_STREAM:One-time"], period_type="Quarter", revenue_date=row.revenue_date,
-            amount=20_000, status="Projected", remarks=None, system_generated=True, auto_sync=True))
+            amount=20_000, amount_usd=20_000, status="Projected", remarks=None, system_generated=True, auto_sync=True))
         await db.commit()
     async with AsyncSessionLocal() as db:
         report, left = await reconcile_all(db, apply=True)

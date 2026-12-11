@@ -1,7 +1,7 @@
 import { requiredFields, stageById, type ConfigBundle, type MainStatus } from "@/lib/api/config";
 import type { Contributor, LineItem, Opportunity, OpportunityPayload } from "@/lib/api/opportunities";
 import type { Classification } from "@/lib/api/sales-structure";
-import { lineDraftFrom, lineDraftProblem, lineDraftValue, toLineInput, type LineDraft } from "./line-items-editor";
+import { lineDraftFrom, lineDraftProblem, lineDraftUsd, lineDraftValue, toLineInput, type LineDraft } from "./line-items-editor";
 
 // Shared by the New Opportunity page and the Edit drawer: the draft, the
 // required-field rules and the payload. The rules mirror the API (decision
@@ -156,6 +156,13 @@ export function requirements(d: Draft, { cfg, classes, hasLineItems = false }: R
 
 /** The sum of a new draft's lines (its estimated value). */
 export const draftTotal = (d: Draft) => d.lines.reduce((a, l) => a + lineDraftValue(l), 0);
+
+/** The same in USD, line by line at the record's rate (or what was typed over it). */
+export const draftUsdTotal = (d: Draft, rate: number) =>
+  d.lines.reduce((a, l) => a + (d.currency === "USD" ? lineDraftValue(l) : lineDraftUsd(l, rate)), 0);
+
+/** The lines with their USD figures to be calculated again: the currency, and so the rate, changed. */
+export const recalculated = (lines: LineDraft[]): LineDraft[] => lines.map((l) => ({ ...l, line_value_usd: null }));
 
 /** Field errors: unmet requirements plus format checks. Empty = valid. */
 export function validateDraft(d: Draft, ctx: RuleContext): Record<string, string> {

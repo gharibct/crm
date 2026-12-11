@@ -204,10 +204,10 @@ function SavedLines({ si }: { si: Opportunity }) {
     <LinesTable
       rows={lines.data.map((l) => ({
         key: l.id, number: l.line_number, type: l.item_type, sbu: l.sbu, sold: l.item_type === "Product" ? l.product : l.offering,
-        description: l.description, value: l.line_value, dropped: l.status === "Dropped" ? { reason: l.drop_reason } : null,
+        description: l.description, value: l.line_value, usd: l.line_value_usd, dropped: l.status === "Dropped" ? { reason: l.drop_reason } : null,
       }))}
       currency={si.currency}
-      usd={si.estimated_value_usd}
+      header={{ value: si.estimated_value, usd: si.estimated_value_usd }}
       dropReason={dropReason}
       onDrop={(id) =>
         activeCount <= 1

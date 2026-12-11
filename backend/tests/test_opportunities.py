@@ -451,8 +451,12 @@ async def test_hold_excludes_from_pipeline_and_blocks_stage_changes(seller, seed
     assert held["on_hold"] and held["is_pipeline"] is False and held["is_open"] is True
     assert _code(await move(seller, opp["id"], seeded_db, "Solution Development")) == "OPPORTUNITY_ON_HOLD"
     assert (await seller.get(URL, params={"state": "open"})).json()["total"] == 0
+    # The funnel status of a held deal is Hold, and no funnel code filter finds it.
+    assert held["funnel_code"] == "Hold"
+    assert (await seller.get(URL, params={"funnel_code": opp["funnel_code"]})).json()["total"] == 0
     resumed = (await seller.post(f"{url}/resume", json={"remarks": "Back on"})).json()
     assert resumed["on_hold"] is False and resumed["is_pipeline"] is True
+    assert resumed["funnel_code"] == opp["funnel_code"]
 
 
 async def test_deactivating_the_owner_puts_open_opportunities_on_hold(admin, seller, seeded_db):

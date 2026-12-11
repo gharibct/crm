@@ -102,3 +102,18 @@ async def test_user_admin_actions_are_audited(admin, seeded_db):
     async with AsyncSessionLocal() as db:
         actions = (await db.execute(select(UserActivityLog.action))).scalars().all()
     assert {"user.update", "user.password_set"} <= set(actions)
+
+
+async def test_dashboard_people_filters_follow_the_reporting_branch(head, manager, seller, admin, seeded_db):
+    async def names(c, team: str) -> set[str]:
+        resp = await c.get("/api/v1/users", params={"team": team, "limit": 200})
+        assert resp.status_code == 200, resp.text
+        return {u["full_name"] for u in resp.json()["items"]}
+
+    assert await names(manager, "members") == {"Manager", "Seller"}
+    assert await names(manager, "managers") == {"Manager"}
+    assert await names(seller, "members") == {"Seller"}
+    assert await names(seller, "managers") == set()
+    assert await names(head, "managers") == {"Head", "Manager", "Manager2"}
+    # An Administrator (sees and edits all opportunities) picks from everyone.
+    assert {"Head", "Seller", "Seller2", "Admin"} <= await names(admin, "members")

@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LINE_ITEM_TYPE_LABEL, type LineItem, type LineItemInput, type LineItemType } from "@/lib/api/opportunities";
 import { byCode, extraLineClassifications, selectableValues, useSalesStructure, type SalesStructure } from "@/lib/api/sales-structure";
-import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
+import { REPORTING_CURRENCY, atRate, formatMoney, formatRate } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 
@@ -37,6 +37,8 @@ export type LineDraft = {
   product_value_id: string;
   description: string;
   line_value: string;
+  // null = calculated from the value at the record's rate; a string = what is held or was typed over it.
+  line_value_usd: string | null;
   // Not edited any more; sent back unchanged so imported values survive an edit.
   revenue_stream_id: string;
   arr: string;
@@ -50,19 +52,24 @@ const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
 export const blankLine = (sbu = ""): LineDraft => ({
   sbu_value_id: sbu, item_type: "Services", offering_value_id: "", product_value_id: "", description: "", line_value: "",
+  line_value_usd: null,
   revenue_stream_id: "", arr: "", remarks: "", classes: {},
 });
 
 export const lineDraftFrom = (l: LineItem): LineDraft => ({
   id: l.id, sbu_value_id: l.sbu_value_id, item_type: l.item_type, offering_value_id: l.offering_value_id ?? "",
   product_value_id: l.product_value_id ?? "", description: l.description, line_value: str(l.line_value),
+  line_value_usd: str(l.line_value_usd),
   revenue_stream_id: l.revenue_stream_id ?? "", arr: str(l.arr), remarks: l.remarks ?? "",
   classes: Object.fromEntries(Object.entries(l.classifications ?? {}).filter((e): e is [string, string] => !!e[1])),
 });
 
 export const lineDraftValue = (r: LineDraft) => Number(r.line_value || 0);
 
-type LineErrorKey = "sbu" | "sold" | "description" | "value";
+export const lineDraftUsd = (r: LineDraft, rate: number) =>
+  r.line_value_usd?.trim() ? Number(r.line_value_usd) : atRate(lineDraftValue(r), rate);
+
+type LineErrorKey = "sbu" | "sold" | "description" | "value" | "usd";
 
 /** What is missing on a line, per field (the API checks the same). */
 export function lineDraftErrors(r: LineDraft): Partial<Record<LineErrorKey, string>> {
@@ -72,6 +79,7 @@ export function lineDraftErrors(r: LineDraft): Partial<Record<LineErrorKey, stri
   if (r.item_type === "Product" && !r.product_value_id) e.sold = "Select the Product.";
   if (!r.description.trim()) e.description = "Describe the line.";
   if (r.line_value.trim() === "" || Number(r.line_value) < 0) e.value = "Enter the line value (0 or more).";
+  if (r.line_value_usd?.trim() && Number(r.line_value_usd) < 0) e.usd = "The USD value can't be negative.";
   return e;
 }
 
@@ -90,6 +98,7 @@ export const toLineInput = (r: LineDraft): LineItemInput => ({
   quantity: null,
   unit_price: null,
   line_value: num(r.line_value) ?? 0,
+  ...(r.line_value_usd?.trim() ? { line_value_usd: Number(r.line_value_usd) } : {}),
   revenue_stream_id: r.revenue_stream_id || null,
   arr: num(r.arr),
   remarks: r.remarks.trim() || null,
@@ -117,6 +126,7 @@ function LineFields({
   was,
   id,
   currency,
+  rate,
   errors = {},
 }: {
   r: LineDraft;
@@ -124,6 +134,7 @@ function LineFields({
   was?: LineItem;
   id: string;
   currency: string;
+  rate: number;
   errors?: Partial<Record<LineErrorKey, string>>;
 }) {
   const structure = useSalesStructure().data;
@@ -154,9 +165,32 @@ function LineFields({
       <Field label="Description" htmlFor={`${id}-description`} required error={errors.description}>
         <Input id={`${id}-description`} aria-invalid={bad("description")} className="h-10" value={r.description} onChange={(e) => onPatch({ description: e.target.value })} />
       </Field>
-      <Field label="Value" htmlFor={`${id}-value`} required error={errors.value} hint={currency}>
-        <Input id={`${id}-value`} aria-invalid={bad("value")} className="h-10" type="number" min={0} value={r.line_value} onChange={(e) => onPatch({ line_value: e.target.value })} />
+      <Field label={`Value (${currency})`} htmlFor={`${id}-value`} required error={errors.value}>
+        <Input
+          id={`${id}-value`}
+          aria-invalid={bad("value")}
+          className="h-10"
+          type="number"
+          min={0}
+          value={r.line_value}
+          // A new value is recalculated in USD; back at the saved value, the saved USD figure returns.
+          onChange={(e) => onPatch({ line_value: e.target.value, line_value_usd: was && Number(e.target.value) === was.line_value ? String(was.line_value_usd) : null })}
+        />
       </Field>
+      {currency !== REPORTING_CURRENCY ? (
+        <Field label={`Value (${REPORTING_CURRENCY})`} htmlFor={`${id}-usd`} error={errors.usd} hint={`Calculated at ${formatRate(currency, rate)}; you can change it.`}>
+          <Input
+            id={`${id}-usd`}
+            aria-invalid={bad("usd")}
+            className="h-10"
+            type="number"
+            min={0}
+            value={r.line_value_usd ?? (r.line_value.trim() ? String(atRate(lineDraftValue(r), rate)) : "")}
+            onChange={(e) => onPatch({ line_value_usd: e.target.value })}
+            onBlur={() => r.line_value_usd?.trim() === "" && onPatch({ line_value_usd: null })}
+          />
+        </Field>
+      ) : null}
       {extras.map((c) => (
         <Field key={c.id} label={c.name} htmlFor={`${id}-cls-${c.id}`} required={c.is_mandatory}>
           <NativeSelect
@@ -180,6 +214,7 @@ function LineDialog({
   initial,
   title,
   currency,
+  rate,
   was,
   pending = false,
   saveLabel,
@@ -191,6 +226,7 @@ function LineDialog({
   initial: LineDraft;
   title: string;
   currency: string;
+  rate: number;
   was?: LineItem;
   pending?: boolean;
   saveLabel: string;
@@ -222,7 +258,7 @@ function LineDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>What is being sold; the estimated value is the sum of the lines.</DialogDescription>
         </DialogHeader>
-        <LineFields r={draft} onPatch={(p) => setDraft((d) => ({ ...d, ...p }))} was={was} id="li-dialog" currency={currency} errors={errors} />
+        <LineFields r={draft} onPatch={(p) => setDraft((d) => ({ ...d, ...p }))} was={was} id="li-dialog" currency={currency} rate={rate} errors={errors} />
         <DialogFooter>
           {onRemove ? (
             <Button type="button" variant="ghost" className="mr-auto text-danger" disabled={!!removeReason || pending} title={removeReason ?? undefined} onClick={() => setConfirmRemove(true)}>
@@ -255,7 +291,7 @@ function LineDialog({
 export function LinesTable({
   rows,
   currency,
-  usd,
+  header,
   invalidRows,
   editReason,
   onEdit,
@@ -265,11 +301,12 @@ export function LinesTable({
 }: {
   /** `dropped` lines stay visible (struck through, with why) but are not in the total. */
   rows: {
-    key: string; number: number; type: LineItemType; sbu: string; sold: string; description: string; value: number;
+    key: string; number: number; type: LineItemType; sbu: string; sold: string; description: string; value: number; usd: number;
     dropped?: { reason: string } | null;
   }[];
   currency: string;
-  usd?: number;
+  /** The record's saved totals: a migrated opportunity's may differ from the sum of its lines. */
+  header?: { value: number; usd: number };
   invalidRows?: Set<string>;
   editReason?: string | null;
   onEdit?: (key: string) => void;
@@ -279,6 +316,9 @@ export function LinesTable({
   dropReason?: string | null;
 }) {
   const total = rows.reduce((a, r) => a + (r.dropped ? 0 : r.value), 0);
+  const totalUsd = rows.reduce((a, r) => a + (r.dropped ? 0 : r.usd), 0);
+  const foreign = currency !== REPORTING_CURRENCY;
+  const differs = !!header && (Math.abs(header.value - total) > 0.5 || (foreign && Math.abs(header.usd - totalUsd) > 0.5));
   const editable = !!onEdit || !!onDrop;
   return (
     <div className="overflow-x-auto">
@@ -287,9 +327,10 @@ export function LinesTable({
           <col className="w-[5%]" />
           <col className="w-[11%]" />
           <col className="w-[17%]" />
-          <col className="w-[24%]" />
-          <col className={editable ? "w-[22%]" : "w-[25%]"} />
-          <col className={editable ? "w-[15%]" : "w-[18%]"} />
+          <col className={foreign ? "w-[20%]" : "w-[24%]"} />
+          <col className={foreign ? (editable ? "w-[14%]" : "w-[17%]") : editable ? "w-[22%]" : "w-[25%]"} />
+          <col className={editable ? "w-[15%]" : foreign ? "w-[15%]" : "w-[18%]"} />
+          {foreign ? <col className="w-[15%]" /> : null}
           {editable ? <col className="w-[6%]" /> : null}
         </colgroup>
         <thead>
@@ -299,7 +340,8 @@ export function LinesTable({
             <SortTh label="SBU" />
             <SortTh label="Service Offering / Product" />
             <SortTh label="Description" />
-            <SortTh label="Value" right />
+            <SortTh label={foreign ? `Value (${currency})` : "Value"} right />
+            {foreign ? <SortTh label={`Value (${REPORTING_CURRENCY})`} right /> : null}
             {editable ? <th className="px-2.5 py-2.5 last:pr-6"><span className="sr-only">Actions</span></th> : null}
           </tr>
         </thead>
@@ -319,6 +361,7 @@ export function LinesTable({
                 {r.description || "—"}
               </td>
               <td className={cn(TD, "text-right font-semibold text-ink tabular-nums")}>{formatMoney(r.value, currency, false)}</td>
+              {foreign ? <td className={cn(TD, "text-right text-ink-body tabular-nums")}>{formatMoney(r.usd, REPORTING_CURRENCY, false)}</td> : null}
               {onDrop ? (
                 <td className={cn(TD, "whitespace-nowrap text-right")}>
                   {r.dropped ? (
@@ -344,12 +387,15 @@ export function LinesTable({
         <tfoot>
           <tr>
             <td colSpan={5} className="py-3.5 pb-[18px] pl-6 font-semibold text-ink">
-              Total <span className="font-normal text-ink-muted">= estimated value</span>
+              {differs ? "Total of lines" : "Total"}{" "}
+              <span className={cn("font-normal", differs ? "text-warning" : "text-ink-muted")}>
+                {differs
+                  ? `differs from the estimated value ${formatMoney(header.value, currency, false)}${foreign ? ` (${formatMoney(header.usd)})` : ""}`
+                  : "= estimated value"}
+              </span>
             </td>
-            <td className="py-3.5 pr-2.5 pb-[18px] text-right font-semibold text-ink tabular-nums">
-              {formatMoney(total, currency, false)}
-              {usd !== undefined && currency !== REPORTING_CURRENCY ? <small className="block text-xs font-normal text-ink-muted">{formatMoney(usd)} USD</small> : null}
-            </td>
+            <td className="py-3.5 pr-2.5 pb-[18px] text-right font-semibold text-ink tabular-nums">{formatMoney(total, currency, false)}</td>
+            {foreign ? <td className="py-3.5 pr-2.5 pb-[18px] text-right font-semibold text-ink tabular-nums">{formatMoney(totalUsd, REPORTING_CURRENCY, false)}</td> : null}
             {editable ? <td /> : null}
           </tr>
         </tfoot>
@@ -364,6 +410,7 @@ export function LineDraftList({
   rows,
   onChange,
   currency,
+  rate,
   invalid = false,
   saved = [],
   lockReason = null,
@@ -371,6 +418,7 @@ export function LineDraftList({
   rows: LineDraft[];
   onChange: (rows: LineDraft[]) => void;
   currency: string;
+  rate: number;
   invalid?: boolean;
   saved?: LineItem[];
   lockReason?: string | null;
@@ -381,7 +429,7 @@ export function LineDraftList({
   const name = (code: string, id: string) => byCode(structure, code)?.values.find((v) => v.id === id)?.name ?? "";
   const shown = rows.map((r, i) => ({
     key: String(i), number: i + 1, type: r.item_type, sbu: name("SBU", r.sbu_value_id), sold: soldName(structure, r),
-    description: r.description, value: lineDraftValue(r),
+    description: r.description, value: lineDraftValue(r), usd: currency === REPORTING_CURRENCY ? lineDraftValue(r) : lineDraftUsd(r, rate),
   }));
   const bad = new Set(invalid ? rows.flatMap((r, i) => (lineDraftProblem(r) ? [String(i)] : [])) : []);
   const editingRow = typeof editing === "number" ? rows[editing] : undefined;
@@ -404,6 +452,7 @@ export function LineDraftList({
           initial={editingRow ?? blankLine(rows[rows.length - 1]?.sbu_value_id ?? "")}
           title={editingRow ? `Edit line ${(editing as number) + 1}` : "Add Opportunity Line"}
           currency={currency}
+          rate={rate}
           was={editingRow?.id ? saved.find((l) => l.id === editingRow.id) : undefined}
           saveLabel={editingRow ? "Save line" : "Add Opportunity Line"}
           onSave={(d) => {

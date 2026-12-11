@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.accounts import Account, Contact
@@ -380,7 +380,7 @@ async def account_figures(
         await db.execute(select(CustomerOrder).where(CustomerOrder.account_id.in_(ids)))
     ).scalars():
         fig = out[o.account_id]
-        value = cfg.to_usd(o.order_value, o.currency)
+        value = float(o.order_value_usd or 0)
         if o.status == OrderStatus.OPEN.value:
             fig.open_order_value += value
             fig.open_order_count += 1
@@ -406,10 +406,10 @@ async def account_figures(
         if si.sub_stage_id in won:
             fig.last_won_date = max(filter(None, (fig.last_won_date, si.actual_close_date)), default=None)
             if si.actual_close_date and fy_start <= si.actual_close_date <= fy_end:
-                fig.won_this_fy += cfg.to_usd(si.estimated_value, si.currency)
+                fig.won_this_fy += float(si.estimated_value_usd or 0)
                 fig.won_this_fy_count += 1
         else:
-            value = cfg.to_usd(si.estimated_value, si.currency)
+            value = float(si.estimated_value_usd or 0)
             fig.open_pipeline += value
             fig.weighted_pipeline += value * si.probability / 100
             fig.open_opportunity_count += 1
@@ -431,22 +431,16 @@ async def account_figures(
 ACCOUNT_SORTS = ("name", "lifecycle", "owner", "open_pipeline", "customer_value", "last_interaction")
 
 
-def _usd(cfg: ConfigSnapshot, value, currency):
-    """SQL twin of ConfigSnapshot.to_usd (unlisted currencies count at 1.0)."""
-    rate = case(*[(currency == code, r) for code, r in cfg.rates.items()], else_=1.0) if cfg.rates else 1.0
-    return value * rate
-
-
 def account_order_by(cfg: ConfigSnapshot, sort: str, descending: bool) -> list:
     """ORDER BY for the Accounts register. The two money columns are derived (account_figures), so they
     are summed here with the same rules; paging needs the sort in SQL, not on one page of rows. Empty
     values always come last, and name/id break ties so pages never overlap."""
     if sort == "customer_value":
-        key = (select(func.coalesce(func.sum(_usd(cfg, CustomerOrder.order_value, CustomerOrder.currency)), 0))
+        key = (select(func.coalesce(func.sum(CustomerOrder.order_value_usd), 0))
                .where(CustomerOrder.account_id == Account.id, CustomerOrder.status.in_(CONFIRMED_ORDER_STATUSES))
                .scalar_subquery())
     elif sort == "open_pipeline":
-        key = (select(func.coalesce(func.sum(_usd(cfg, Opportunity.estimated_value, Opportunity.currency)), 0))
+        key = (select(func.coalesce(func.sum(Opportunity.estimated_value_usd), 0))
                .where(Opportunity.account_id == Account.id, *pipeline_conditions()).scalar_subquery())
     elif sort == "owner":
         key = select(func.lower(User.full_name)).where(User.id == Account.owner_id).scalar_subquery()

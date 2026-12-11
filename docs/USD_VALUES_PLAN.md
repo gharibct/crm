@@ -1,6 +1,6 @@
-# Plan: stored exchange rate and USD values (version 2, for review, not yet built)
+# Plan: stored exchange rate and USD values (approved and built 2026-12-08)
 
-Date: 2026-12-08. Nothing in this plan is implemented.
+The rules in force are in docs/REQUIREMENTS.md, Currency. Release steps are in section 6.
 
 ## 1. Decisions taken (2026-12-08)
 
@@ -17,7 +17,7 @@ Date: 2026-12-08. Nothing in this plan is implemented.
 **Rate**
 - The Admin maintains rates in Administration > Currencies.
 - A new lead or opportunity takes the current rate and stores it. It is shown **read-only** on the record.
-- A later rate change applies to **new records only**; saved records keep their rate and USD. *(Confirm: Q1.)*
+- A later rate change applies to **new records only**; saved records keep their rate and USD.
 
 **Opportunity**
 - Each line has Value and Value (USD). USD = value x the record's rate, filled automatically.
@@ -80,22 +80,21 @@ Date: 2026-12-08. Nothing in this plan is implemented.
 - **Detail page, revenue tab, Closed Won dialog:** show both where the currency is not USD.
 - **Targets:** currency field removed.
 
-## 6. Delivery steps
+## 6. Release steps
 
-1. Commit the current uncommitted work (exports, Legacy ID).
-2. Database, models, save rules and tests.
-3. Lead and opportunity screens; targets USD only.
-4. Switch lists, dashboards, reports, accounts and orders to stored USD.
-5. Import and sync scripts, backfill script and report, docs.
-6. Gates: pytest, tsc, lint, build.
+1. Stop users editing, and back up the database.
+2. Run `db/add_stored_usd.sql`.
+3. Generate the backfill from the Salesforce export, then run the SQL file it writes:
+   `python -m scripts.backfill_stored_usd --export "<xlsx>" --export-date YYYY-MM-DD --out-dir <folder>`
+4. Run `db/add_opportunities_vw.sql`.
+5. Deploy backend and frontend. No edits between the backfill and the deploy.
 
-**Go-live:** back up, run the schema script, run the backfill, deploy. No edits between backfill and deploy.
+Give the sales team `value_mismatch_<date>.xlsx` from step 3. Local SQLite: rebuild (`bootstrap_sqlite`, then
+`seed_sqlite_dev`).
 
 **Tell users:** USD figures for non-USD deals will change.
 
-## 7. To confirm
+## 7. Confirmed (2026-12-08)
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | When the Admin changes a rate, should existing open records stay as they are? | Yes, new records only. |
-| Q2 | About 590 open / on-hold deals had their amount replaced by the line sum at import. Salesforce's USD belongs to the original amount. Restore the Salesforce amount on them? | Yes, so amount and USD both match Salesforce. |
+- A rate change applies to new records only.
+- The Salesforce Amount is restored on the deals the import had revalued to their lines.

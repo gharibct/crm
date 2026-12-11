@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +17,7 @@ class TargetCreate(BaseModel):
     value_id: UUID
     classification_id: UUID | None = None
     target_value: float = Field(ge=0)
-    currency: str = "USD"
+    currency: Literal["USD"] = "USD"  # targets are always in USD (decision 2026-12-08)
     remarks: str | None = None
 
 
@@ -24,7 +25,7 @@ class TargetUpdate(BaseModel):
     """A revision: value, currency and remarks. Period and dimension value are fixed once created."""
 
     target_value: float | None = Field(default=None, ge=0)
-    currency: str | None = None
+    currency: Literal["USD"] | None = None
     remarks: str | None = None
 
 
@@ -118,5 +119,5 @@ class PlanSave(BaseModel):
     fy_id: UUID
     dimension: TargetDimension
     classification_id: UUID | None = None
-    currency: str = "USD"  # for new targets; existing ones keep theirs
+    currency: Literal["USD"] = "USD"
     cells: list[PlanCellChange] = Field(min_length=1, max_length=2000)

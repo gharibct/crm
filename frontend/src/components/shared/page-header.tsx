@@ -48,7 +48,9 @@ export function DashboardHeader({
   ) : null;
 
   return (
-    <header className="mb-5 flex flex-col gap-6 pt-4 xl:flex-row xl:items-end xl:pt-6">
+    // Side by side only from 2xl: the KPI block is nowrap/flex-none (~600px+) and the sidebar eats part of the
+    // viewport, so at xl the title column shrank to ~350px and the greeting wrapped onto three lines.
+    <header className="mb-5 flex flex-col gap-6 pt-4 2xl:flex-row 2xl:items-end 2xl:pt-6">
       <div className="min-w-0 flex-1">
         {eyebrow ? (
           <div className="flex flex-wrap items-center gap-3">
@@ -72,7 +74,7 @@ export function DashboardHeader({
           {children}
         </div>
       ) : null}
-      {actions ? <div className="flex flex-none flex-wrap items-center gap-2 xl:self-end">{actions}</div> : null}
+      {actions ? <div className="flex flex-none flex-wrap items-center gap-2 2xl:self-end">{actions}</div> : null}
     </header>
   );
 }

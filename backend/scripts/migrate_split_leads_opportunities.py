@@ -36,6 +36,7 @@ from sqlalchemy import Boolean, Column, Date, DateTime, Integer, MetaData, Numer
 from app.api.v1.router import api_router  # noqa: F401
 from app.core.config import settings
 from app.core.db import Base, engine
+from app.models.config import Currency
 from app.models.engagement import Activity, Task
 from app.models.sales_structure import Classification, ClassificationValue
 from app.models.lead import Lead, LeadClassificationValue, LeadContact, LeadContactRole, LeadHistory
@@ -51,6 +52,7 @@ from app.models.opportunity import (
 )
 from app.models.order import CustomerOrder
 from app.models.sequences import IdSequence
+from app.services.usd import at_rate
 
 _old = MetaData()
 _money = Numeric(18, 2, asdecimal=False)
@@ -158,6 +160,8 @@ async def migrate(commit: bool, ledger: Path | None) -> Counter:
         trans = await conn.begin()
         await _ensure_schema(conn)
         stage_status = {r.id: r.main_status for r in (await conn.execute(select(SUB))).all()}
+        # The old records hold no rate or USD (decision 2026-12-08): today's rate.
+        rates = {code: float(rate) for code, rate in (await conn.execute(select(Currency.code, Currency.rate_to_usd))).all()}
         si_rows = [dict(r._mapping) for r in (await conn.execute(select(SI))).all()]
         done_leads = set((await conn.execute(select(Lead.id))).scalars())
         done_opps = set((await conn.execute(select(Opportunity.id))).scalars())
@@ -215,6 +219,9 @@ async def migrate(commit: bool, ledger: Path | None) -> Counter:
             })
             lead_hist += [_lead_history(h, new_id) for h in pre]
             report["converted leads rebuilt from history"] += 1
+        for row in lead_rows:
+            row["exchange_rate"] = 1.0 if row["currency"] == "USD" else rates.get(row["currency"], 1.0)
+            row["indicative_value_usd"] = at_rate(row["indicative_value"], row["exchange_rate"])
         if lead_rows:
             await conn.execute(Lead.__table__.insert(), lead_rows)
         if lead_hist:
@@ -246,6 +253,9 @@ async def migrate(commit: bool, ledger: Path | None) -> Counter:
                 "to_sub_stage_id": h["to_sub_stage_id"], "effective_date": h["effective_date"], "probability": h["probability"],
                 "is_backward": h["is_backward"], "remarks": h["remarks"], "changed_by": h["changed_by"], "recorded_at": h["recorded_at"],
             } for h in history[o["id"]] if h["to_main_status"] == "Opportunity"]
+        for row in opp_rows:
+            row["exchange_rate"] = 1.0 if row["currency"] == "USD" else rates.get(row["currency"], 1.0)
+            row["estimated_value_usd"] = at_rate(row["estimated_value"] or 0, row["exchange_rate"])
         if opp_rows:
             await conn.execute(Opportunity.__table__.insert(), opp_rows)
         if opp_hist:
@@ -320,6 +330,9 @@ async def migrate(commit: bool, ledger: Path | None) -> Counter:
                 "revenue_stream_id": None, "arr": None, "remarks": None,
             })
             report["opportunities given one line (they had none)"] += 1
+        opp_rates = dict((await conn.execute(select(Opportunity.id, Opportunity.exchange_rate))).all())
+        for row in opp_lines:
+            row["line_value_usd"] = at_rate(row["line_value"] or 0, float(opp_rates.get(row["opportunity_id"], 1)))
         for start in range(0, len(opp_lines), 2000):
             await conn.execute(OpportunityLineItem.__table__.insert(), opp_lines[start:start + 2000])
 

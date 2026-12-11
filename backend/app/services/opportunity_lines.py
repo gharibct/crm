@@ -23,6 +23,7 @@ from app.models.opportunity import (
 )
 from app.schemas.enums import LineItemType, LineStatus, LookupCategory
 from app.schemas.sales import LineItemIn, LineItemRead
+from app.services import usd
 from app.services.reference import ConfigSnapshot, check_classifications, require_lookup, unprocessable
 
 # Dropped lines (decision 2026-12-02) are kept for history but never count: value, roll-ups, filters, reports.
@@ -56,7 +57,7 @@ def _check_extra(cfg: ConfigSnapshot, item: LineItemIn, existing: dict[UUID, UUI
 
 
 def build_line_item(cfg: ConfigSnapshot, opp_id: UUID, number: int, item: LineItemIn, existing: OpportunityLineItem | None = None,
-                    existing_extra: dict[UUID, UUID] | None = None) -> OpportunityLineItem:
+                    existing_extra: dict[UUID, UUID] | None = None, *, currency: str, rate: float) -> OpportunityLineItem:
     """Validates one line (SBU; Services -> Service Offering, Product -> Product; lookups) and builds the row. An
     inactive value or lookup is accepted only when the line already had it. The values of other line-level
     classifications are kept on the row as `extra_classes` for `store_extra`."""
@@ -79,6 +80,8 @@ def build_line_item(cfg: ConfigSnapshot, opp_id: UUID, number: int, item: LineIt
         offering_value_id=item.offering_value_id if services else None,
         product_value_id=None if services else item.product_value_id,
         description=item.description.strip(), quantity=item.quantity, unit_price=item.unit_price, line_value=value or 0,
+        line_value_usd=usd.entered(currency, value, rate, item.line_value_usd,
+                                   existing.line_value if existing else None, existing.line_value_usd if existing else None),
         revenue_stream_id=item.revenue_stream_id, arr=item.arr, remarks=item.remarks,
     )
     row.extra_classes = extra  # plain attribute, not a column
@@ -126,13 +129,27 @@ async def line_item_counts(db: AsyncSession, ids: list[UUID]) -> dict[UUID, int]
     return dict((await db.execute(select(fk, func.count()).where(fk.in_(ids), ACTIVE).group_by(fk))).tuples().all())
 
 
-async def lines_total(db: AsyncSession, opp_id: UUID) -> float:
-    return float(await db.scalar(select(func.sum(OpportunityLineItem.line_value)).where(OpportunityLineItem.opportunity_id == opp_id, ACTIVE)) or 0)
+async def lines_totals(db: AsyncSession, opp_id: UUID) -> tuple[float, float]:
+    """(value, USD) of the active lines."""
+    row = (await db.execute(
+        select(func.sum(OpportunityLineItem.line_value), func.sum(OpportunityLineItem.line_value_usd))
+        .where(OpportunityLineItem.opportunity_id == opp_id, ACTIVE))).one()
+    return float(row[0] or 0), float(row[1] or 0)
+
+
+async def restate_usd(db: AsyncSession, opp: Opportunity) -> None:
+    """Every line at the opportunity's rate: only after its currency changed."""
+    for line in await line_items(db, opp.id):
+        line.line_value_usd = usd.entered(opp.currency, line.line_value, opp.exchange_rate, None)
+    await db.flush()
 
 
 class Replaced(NamedTuple):
     before: list  # [[description, value]] of the active lines before, for the audit
     after: list
+    usd_before: list  # [[description, USD]]
+    usd_after: list
+    values_changed: bool  # a line was added or removed, or a value or USD value changed
 
 
 async def replace_lines(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, items: list[LineItemIn]) -> Replaced:
@@ -147,6 +164,8 @@ async def replace_lines(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity,
     dropped = {i: line for i, line in all_lines.items() if line.status == LineStatus.DROPPED.value}
     existing = {i: line for i, line in all_lines.items() if i not in dropped}
     before = [[line.description, line.line_value] for line in existing.values()]
+    usd_before = [[line.description, line.line_value_usd] for line in existing.values()]
+    money_before = {i: (float(line.line_value), float(line.line_value_usd)) for i, line in existing.items()}
     sent = [i for i in items if i.id not in dropped]  # a dropped line sent back by a stale form stays as it is
     unknown = [i.id for i in sent if i.id and i.id not in existing]
     if unknown:
@@ -155,7 +174,8 @@ async def replace_lines(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity,
         raise unprocessable("An opportunity needs at least one active line: restore a dropped line or add one.",
                             "QUALIFICATION_REQUIRED", missing=["line_items"])
     current_extra = await extra_values(db, list(existing))
-    built = [build_line_item(cfg, opp.id, n, item, existing.get(item.id) if item.id else None, current_extra.get(item.id) if item.id else None)
+    built = [build_line_item(cfg, opp.id, n, item, existing.get(item.id) if item.id else None, current_extra.get(item.id) if item.id else None,
+                             currency=opp.currency, rate=opp.exchange_rate)
              for n, item in enumerate(sent, start=1)]
     keep = {line.id for line in built}
     removed = [line_id for line_id in existing if line_id not in keep]
@@ -174,13 +194,17 @@ async def replace_lines(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity,
             db.add(row)
             continue
         for col in ("line_number", "sbu_value_id", "item_type", "offering_value_id", "product_value_id", "description",
-                    "quantity", "unit_price", "line_value", "revenue_stream_id", "arr", "remarks"):
+                    "quantity", "unit_price", "line_value", "line_value_usd", "revenue_stream_id", "arr", "remarks"):
             setattr(current, col, getattr(row, col))
     for n, line in enumerate(sorted(dropped.values(), key=lambda x: -x.line_number), start=len(built) + 1):
         line.line_number = n
     await db.flush()
     await store_extra(db, built)
-    return Replaced(before, [[line.description, line.line_value] for line in built])
+    return Replaced(
+        before, [[line.description, line.line_value] for line in built],
+        usd_before, [[line.description, line.line_value_usd] for line in built],
+        money_before != {line.id: (float(line.line_value), float(line.line_value_usd)) for line in built},
+    )
 
 
 async def set_line_status(
@@ -273,10 +297,10 @@ def _line_value_select(ids: list[UUID], cls):
     """(opportunity, value of `cls` on the line, line value) of the active lines carrying a value."""
     if cls.code in LINE_COLUMN:
         column = getattr(OpportunityLineItem, LINE_COLUMN[cls.code])
-        return (select(OpportunityLineItem.opportunity_id, column, OpportunityLineItem.line_value)
+        return (select(OpportunityLineItem.opportunity_id, column, OpportunityLineItem.line_value_usd)
                 .where(OpportunityLineItem.opportunity_id.in_(ids), column.is_not(None), ACTIVE))
     link = OpportunityLineClassificationValue
-    return (select(OpportunityLineItem.opportunity_id, link.value_id, OpportunityLineItem.line_value)
+    return (select(OpportunityLineItem.opportunity_id, link.value_id, OpportunityLineItem.line_value_usd)
             .join(link, link.line_item_id == OpportunityLineItem.id)
             .where(OpportunityLineItem.opportunity_id.in_(ids), link.classification_id == cls.id, ACTIVE))
 
@@ -329,7 +353,7 @@ async def matching_lines(
     for start in range(0, len(ids), 500):
         batch = ids[start:start + 500]
         rows = await db.execute(
-            select(OpportunityLineItem.id, OpportunityLineItem.opportunity_id, OpportunityLineItem.line_value, *columns)
+            select(OpportunityLineItem.id, OpportunityLineItem.opportunity_id, OpportunityLineItem.line_value_usd, *columns)
             .where(OpportunityLineItem.opportunity_id.in_(batch), ACTIVE)
         )
         found = rows.tuples().all()

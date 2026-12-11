@@ -117,7 +117,7 @@ async def _lead_rows(db, cfg: ConfigSnapshot, scope: Scope, f: an.DashFilters, l
     return [
         {"code": x.code, "name": x.name, "account": accounts.get(x.account_id, ""), "owner": names.get(x.owner_id, ""),
          "manager": managers.get(x.owner_id, ""), "sub_stage": cfg.stage(x.sub_stage_id).name, "status": x.status.title(),
-         "value": cfg.to_usd(x.indicative_value, x.currency), "_link": f"/leads/{x.id}"}
+         "value": x.indicative_value_usd, "_link": f"/leads/{x.id}"}
         for x in leads
     ]
 
@@ -383,9 +383,9 @@ async def run(
             data = [{"code": o.code, "account": accounts.get(o.account_id, ""), "opportunity": si_codes.get(o.opportunity_id, ""),
                      "reference": o.customer_reference or "", "order_date": o.order_date, "status": o.status,
                      "type": o.order_type, "currency": o.currency, "order_value": o.order_value,
-                     "value": cfg.to_usd(o.order_value, o.currency), "_link": f"/orders?open={o.id}"} for o in orders]
+                     "value": o.order_value_usd, "_link": f"/orders?open={o.id}"} for o in orders]
             data, truncated = _cap(data)
-            confirmed = sum(cfg.to_usd(o.order_value, o.currency) for o in orders if o.status in ("Open", "Completed"))
+            confirmed = sum(float(o.order_value_usd or 0) for o in orders if o.status in ("Open", "Completed"))
             return result(_cols(("code", "Order", "text"), ("account", "Account", "text"), ("opportunity", "Opportunity", "text"),
                                 ("reference", "PO / Contract", "text"), ("order_date", "Order Date", "date"),
                                 ("status", "Status", "text"), ("type", "Type", "text"), ("currency", "Currency", "text"),

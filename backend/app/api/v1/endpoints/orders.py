@@ -28,6 +28,7 @@ from app.models.users import User
 from app.schemas.common import Page
 from app.schemas.enums import OrderStatus, OrderType, StageType
 from app.schemas.order import OrderCreate, OrderRead, OrderStatusChange, OrderSummary, OrderUpdate
+from app.services import usd
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import opportunities as opportunity_svc
@@ -82,7 +83,8 @@ async def _serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, orders
     si_ids = {o.opportunity_id for o in orders if o.opportunity_id}
     opportunities = {r.id: r for r in (await db.execute(
         select(Opportunity.id, Opportunity.code, Opportunity.name, Opportunity.estimated_value,
-               Opportunity.currency, Opportunity.actual_close_date).where(Opportunity.id.in_(si_ids))
+               Opportunity.currency, Opportunity.actual_close_date,
+               Opportunity.exchange_rate).where(Opportunity.id.in_(si_ids))
     ))} if si_ids else {}
     names = await user_names(db, [o.salesperson_id for o in orders])
     today = date.today()
@@ -92,7 +94,8 @@ async def _serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, orders
         if o.order_type != OrderType.CURRENT.value or si is None or si.actual_close_date is None:
             return {}
         waiting = (today - si.actual_close_date).days if o.status == OrderStatus.DRAFT.value else None
-        return {"won_value": si.estimated_value, "won_currency": si.currency, "days_waiting": waiting}
+        return {"won_value": si.estimated_value, "won_currency": si.currency, "won_rate": si.exchange_rate,
+                "days_waiting": waiting}
 
     return [
         OrderRead.model_validate(o).model_copy(update={
@@ -100,7 +103,6 @@ async def _serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, orders
             "account_name": accounts.get(o.account_id, ""),
             "opportunity_code": opportunities[o.opportunity_id].code if o.opportunity_id in opportunities else "",
             "opportunity_name": opportunities[o.opportunity_id].name if o.opportunity_id in opportunities else "",
-            "order_value_usd": cfg.to_usd(o.order_value, o.currency),
             "salesperson_name": names.get(o.salesperson_id, ""),
             "can_edit": _can_edit(scope, o),
         })
@@ -173,12 +175,12 @@ async def order_summary(
     visible = order_scope_conditions(scope)
     base = visible + filter_conditions(cfg, search=search, account_id=account_id, salesperson_id=salesperson_id, period=period)
 
-    async def grouped(conditions: list) -> list[tuple[str, str, str, int, float]]:
+    async def grouped(conditions: list) -> list[tuple[str, str, int, float]]:
         rows = await db.execute(
-            select(CustomerOrder.order_type, CustomerOrder.status, CustomerOrder.currency, func.count(), func.sum(CustomerOrder.order_value))
-            .where(*conditions).group_by(CustomerOrder.order_type, CustomerOrder.status, CustomerOrder.currency)
+            select(CustomerOrder.order_type, CustomerOrder.status, func.count(), func.sum(CustomerOrder.order_value_usd))
+            .where(*conditions).group_by(CustomerOrder.order_type, CustomerOrder.status)
         )
-        return [(t, s, c, n, float(v or 0)) for t, s, c, n, v in rows]
+        return [(t, s, n, float(v or 0)) for t, s, n, v in rows]
 
     current = OrderType.CURRENT.value
     rows = await grouped(base)
@@ -187,21 +189,20 @@ async def order_summary(
     total = 0.0
     historical_count = 0
     historical_total = 0.0
-    for order_type, st, currency, n, value in rows:
-        usd = cfg.to_usd(value, currency)
+    for order_type, st, n, in_usd in rows:
         if order_type == current:
             counts["all"] += n
             counts[st] += n
             if (status_ and st == status_.value) or (not status_ and st != OrderStatus.CANCELLED.value):
                 count += n
-                total += usd
+                total += in_usd
         elif st != OrderStatus.CANCELLED.value:
             historical_count += n
-            historical_total += usd
+            historical_total += in_usd
     drafts = await grouped(visible + [CustomerOrder.order_type == current, CustomerOrder.status == OrderStatus.DRAFT.value])
     return OrderSummary(
         counts=counts, count=count, total_usd=total, historical_count=historical_count, historical_total_usd=historical_total,
-        drafts_count=sum(r[3] for r in drafts), drafts_total_usd=sum(cfg.to_usd(r[4], r[2]) for r in drafts),
+        drafts_count=sum(r[2] for r in drafts), drafts_total_usd=sum(r[3] for r in drafts),
     )
 
 
@@ -242,7 +243,13 @@ async def create_order(payload: OrderCreate, scope: Scope = Depends(get_scope), 
         raise unprocessable("An order cannot be registered as Cancelled.")
     _check_order_date(payload.order_date)
     now = datetime.now(UTC)
+    # In the opportunity's currency an order keeps the opportunity's rate (and its USD when it is the won value).
+    from_opportunity = si is not None and currency == si.currency
+    rate = si.exchange_rate if from_opportunity else usd.current_rate(cfg, currency)
+    order_usd = si.estimated_value_usd if from_opportunity and payload.order_value == si.estimated_value else usd.entered(
+        currency, payload.order_value, rate, None)
     order = CustomerOrder(
+        exchange_rate=rate, order_value_usd=order_usd,
         id=uuid4(), code=await generate_code(db, "ORDER"), account_id=account_id, opportunity_id=si.id if si else None,
         customer_reference=payload.customer_reference, order_date=payload.order_date, order_value=payload.order_value,
         currency=currency, status=payload.status.value, order_type=payload.order_type.value,
@@ -286,11 +293,16 @@ async def update_order(order_id: UUID, payload: OrderUpdate, scope: Scope = Depe
     if "variance_reason" in changes:
         changes["variance_reason"] = (changes["variance_reason"] or "").strip() or None
     delta = diff(order, changes)
+    recurrency = "currency" in delta
     for name, value in changes.items():
         setattr(order, name, value)
+    if recurrency:
+        order.exchange_rate = usd.current_rate(cfg, order.currency)
+    if recurrency or "order_value" in delta:
+        order.order_value_usd = usd.entered(order.currency, order.order_value, order.exchange_rate, None)
     # An Open order whose value changes needs the reason in the same request (review O1).
     if order.status == OrderStatus.OPEN.value and {"order_value", "currency"} & set(delta):
-        await svc.check_variance(db, cfg, order, changes.get("variance_reason"))
+        await svc.check_variance(db, order, changes.get("variance_reason"))
     order.updated_at = datetime.now(UTC)
     await db.flush()
     if delta:
@@ -309,7 +321,7 @@ async def change_status(order_id: UUID, payload: OrderStatusChange, scope: Scope
     if order.status == OrderStatus.OPEN.value:  # confirming: the reason may come now or be saved already
         if (payload.variance_reason or "").strip():
             order.variance_reason = payload.variance_reason.strip()
-        await svc.check_variance(db, cfg, order, order.variance_reason)
+        await svc.check_variance(db, order, order.variance_reason)
     await db.flush()
     await account_svc.recalc_engagement(db, await db.get(Account, order.account_id))
     changes = {"status": [previous, order.status]}

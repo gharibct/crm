@@ -28,6 +28,7 @@ from app.schemas.lead import (
     LeadUpdate,
 )
 from app.schemas.sales import LineItemIn, ListSummary, SalesContactIn, SalesContactRead, StageTotals
+from app.services import usd
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import leads as svc
@@ -182,12 +183,15 @@ async def create_lead(payload: LeadCreate, scope: Scope = Depends(get_scope), db
     await check_currency(db, payload.currency)
     classes = check_classifications(cfg, common.default_classifications(cfg, payload.classifications, account))
     value = payload.provisional_value or 0
+    rate = usd.current_rate(cfg, payload.currency)
 
     now = datetime.now(UTC)
     lead = Lead(
         id=uuid4(), code=await generate_code(db, "LEAD"), name=payload.name.strip(), account_id=account.id,
         sub_stage_id=stage.id, stage_effective_date=now.date(), owner_id=owner_id,
-        currency=payload.currency, indicative_value=value, status=LeadStatus.OPEN.value, disposition=None,
+        currency=payload.currency, indicative_value=value, exchange_rate=rate,
+        indicative_value_usd=usd.entered(payload.currency, value, rate, payload.indicative_value_usd),
+        status=LeadStatus.OPEN.value, disposition=None,
         disposition_remarks=None, disposition_date=None, created_by=scope.user_id, updated_by=scope.user_id,
         created_at=now, updated_at=now, **{k: data[k] for k in _HEADER_FIELDS},
     )
@@ -243,11 +247,18 @@ async def update_lead(lead_id: UUID, payload: LeadUpdate, scope: Scope = Depends
         changes.pop("classifications")
 
     old_account = lead.account_id
+    in_usd = changes.pop("indicative_value_usd", None)
+    recurrency = bool(changes.get("currency")) and changes["currency"] != lead.currency
+    previous_usd = lead.indicative_value_usd
     delta = diff(lead, changes)
     for name, value in changes.items():
         setattr(lead, name, value.strip() if name == "name" else value)
-    if "provisional_value" in changes:
-        await svc.recompute_value(db, lead)
+    if recurrency:
+        lead.exchange_rate = usd.current_rate(cfg, lead.currency)
+    if "provisional_value" in changes or recurrency or in_usd is not None:
+        await svc.recompute_value(db, lead, in_usd, recurrency=recurrency)
+        if lead.indicative_value_usd != previous_usd and lead.currency != REPORTING_CURRENCY:
+            audit_extra["indicative_value_usd"] = [previous_usd, lead.indicative_value_usd]
     lead.updated_by, lead.updated_at = scope.user_id, datetime.now(UTC)
     await db.flush()
     if lead.account_id != old_account:
@@ -325,7 +336,12 @@ async def convert(lead_id: UUID, payload: ConvertRequest, scope: Scope = Depends
         description=(first.description or payload.name or lead.name).strip(),
         line_value=first.line_value if first.line_value is not None else (lead.provisional_value or 0),
     )
-    line = opp_lines.build_line_item(cfg, uuid4(), 1, line_in)
+    # The opportunity keeps the lead's rate, and its USD figure while the value is the lead's own.
+    if first.line_value_usd is not None:
+        line_in.line_value_usd = first.line_value_usd
+    elif line_in.line_value == lead.indicative_value:
+        line_in.line_value_usd = lead.indicative_value_usd
+    line = opp_lines.build_line_item(cfg, uuid4(), 1, line_in, currency=lead.currency, rate=lead.exchange_rate)
     estimated = line.line_value
     opp_svc.check_stage_requirements(cfg, stage.id, values={
         "bant_need": lead.bant_need, "estimated_value": estimated, "expected_close_date": payload.expected_close_date,
@@ -341,7 +357,8 @@ async def convert(lead_id: UUID, payload: ConvertRequest, scope: Scope = Depends
         owner_id=lead.owner_id, geography_id=lead.geography_id,
         region_id=lead.region_id, lead_type_id=lead.lead_type_id, lead_source_id=lead.lead_source_id,
         business_category_id=lead.business_category_id, currency=lead.currency,
-        provisional_value=None, estimated_value=estimated, probability=probability,
+        provisional_value=None, estimated_value=estimated, exchange_rate=lead.exchange_rate,
+        estimated_value_usd=line.line_value_usd, probability=probability,
         probability_overridden=overridden, probability_justification=payload.probability_justification if overridden else None,
         expected_close_date=payload.expected_close_date, actual_close_date=None, next_step=lead.next_step,
         next_follow_up_date=lead.next_follow_up_date, description=lead.description, bant_budget=lead.bant_budget,

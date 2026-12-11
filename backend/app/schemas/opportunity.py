@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -144,7 +145,7 @@ class OpportunityRead(BaseModel):
     sub_stage_name: str = ""
     stage_type: StageType = StageType.OPEN
     stage_color: str = ""
-    funnel_code: FunnelCode | None = None
+    funnel_code: FunnelCode | Literal["Hold"] | None = None  # "Hold" while the record is on hold
     stage_effective_date: date
     days_in_stage: int = 0
     ageing_bucket: AgeingBucket | None = None
@@ -164,6 +165,7 @@ class OpportunityRead(BaseModel):
     currency: str
     provisional_value: float | None = None
     estimated_value: float
+    exchange_rate: float
     probability: int
     probability_overridden: bool
     probability_justification: str | None = None

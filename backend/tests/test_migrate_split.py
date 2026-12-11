@@ -105,7 +105,7 @@ async def test_migration_partitions_repoints_and_is_idempotent(seeded_db, tmp_pa
                         context_type="initiative", account_id=ids["account"], activity_at=now, owner_id=ids["seller"],
                         notes=None, follow_up_required=False, created_by=ids["seller"], created_at=now, updated_at=now))
         db.add(CustomerOrder(id=order_id, code="ORD-T-1", account_id=ids["account"], opportunity_id=None, customer_reference=None,
-                             order_date=None, order_value=1, currency="USD", status="Draft", order_type="Current",
+                             order_date=None, order_value=1, currency="USD", exchange_rate=1, order_value_usd=1, status="Draft", order_type="Current",
                              expected_completion_date=None, actual_completion_date=None, salesperson_id=None,
                              cancellation_reason=None, variance_reason=None, remarks=None, created_by=ids["seller"],
                              created_at=now, updated_at=now))

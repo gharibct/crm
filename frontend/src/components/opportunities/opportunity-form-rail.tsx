@@ -8,7 +8,7 @@ import { MainStatusBadge, SubStageBadge } from "@/components/shared/stage-badges
 import { quarterOf, stageById, type ConfigBundle, type MainStatus, type SubStage } from "@/lib/api/config";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { draftTotal, requirements, type Draft, type Requirement, type RuleContext } from "./opportunity-form-model";
+import { draftTotal, draftUsdTotal, requirements, type Draft, type Requirement, type RuleContext } from "./opportunity-form-model";
 import { displayValue, type Change, type DisplayContext } from "./opportunity-form-tracking";
 
 // Right-hand column of the New opportunity page (preview + required-fields checklist), and the Edit page's
@@ -30,7 +30,7 @@ export function NewSummaryRail({
   const stage = stageById(cfg, d.sub_stage_id);
   const value = draftTotal(d);
   const rate = cfg.currencies.find((c) => c.code === d.currency)?.rate_to_usd ?? 0;
-  const usd = value * rate;
+  const usd = draftUsdTotal(d, rate);
   const prob = Number(d.probability) || 0;
   const quarter = d.expected_close_date ? quarterOf(cfg, d.expected_close_date)?.label : undefined;
   const done = reqs.filter((r) => r.met).length;

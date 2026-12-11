@@ -48,9 +48,9 @@ export function SubStageBadge({
 }
 
 /** Funnel code (L3 / L2 / L1 / L0 / L0-X / Lost). Nothing for Prospect and Lead stages. */
-export function FunnelCodeBadge({ code, className }: { code: FunnelCode | null | undefined; className?: string }) {
+export function FunnelCodeBadge({ code, className }: { code: FunnelCode | "Hold" | null | undefined; className?: string }) {
   if (!code) return null;
-  const tone = code === "L0" || code === "L0-X" ? WON : code === "Lost" ? LOST : "rounded-pill bg-ice text-forecast-commit"; // redesign `.code`
+  const tone = code === "L0" || code === "L0-X" ? WON : code === "Lost" ? LOST : code === "Hold" ? "rounded-pill bg-warning-soft text-warning" : "rounded-pill bg-ice text-forecast-commit"; // redesign `.code`
   return (
     <span title="Funnel code" className={cn(PILL, "tabular-nums", tone, className)}>
       {code}

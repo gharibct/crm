@@ -11,7 +11,7 @@ import {
   type LineItem,
   type Opportunity,
 } from "@/lib/api/opportunities";
-import { formatMoney } from "@/lib/money";
+import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 export type DispositionState = {
@@ -86,6 +86,9 @@ export function ClosedWonLines({
   const of = (l: LineItem): LineDisposition => state.choice[l.id] ?? "won";
   const sum = (d: LineDisposition) => lines.filter((l) => of(l) === d).reduce((t, l) => t + l.line_value, 0);
   const count = (d: LineDisposition) => lines.filter((l) => of(l) === d).length;
+  // The stored USD beside the amount, for a record in another currency.
+  const inUsd = (d: LineDisposition) =>
+    si.currency === REPORTING_CURRENCY ? "" : ` · ${formatMoney(lines.filter((l) => of(l) === d).reduce((t, l) => t + l.line_value_usd, 0))}`;
   const hunting = count("hunt") > 0;
 
   return (
@@ -102,7 +105,10 @@ export function ClosedWonLines({
             <span className="truncate">
               <span className="text-muted-foreground">#{l.line_number}</span> {l.description}
             </span>
-            <span className="tabular-nums">{formatMoney(l.line_value, si.currency)}</span>
+            <span className="tabular-nums">
+              {formatMoney(l.line_value, si.currency)}
+              {si.currency === REPORTING_CURRENCY ? "" : <span className="block text-xs text-muted-foreground">{formatMoney(l.line_value_usd)}</span>}
+            </span>
             <NativeSelect
               aria-label={`Line ${l.line_number} outcome`}
               value={of(l)}
@@ -134,7 +140,7 @@ export function ClosedWonLines({
         ))}
       </div>
       <p className="text-xs">
-        <span className="font-medium">Booked {formatMoney(sum("won"), si.currency)}</span>
+        <span className="font-medium">Booked {formatMoney(sum("won"), si.currency)}{inUsd("won")}</span>
         {count("dropped") ? ` · ${count("dropped")} dropped (${formatMoney(sum("dropped"), si.currency)})` : ""}
         {hunting ? ` · ${count("hunt")} still in hunt (${formatMoney(sum("hunt"), si.currency)}) go to a new opportunity` : ""}
       </p>

@@ -1,133 +1,243 @@
-# CRMpulse: deployment guide (EC2, shared with the Project Governance server)
+# CRMpulse: deployment guide (EC2)
 
 | Part | Port | Binds to | Started by |
 |---|---|---|---|
-| Frontend (Next.js) | **3100** | all interfaces (the only port users reach) | `crmpulse-web.service` |
+| Frontend (Next.js) | **3100** | `127.0.0.1` behind nginx/ALB (all interfaces only if there is no proxy) | `crmpulse-web.service` |
 | Backend (FastAPI / uvicorn) | **8100** | `127.0.0.1` only | `crmpulse-api.service` |
-| Database | 5432 | `192.168.1.175` | existing Postgres server |
-
-The local-dev defaults are now the same ports (3100 / 8100). Ports are set by the start
-commands and the env values below.
+| Database (PostgreSQL) | 5432 | see section 3 | existing server **or** the same box |
 
 ```
-browser --HTTPS--> proxy (nginx/ALB) --> :3100 Next.js --/api/v1/*--> :8100 uvicorn --> Postgres crmpulse_live
+browser --HTTPS--> nginx / ALB --> :3100 Next.js --/api/v1/*--> :8100 uvicorn --> Postgres (crmpulse_live)
 ```
 
 The browser only talks to the frontend origin. Next proxies `/api/v1/*` to the backend, which keeps the session cookie
-same-origin and is why the Entra redirect URI points at the **frontend**.
+same-origin and is why the Entra redirect URI points at the **frontend**. nginx therefore needs one location only.
 
-Assumptions: Linux with systemd (examples use Ubuntu paths), Python 3.12, a current Node LTS, nginx (or the ALB the
-Project Governance app already uses) for HTTPS. Adjust paths as needed.
+Assumptions: Ubuntu with systemd, Python 3.12, Node 22 LTS (Next 16 needs 20.9+), nginx. Replace `<crm host>` with the
+DNS name. The examples run everything as user `crmpulse` from `/opt/crmpulse`.
+
+**Never put real passwords or secrets in this file or in git.** Generate them on the server (section 6).
 
 ---
 
-## 1. Prerequisites
+## 1. Before you log in (AWS)
 
-- Network: the instance can reach `192.168.1.175:5432` (VPN / peering / security group).
-  Test: `psql -h 192.168.1.175 -U crm_app -d crmpulse_live -c "select 1"`.
-- Security group: allow **3100** (or only the proxy's port) inbound; keep **8100 closed**.
-- A DNS name and TLS certificate for the CRM (Entra sign-in needs HTTPS outside localhost).
-- Entra app registration (see section 5).
+- Security group inbound: **80 and 443 only**, from the allowed CIDR. Do not open 22, 3100, 8100 or 5432. Use SSM
+  Session Manager, or allow SSH from your own IP temporarily.
+- Attach an Elastic IP; point the DNS name at it.
+- Separate data volumes (optional): format and mount them first, `/var/lib/postgresql` for a local Postgres and
+  `/var/lib/crmpulse` for uploads. Otherwise everything lives on the root volume, which is fine for a first pass.
 
-## 2. Database (`crmpulse_live`)
-
-The database already exists on 192.168.1.175 (owner `crm_app`) and holds:
-
-- the schema from `db/run_all.sql` plus every `db/add_*.sql` (including the geography / region script),
-- the Salesforce data: accounts, contacts, opportunities, line items, revenue terms and draft orders. **No leads.**
-- derived Geography / Region on opportunities (from the Salesforce Region, else the legal entity),
-- the BCT SALES sales organization (head: Amrinder Singh), visibility profiles `ALL-RECORDS` and `INDIA-GEO`, and the
-  `ADMIN` corporate team (no members yet).
-
-Rules:
-
-- Schema changes arrive as idempotent `db/add_<change>.sql` scripts. **Hand them to the database owner**; the app
-  never applies them.
-- Take a backup before any change:
-  `pg_dump -h 192.168.1.175 -U crm_app -Fc crmpulse_live > crmpulse_live-$(date +%F).dump`.
-- To add leads later: extract the 2025-26 leads, import them, run the spam cleanup (`docs/SALESFORCE_IMPORT.md`).
-
-## 3. Backend (port 8100)
+## 2. System packages
 
 ```bash
-sudo mkdir -p /opt/crmpulse /var/lib/crmpulse/documents
-sudo chown -R $USER /opt/crmpulse /var/lib/crmpulse
-cd /opt/crmpulse && git clone <repo url> . && git checkout <release branch or tag>
+sudo apt update && sudo apt -y upgrade
+sudo apt -y install git curl build-essential nginx ufw python3 python3-venv python3-pip libpq-dev postgresql-client
+sudo timedatectl set-timezone Asia/Kolkata     # the notification scan runs at NOTIFICATION_SCAN_HOUR server-local time
 
-cd backend
-python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp .env.example .env        # then edit as below
+# Node.js 22 LTS
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt -y install nodejs && node -v && npm -v
 ```
 
-`backend/.env` (never commit; use fresh secrets, not the local-dev ones):
+Python 3.12 must be available. If Ubuntu's default is older, install it with `uv`:
+`curl -LsSf https://astral.sh/uv/install.sh | sh`, then in step 5 use `uv venv --python 3.12 --seed .venv`.
+
+## 3. Database
+
+The app only needs a reachable PostgreSQL database and a login that owns it. Pick one.
+
+### Option A: existing server (current live setup)
+
+`crmpulse_live` already exists on `192.168.1.175` (owner `crm_app`). Check from the instance:
+
+```bash
+psql -h 192.168.1.175 -U crm_app -d crmpulse_live -c "select 1"
+```
+
+The instance must reach port 5432 there (VPN / peering / security group). The database already holds the schema, the
+Salesforce data (no leads), the `BCT SALES` organization, the visibility profiles and the `ADMIN` corporate team.
+
+### Option B: PostgreSQL on this box (fresh install)
+
+```bash
+sudo apt -y install postgresql postgresql-contrib
+sudo systemctl enable --now postgresql
+sudo -u postgres psql -c "CREATE USER crm_app WITH PASSWORD 'bct1bnco'"
+sudo -u postgres createdb -O crm_app crmpulse_live
+```
+
+Tune (`/etc/postgresql/<version>/main/conf.d/crmpulse.conf`, sized for 16 GB; scale down for smaller boxes), then
+`sudo systemctl restart postgresql`:
+
+```
+shared_buffers = 3GB
+effective_cache_size = 8GB
+work_mem = 16MB
+maintenance_work_mem = 512MB
+max_connections = 100
+log_min_duration_statement = 1000
+```
+
+It listens on localhost only by default, which is what you want. To reach it from your own machine, prefer an SSH or
+SSM tunnel (`ssh -L 5433:127.0.0.1:5432 <host>`). If you must open it: set `listen_addresses = '*'`, add
+`host crmpulse_live crm_app <YOUR_PUBLIC_IP>/32 scram-sha-256` to `pg_hba.conf` (never `0.0.0.0/0`), allow that IP in
+the security group, restart, and check `sudo ss -tlnp | grep 5432`.
+
+#### Option B1: restore an existing dump (move data to the new server)
+
+Use this instead of the fresh schema below when you already have a database to carry over (for example `crmpulse_live`
+from the current server).
+
+1. **Take the dump on the old server** (custom format, no owner or privileges, so it restores under `crm_app`):
+
+   ```bash
+   pg_dump -h <old db host> -U crm_app -Fc --no-owner --no-privileges -f crmpulse_live_$(date +%F).dump crmpulse_live
+   ```
+
+2. **Copy it to the new server.** Never put it in git or the web root; it holds customer data. Pick one:
+
+   ```bash
+   scp crmpulse_live_<date>.dump <user>@<new host>:/tmp/                     # direct SSH
+   scp -o ProxyJump=bastion crmpulse_live_<date>.dump <user>@<new host>:/tmp/   # via a bastion
+   aws s3 cp crmpulse_live_<date>.dump s3://<bucket>/ && aws s3 cp s3://<bucket>/crmpulse_live_<date>.dump /tmp/   # via S3
+   ```
+
+   With SSM only (no SSH), use the S3 route. Check the copy arrived intact: `sha256sum` on both ends must match.
+
+3. **Restore on the new server** into an empty database owned by `crm_app` (create it first, as above):
+
+   ```bash
+   export PGHOST=127.0.0.1 PGUSER=crm_app PGPASSWORD='<password>'
+   pg_restore -d crmpulse_live --no-owner --no-privileges --exit-on-error -v /tmp/crmpulse_live_<date>.dump
+   ```
+
+   - `gen_random_uuid()` needs PostgreSQL 13+; a custom-format dump restores into the same or a newer major version only.
+   - Restore into a scratch database first (`createdb crmpulse_restore_test`) if you want to inspect it before going live.
+   - If `crm_app` cannot create extensions the dump needs, run `sudo -u postgres pg_restore -d crmpulse_live ...` for that one step, then
+     `sudo -u postgres psql -d crmpulse_live -c "REASSIGN OWNED BY postgres TO crm_app"`.
+
+4. **Check it**, then delete the dump from `/tmp`:
+
+   ```bash
+   psql -d crmpulse_live -c "select count(*) from users" -c "select count(*) from opportunities" -c "select label from financial_years"
+   shred -u /tmp/crmpulse_live_<date>.dump
+   ```
+
+5. **Apply newer scripts only if the dump is older than the code.** Run any `db/add_*.sql` created after the dump was taken
+   (ask the database owner), then `python -m scripts.rebuild_access` from `backend/` to rebuild effective visibility.
+
+Uploaded files (attachments) are **not** in the dump. Copy the old `DOCUMENT_STORAGE_DIR` too:
+`rsync -a <old host>:/var/lib/crmpulse/documents/ /var/lib/crmpulse/documents/` and `chown -R crmpulse:crmpulse` it.
+
+#### Option B2: fresh schema and seed (empty database)
+
+Create the schema and the minimum seed (fresh database only):
+
+```bash
+cd /opt/crmpulse        # after step 4
+export PGHOST=127.0.0.1 PGUSER=crm_app PGDATABASE=crmpulse_live PGPASSWORD='<password>'
+psql -v ON_ERROR_STOP=1 -f db/run_all.sql
+psql -v ON_ERROR_STOP=1 -f db/seed_deployment.sql     # roles, permissions, baseline configuration (re-runnable)
+```
+
+`run_all.sql` already includes every table, so **do not also run the `db/add_*.sql` patches on a fresh install**. After
+seeding: insert the first Administrator user, add a financial year (`db/add_financial_years.sql` is an idempotent
+example; Home and dashboards return `NO_FINANCIAL_YEAR` without one), geographies, regions and classification values,
+then set up the Sales Organization, visibility profiles and corporate teams (`docs/user-access-data-visibility.md`).
+Salesforce data is loaded as in `docs/SALESFORCE_IMPORT.md`.
+
+### Rules for any database
+
+- Schema changes arrive as idempotent `db/add_<change>.sql` scripts. **Hand them to the database owner**; the app never
+  applies them, and nobody applies them to a shared database without being asked.
+- Back up before any change (section 11).
+
+## 4. App user and code
+
+```bash
+sudo useradd -m -s /bin/bash crmpulse
+sudo mkdir -p /opt/crmpulse /var/lib/crmpulse/documents
+sudo chown -R crmpulse:crmpulse /opt/crmpulse /var/lib/crmpulse
+sudo -iu crmpulse
+cd /opt/crmpulse
+git clone https://github.com/gharibct/crm.git .
+git checkout <release branch or tag>
+```
+
+If the repository is private, use a deploy key or a personal access token for the clone. To keep the box lean, a
+sparse checkout of `backend frontend db deployment.md` is enough.
+
+## 5. Backend (port 8100)
+
+```bash
+cd /opt/crmpulse/backend
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env && chmod 600 .env
+```
+
+Generate the secrets (two different values):
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # API_KEY
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # SESSION_SECRET
+```
+
+`backend/.env` (never commit):
 
 ```
 APP_NAME=CRMpulse
-DATABASE_URL=postgresql+asyncpg://crm_app:<url-encoded password>@192.168.1.175:5432/crmpulse_live
-API_KEY=<new random value>                        # must equal the frontend NEXT_PUBLIC_API_KEY
-SESSION_SECRET=<new random value>
+PORT=8100
+HOST=127.0.0.1
+DATABASE_URL=postgresql+asyncpg://crm_app:<url-encoded password>@<db host>:5432/crmpulse_live
+API_KEY=<generated>                               # must equal the frontend NEXT_PUBLIC_API_KEY
+SESSION_SECRET=<generated>                        # changing it signs everyone out
 SESSION_TTL_MINUTES=480
-SESSION_COOKIE_SECURE=true                        # HTTPS only
+SESSION_COOKIE_SECURE=true                        # HTTPS only; false while testing over plain http
 CORS_ORIGINS=https://<crm host>
 FRONTEND_BASE_URL=https://<crm host>
-AUTH_TYPE=entra
-ENTRA_TENANT_ID=<tenant id>
-ENTRA_CLIENT_ID=<client id>
-ENTRA_CLIENT_SECRET=<client secret>
-ENTRA_REDIRECT_URI=https://<crm host>/api/v1/auth/entra/callback
+AUTH_TYPE=no_password                             # switch to entra after HTTPS works (section 9)
 DOCUMENT_STORAGE_DIR=/var/lib/crmpulse/documents  # persistent disk, outside the release folder
 ATTACHMENT_MAX_MB=20
 ENABLE_SCHEDULER=true                             # on exactly ONE instance
 NOTIFICATION_SCAN_HOUR=7
 ```
 
-If users reach the app directly on port 3100 (no proxy on 443), use `https://<crm host>:3100` in the three URL
-values instead. Special characters in the DB password must be URL-encoded (`#` is `%23`).
+Special characters in the DB password must be URL-encoded (`#` is `%23`). If users reach the app on port 3100
+directly (no proxy on 443), use `https://<crm host>:3100` in the URL values. `AUTH_TYPE=no_password` is a dev-only
+identifier lookup: keep it only for the first smoke test, never leave it on a reachable system.
 
-Generate secrets: `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
-
-Check it starts (then stop it; systemd runs it for real):
+Quick test, then stop it (systemd runs it for real):
 
 ```bash
-.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8100
-curl http://127.0.0.1:8100/docs
+.venv/bin/python -m scripts.run          # uses PORT / HOST from .env
+curl http://127.0.0.1:8100/health        # {"status":"ok"}
 ```
 
 **Use one worker.** The notification scan runs inside the process; more workers or instances would scan twice.
 
-## 4. Frontend (port 3100)
+## 6. Frontend (port 3100)
+
+`NEXT_PUBLIC_API_KEY` is baked in at **build** time, so set it before building.
 
 ```bash
 cd /opt/crmpulse/frontend
-cp .env.example .env.local
-```
 
-`frontend/.env.local`:
-
-```
-NEXT_PUBLIC_API_KEY=<same value as the backend API_KEY>   # baked in at BUILD time
-API_PROXY_TARGET=http://127.0.0.1:8100                    # read when the server starts
-```
-
-```bash
+cat > .env.local <<EOF
+NEXT_PUBLIC_API_KEY=<same value as the backend API_KEY>
+API_PROXY_TARGET=http://127.0.0.1:8100
+EOF
+chmod 600 .env.local
 npm ci
 npm run build
-npm run start -- -p 3100        # same as: PORT=3100 npm run start
+exit        # back to the admin shell
 ```
 
-If you change `NEXT_PUBLIC_API_KEY`, rebuild. `API_PROXY_TARGET` only needs a restart.
+Changing `NEXT_PUBLIC_API_KEY` needs a rebuild; `API_PROXY_TARGET` only needs a restart. `npm run start` already uses
+port 3100 (`package.json`).
 
-## 5. Microsoft Entra
-
-In the Entra app registration add a **Web** redirect URI exactly equal to `ENTRA_REDIRECT_URI`
-(`https://<crm host>/api/v1/auth/entra/callback`). Without it sign-in fails.
-
-Users are **pre-provisioned**: only people already in the `users` table can sign in (no auto-create). Their Entra
-identity binds on first sign-in. Currently active: the 4 admins and the active Salesforce users. Add others in
-Administration > Users.
-
-## 6. Run it as services
+## 7. Run it as services
 
 `/etc/systemd/system/crmpulse-api.service`
 
@@ -147,6 +257,8 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
+For Option B add `After=postgresql.service` and `Requires=postgresql.service`.
+
 `/etc/systemd/system/crmpulse-web.service`
 
 ```ini
@@ -158,7 +270,7 @@ After=crmpulse-api.service
 User=crmpulse
 WorkingDirectory=/opt/crmpulse/frontend
 Environment=NODE_ENV=production
-ExecStart=/usr/bin/npm run start -- -p 3100
+ExecStart=/usr/bin/npm run start -- -H 127.0.0.1 -p 3100
 Restart=always
 RestartSec=5
 
@@ -169,73 +281,154 @@ WantedBy=multi-user.target
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now crmpulse-api crmpulse-web
-sudo systemctl status crmpulse-api crmpulse-web
-journalctl -u crmpulse-api -f
+systemctl status crmpulse-api crmpulse-web
 ```
 
-(If the Project Governance server uses pm2 instead, run the same two commands under it.)
+If the Project Governance server on the same box uses a different layout, keep the unit names, ports and directories
+above distinct from it (it uses `pgov-*`, `/opt/pgov`, 3000 and 8000).
 
-## 7. HTTPS proxy (nginx example)
+## 8. nginx and HTTPS
+
+`/etc/nginx/sites-available/crmpulse`
 
 ```nginx
 server {
-    listen 443 ssl;
+    listen 80;
     server_name <crm host>;
-    # ssl_certificate / ssl_certificate_key as for the Project Governance site
-
     client_max_body_size 25m;              # attachments (ATTACHMENT_MAX_MB=20)
 
     location / {
         proxy_pass http://127.0.0.1:3100;
         proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
     }
 }
 ```
 
-Only the frontend is proxied; Next forwards `/api/v1/*` to port 8100 itself.
-
-## 8. Verify
-
-1. `curl http://127.0.0.1:8100/docs` returns the API page.
-2. `curl -I http://127.0.0.1:3100` returns 200 / 307.
-3. Open `https://<crm host>`, sign in with Entra as an admin.
-4. Opportunities list shows data; a region / geography appears on a migrated opportunity.
-5. Upload a small attachment and confirm a file appears in `DOCUMENT_STORAGE_DIR`.
-
-## 9. Updating a release
-
 ```bash
-cd /opt/crmpulse && git fetch && git checkout <new tag>
-cd backend && .venv/bin/pip install -r requirements.txt
-# ask the DB owner to apply any new db/add_*.sql BEFORE restarting
-sudo systemctl restart crmpulse-api
-cd ../frontend && npm ci && npm run build && sudo systemctl restart crmpulse-web
+sudo ln -s /etc/nginx/sites-available/crmpulse /etc/nginx/sites-enabled/crmpulse
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Rollback: check out the previous tag, rebuild the frontend, restart both services. Restore the database from the
-dump only if a schema change must be undone.
+Only the frontend is proxied; Next forwards `/api/v1/*` to port 8100 itself. HTTPS, pick one:
 
-## 10. Troubleshooting
+- nginx + Let's Encrypt (domain publicly resolvable, 80/443 reachable):
+  `sudo apt -y install certbot python3-certbot-nginx && sudo certbot --nginx -d <crm host>`
+- ALB with an ACM certificate: terminate TLS there and forward to the instance on port 80.
+
+Then confirm `SESSION_COOKIE_SECURE=true` in `backend/.env` and `sudo systemctl restart crmpulse-api`. Firewall:
+
+```bash
+sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable    # skip OpenSSH if you use SSM only
+```
+
+## 9. Microsoft Entra (once HTTPS works)
+
+In the Entra app registration add a **Web** redirect URI exactly equal to `ENTRA_REDIRECT_URI`. In `backend/.env`:
+
+```
+AUTH_TYPE=entra
+ENTRA_TENANT_ID=<tenant id>
+ENTRA_CLIENT_ID=<client id>
+ENTRA_CLIENT_SECRET=<client secret>
+ENTRA_REDIRECT_URI=https://<crm host>/api/v1/auth/entra/callback
+```
+
+Restart `crmpulse-api`. Users are **pre-provisioned**: only people already in `users` can sign in (no auto-create),
+and each user's email must equal their Entra UPN/mail. Their Entra identity binds on first sign-in. Add people in
+Administration > Users.
+
+## 10. Verify
+
+1. `curl http://127.0.0.1:8100/health` on the box returns `{"status":"ok"}` (nginx forwards only to Next, so this
+   check is local).
+2. `curl -I http://127.0.0.1:3100` returns 200 / 307.
+3. `curl http://127.0.0.1:3100/api/v1/auth/config` returns JSON (proves the Next proxy reaches the backend).
+4. Open `https://<crm host>` and sign in as an admin.
+5. Home loads (needs a current financial year); the Opportunities list shows data.
+6. Upload a small attachment and confirm a file appears in `DOCUMENT_STORAGE_DIR`.
+
+Logs: `journalctl -u crmpulse-api -f` and `journalctl -u crmpulse-web -f`.
+
+CORS check (replace the origin and key): `curl -i -H "X-API-Key: <key>" -H "Origin: https://<crm host>"
+http://127.0.0.1:8100/api/v1/auth/config` should return `access-control-allow-origin` for that origin.
+
+## 11. Backups
+
+Database (before every release and nightly), `/etc/cron.d/crmpulse-backup`:
+
+```
+0 2 * * * postgres pg_dump -Fc crmpulse_live > /tmp/crmpulse.dump && aws s3 cp /tmp/crmpulse.dump s3://<bucket>/crmpulse-$(date +\%F).dump && rm /tmp/crmpulse.dump
+```
+
+(For a remote database use `pg_dump -h <db host> -U crm_app -Fc crmpulse_live` with `PGPASSWORD` in a root-only file.)
+It needs the AWS CLI and an instance role that can write to the bucket. Also enable daily EBS snapshots through AWS
+Backup and include `/var/lib/crmpulse/documents` (the uploads).
+
+Manual dump and restore into a scratch database:
+
+```bash
+pg_dump -h <db host> -U crm_app -Fc -f crmpulse_live_$(date +%F).dump crmpulse_live
+createdb -h <db host> -U crm_app crmpulse_restore_test
+pg_restore -h <db host> -U crm_app -d crmpulse_restore_test --no-owner --no-privileges -v crmpulse_live_<date>.dump
+
+pg_restore -h 13.126.15.148 -U postgres -d crmpulse_live --no-owner --no-privileges -v crmpulse_live.dump
+```
+
+## 12. Updating a release
+
+```bash
+sudo -iu crmpulse
+cd /opt/crmpulse && git fetch && git checkout <new tag>
+cd backend && .venv/bin/pip install -r requirements.txt
+cd ../frontend && npm ci && npm run build
+exit
+# the DB owner applies any new db/add_*.sql BEFORE the restart (psql -v ON_ERROR_STOP=1 -f db/add_<change>.sql)
+sudo systemctl restart crmpulse-api crmpulse-web
+```
+
+Rollback: check out the previous tag, rebuild the frontend, restart both services. Restore the database from the dump
+only if a schema change must be undone.
+
+## 13. Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
 | Entra sign-in loops or "redirect URI mismatch" | `ENTRA_REDIRECT_URI` differs from the Entra registration, or is not the frontend origin |
-| Signed in but immediately logged out | `SESSION_COOKIE_SECURE=true` on plain HTTP, or `CORS_ORIGINS` / `FRONTEND_BASE_URL` not the browser's origin |
+| Signed in but immediately logged out | `SESSION_COOKIE_SECURE=true` on plain HTTP, or `CORS_ORIGINS` / `FRONTEND_BASE_URL` not the browser's origin, or `SESSION_SECRET` differs between instances |
 | 401 on every call | `NEXT_PUBLIC_API_KEY` differs from backend `API_KEY` (rebuild the frontend after fixing) |
 | 502 / network error from the UI | backend not running on 8100, or `API_PROXY_TARGET` wrong |
-| Backend fails at start with a connection timeout | instance cannot reach 192.168.1.175:5432 |
+| Backend fails at start with a connection timeout | instance cannot reach the database host on 5432 |
+| Home shows "Financial year not set up" (422 `NO_FINANCIAL_YEAR`) | no financial year in the database; add one (`db/add_financial_years.sql` is an example) |
 | "Not provisioned" at sign-in | the person is not in `users` (or is inactive) |
 | A signed-in user sees no records | not placed in a sales organization and not in a corporate team: set up in Administration |
 | Duplicate notifications | `ENABLE_SCHEDULER=true` on more than one instance |
+| Port already in use after a manual start | a leftover process: `ps aux \| grep -E "next\|uvicorn"`, then `sudo systemctl restart crmpulse-api crmpulse-web` (stop manual runs first) |
 
-## 11. Checklist
+Without systemd (emergency only), as the `crmpulse` user:
 
-- [ ] DB reachable from EC2; backup taken
-- [ ] `backend/.env` and `frontend/.env.local` written with new secrets; `API_KEY` matches
-- [ ] Ports: 8100 on localhost only, 3100 (or the proxy) open
-- [ ] Entra redirect URI registered; HTTPS in place; `SESSION_COOKIE_SECURE=true`
-- [ ] `DOCUMENT_STORAGE_DIR` on persistent storage
-- [ ] Both systemd services enabled and running
-- [ ] Sign-in and data verified (section 8)
+```bash
+cd /opt/crmpulse/backend
+nohup .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8100 > /tmp/crmpulse-api.log 2>&1 &
+disown
+
+cd /opt/crmpulse/frontend
+nohup npm run start -- -H 0.0.0.0 -p 3100 > /tmp/crmpulse-web.log 2>&1 &
+disown
+```
+
+Go back to the services afterwards.
+
+## 14. Checklist
+
+- [ ] Security group: 80/443 only; Elastic IP and DNS in place
+- [ ] Database reachable (or installed) and backed up; schema present; financial year, org and admin user exist
+- [ ] `backend/.env` and `frontend/.env.local` written with new secrets, mode 600; `API_KEY` = `NEXT_PUBLIC_API_KEY`
+- [ ] Frontend built after the last `.env.local` change
+- [ ] 8100 on localhost only; nginx proxies 3100
+- [ ] HTTPS in place; `SESSION_COOKIE_SECURE=true`; `AUTH_TYPE=entra` with the redirect URI registered
+- [ ] `DOCUMENT_STORAGE_DIR` on persistent storage and in the backups
+- [ ] Both systemd services enabled and running; one scheduler instance only
+- [ ] Sign-in and data verified (section 10)

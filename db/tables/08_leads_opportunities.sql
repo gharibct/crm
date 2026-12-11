@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS leads (
     currency                  TEXT NOT NULL,
     provisional_value         NUMERIC(18, 2),          -- used while there are no line items
     indicative_value          NUMERIC(18, 2) NOT NULL, -- the provisional value; indicative only, never pipeline
+    exchange_rate             NUMERIC(18, 10) NOT NULL, -- 1 unit of currency = rate USD, fixed at creation
+    indicative_value_usd      NUMERIC(18, 2) NOT NULL,  -- stored; screens and reports never convert
     next_step                 TEXT,
     next_follow_up_date       DATE,
     description               TEXT,
@@ -110,6 +112,8 @@ CREATE TABLE IF NOT EXISTS opportunities (
     currency                  TEXT NOT NULL,
     provisional_value         NUMERIC(18, 2),
     estimated_value           NUMERIC(18, 2) NOT NULL,
+    exchange_rate             NUMERIC(18, 10) NOT NULL, -- 1 unit of currency = rate USD, fixed at creation
+    estimated_value_usd       NUMERIC(18, 2) NOT NULL,  -- stored; screens and reports never convert
     probability               INTEGER NOT NULL,
     probability_overridden    BOOLEAN NOT NULL,
     probability_justification TEXT,
@@ -204,6 +208,7 @@ CREATE TABLE IF NOT EXISTS opportunity_line_items (
     quantity          NUMERIC(18, 2),
     unit_price        NUMERIC(18, 2),
     line_value        NUMERIC(18, 2) NOT NULL,
+    line_value_usd    NUMERIC(18, 2) NOT NULL,
     revenue_stream_id UUID REFERENCES lookup_values(id),
     arr               NUMERIC(18, 2),
     remarks           TEXT,
@@ -247,6 +252,7 @@ CREATE TABLE IF NOT EXISTS opportunity_revenue_terms (
     period_type       TEXT NOT NULL,
     revenue_date      DATE NOT NULL,
     amount            NUMERIC(18, 2) NOT NULL,
+    amount_usd        NUMERIC(18, 2) NOT NULL,
     status            TEXT NOT NULL,
     remarks           TEXT,
     milestone         TEXT,

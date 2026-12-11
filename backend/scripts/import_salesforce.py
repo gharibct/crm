@@ -426,6 +426,7 @@ def pick_department(text: str) -> tuple[str, bool]:
 class Importer:
     def __init__(self, db, opts: Options, report: Report):
         self.db, self.opts, self.r = db, opts, report
+        self.no_amount: set[UUID] = set()  # Salesforce had no Amount: the lines give the value
         self.ledger = load_ledger(opts.work_dir / "import_ledger.csv")
         self.new_ledger: dict[tuple[str, str], UUID] = {}
         self.users: dict[str, UUID] = {}
@@ -534,12 +535,14 @@ class Importer:
             self.values[(str(v.classification_id), v.name.lower())] = v
             self.value_codes.add((str(v.classification_id), v.code))
         self.currencies = {c.code for c in (await db.execute(select(Currency))).scalars()}
+        self.rates = {c.code: float(c.rate_to_usd) for c in (await db.execute(select(Currency))).scalars()}
         if self.opts.rates_file:
             for row in csv.DictReader(open(self.opts.rates_file, newline="", encoding="utf-8")):
                 if row["code"] not in self.currencies and (row.get("rate_to_usd") or "").strip():
                     self.db.add(Currency(id=uuid4(), code=row["code"], symbol=row.get("symbol") or row["code"],
                                          rate_to_usd=float(row["rate_to_usd"]), is_active=True))
                     self.currencies.add(row["code"])
+                    self.rates[row["code"]] = float(row["rate_to_usd"])
                     self.r.created["currencies"] += 1
         settings = (await db.execute(select(AppSettings))).scalars().first()
         self.inactivity_months = settings.engagement_inactivity_months if settings else 6
@@ -750,8 +753,12 @@ class Importer:
     # -- leads and opportunities
     def _opportunity(self, *, name, account_id, stage: SubStage, owner, created_by, currency, value, created, effective,
                      expected_close=None, actual_close=None, lead_source=None, business_category=None, description=None,
-                     bant_need=None, next_step=None) -> Opportunity:
+                     bant_need=None, next_step=None, rate=None, value_usd=None) -> Opportunity:
+        # Salesforce's own rate and USD figure win; without them the CRM rate (decision 2026-12-08).
+        rate = 1.0 if currency == "USD" else rate or self.rates.get(currency, 1.0)
+        value_usd = value if currency == "USD" else value_usd or round((value or 0) * rate, 2)
         return Opportunity(
+            exchange_rate=rate, estimated_value_usd=value_usd or 0,
             id=uuid4(), code=self.opportunity_codes.next(), name=name, account_id=account_id, lead_id=None,
             sub_stage_id=stage.id, stage_effective_date=effective, owner_id=owner,
             geography_id=None, region_id=None, lead_type_id=None, lead_source_id=lead_source,
@@ -771,7 +778,8 @@ class Importer:
             id=uuid4(), code=self.lead_codes.next(), name=name, account_id=account_id, sub_stage_id=stage.id,
             stage_effective_date=min(created.date(), self.today), owner_id=owner, geography_id=None,
             region_id=None, lead_type_id=lead_type, lead_source_id=lead_source, business_category_id=None,
-            currency=currency, provisional_value=0.0, indicative_value=0.0, next_step=None, next_follow_up_date=None,
+            currency=currency, provisional_value=0.0, indicative_value=0.0, indicative_value_usd=0.0,
+            exchange_rate=self.rates.get(currency, 1.0), next_step=None, next_follow_up_date=None,
             description=clip(description, 4000), bant_budget=None, bant_authority=None, bant_need=None, bant_timeline=None,
             qualification_remarks=None, status="open", disposition=None, disposition_remarks=None, disposition_date=None,
             created_by=created_by, updated_by=created_by, created_at=created, updated_at=created,
@@ -801,7 +809,8 @@ class Importer:
             self.db.add(OpportunityLineItem(
                 id=uuid4(), opportunity_id=record.id, line_number=1, sbu_value_id=sbu_id, item_type="Services",
                 offering_value_id=self.unassigned_offering, product_value_id=None, description=record.name[:500],
-                quantity=None, unit_price=None, line_value=record.estimated_value or 0, revenue_stream_id=None, arr=None,
+                quantity=None, unit_price=None, line_value=record.estimated_value or 0,
+                line_value_usd=record.estimated_value_usd or 0, revenue_stream_id=None, arr=None,
                 remarks=None))
         acc = self.account_obj.get(account_id)
         if acc is not None and acc.vertical_value_id and "VERTICAL" in self.classifications:
@@ -873,9 +882,13 @@ class Importer:
                 value=money(s(row, "Amount")), created=created, effective=effective, expected_close=close,
                 actual_close=actual, lead_source=self._lead_source(s(row, "LeadSource")),
                 business_category=self.lookup(LookupCategory.BUSINESS_CATEGORY, category) if category else None,
+                rate=1 / money(s(row, "Currency_Rate__c")) if money(s(row, "Currency_Rate__c")) else None,
+                value_usd=money(s(row, "Total_Order_Value_USD__c")) or None,
                 description=desc, bant_need=clip(desc, 500) or "Imported from Salesforce", next_step=s(row, "NextStep"),
             )
             si.legacy_code = s(row, "Opportunity_number_new__c") or None  # the number users know from Salesforce
+            if not s(row, "Amount").strip():
+                self.no_amount.add(si.id)
             if lost:
                 si.loss_reason_id = self.lookup(LookupCategory.LOSS_REASON, reason_label(s(row, "Lost_Reason__c"), s(row, "Hold_Lost_Reason__c")))
                 competitor = self.sf_account_names.get(s(row, "LOST_TO_COMPETITOR__c"))
@@ -895,7 +908,8 @@ class Importer:
                 order = CustomerOrder(
                     id=uuid4(), code=self.order_codes.next(), account_id=account_id, opportunity_id=si.id,
                     customer_reference=clip(s(row, "CONTRACT_PO_NUMBER__c"), 255), order_date=None,
-                    order_value=si.estimated_value, currency=currency, status=OrderStatus.DRAFT.value,
+                    order_value=si.estimated_value, currency=currency, exchange_rate=si.exchange_rate,
+                    order_value_usd=si.estimated_value_usd, status=OrderStatus.DRAFT.value,
                     order_type=OrderType.CURRENT.value, expected_completion_date=None, actual_completion_date=None,
                     salesperson_id=owner, cancellation_reason=None, variance_reason=None,
                     remarks=f"Created from the Salesforce import of {si.code}; replace the value with the PO value.",
@@ -991,8 +1005,7 @@ class Importer:
     async def import_line_items(self) -> None:
         """Salesforce lines (Opportunity_Line_Item__c) and their revenue schedules (Revenue_Term__c) for every
         imported opportunity. The first time an opportunity gets its Salesforce lines, the placeholder line made at
-        import / migration is replaced. Open and on-hold opportunities are revalued to the sum of their lines; closed
-        ones keep the Salesforce Amount (bookings don't move). Ledger entities opp_line / revenue_term make a re-run
+        import / migration is replaced. Opportunities keep the Salesforce Amount. Ledger entities opp_line / revenue_term make a re-run
         safe; report_value_mismatch.csv lists opportunities whose value differs from their lines."""
         sbu_of = {s(row, "Id"): s(row, "SRSBU__c") for row in read_csv(self.opts.source / "Opportunity.csv")}
         opps = {o.id: o for o in (await self.db.execute(select(Opportunity))).scalars()}
@@ -1033,6 +1046,7 @@ class Importer:
             for row in sorted(new, key=lambda r: (s(r, "CreatedDate"), s(r, "Name"))):
                 number += 1
                 line = self._line(row, opp_id, number, sbu_id)
+                line.line_value_usd = round(line.line_value * opps[opp_id].exchange_rate, 2)
                 await self.sync()  # new classification values / lookups first (no relationship() orders them)
                 self.db.add(line)
                 self.remember("opp_line", s(row, "Id"), line.id)
@@ -1076,6 +1090,7 @@ class Importer:
                 description=clip(s(row, "Milestone_Description__c") or (milestone if type_label is None else "") or line_desc, 300),
                 revenue_type_id=revenue_type or line_stream, period_type=RevenuePeriod.MONTH.value,
                 revenue_date=month_end(when), amount=money(s(row, "Milestone_Amount__c")),
+                amount_usd=round(money(s(row, "Milestone_Amount__c")) * opps[opp_id].exchange_rate, 2),
                 status=(RevenueStatus.RECOGNIZED if recognized_value else RevenueStatus.PROJECTED).value,
                 milestone=clip(milestone, 300),
                 payment_term_id=self.lookup(LookupCategory.PAYMENT_TERM, term) if term else None,
@@ -1115,29 +1130,29 @@ class Importer:
         )
 
     async def _value_from_lines(self, touched: set[UUID], sf_of: dict[UUID, str]) -> None:
-        """Open / on-hold: value = sum of lines. Closed: Salesforce Amount kept; differences reported."""
+        """The Salesforce Amount is kept in every stage (decision 2026-12-08, replacing the revaluation of open deals
+        to their lines); differences are reported for the sales team to check. Without an Amount there is nothing to
+        keep: the value is the sum of the lines."""
         if not touched:
             return
-        sums: dict[UUID, float] = defaultdict(float)
+        sums: dict[UUID, tuple[float, float]] = {}
         ids = list(touched)
         for start in range(0, len(ids), 500):
-            for opp_id, total in (await self.db.execute(
-                select(OpportunityLineItem.opportunity_id, func.sum(OpportunityLineItem.line_value))
+            for opp_id, total, usd in (await self.db.execute(
+                select(OpportunityLineItem.opportunity_id, func.sum(OpportunityLineItem.line_value),
+                       func.sum(OpportunityLineItem.line_value_usd))
                 .where(OpportunityLineItem.opportunity_id.in_(ids[start:start + 500]))
                 .group_by(OpportunityLineItem.opportunity_id))).tuples():
-                sums[opp_id] = float(total or 0)
-        open_stages = {x.id for x in self.stages.values() if x.stage_type == StageType.OPEN.value}
+                sums[opp_id] = (float(total or 0), float(usd or 0))
         mismatches = []
         for opp in (await self.db.execute(select(Opportunity).where(Opportunity.id.in_(ids)))).scalars():
-            lines_total = round(sums.get(opp.id, 0), 2)
-            if opp.sub_stage_id in open_stages:
-                if abs(float(opp.estimated_value) - lines_total) > 0.005:
-                    mismatches.append((opp.code, sf_of.get(opp.id, ""), "open / on hold: revalued", opp.currency, opp.estimated_value, lines_total))
-                    opp.estimated_value = lines_total
-                    self.r.notes["open / on-hold opportunities revalued to their lines"] += 1
-            elif abs(float(opp.estimated_value) - lines_total) > 0.5:
-                mismatches.append((opp.code, sf_of.get(opp.id, ""), "closed: Salesforce Amount kept", opp.currency, opp.estimated_value, lines_total))
-                self.r.notes["closed opportunities whose Amount differs from their lines (kept)"] += 1
+            lines_total, lines_usd = (round(x, 2) for x in sums.get(opp.id, (0, 0)))
+            if opp.id in self.no_amount:
+                opp.estimated_value, opp.estimated_value_usd = lines_total, lines_usd
+                continue
+            if abs(float(opp.estimated_value) - lines_total) > 0.5:
+                mismatches.append((opp.code, sf_of.get(opp.id, ""), "Salesforce Amount kept", opp.currency, opp.estimated_value, lines_total))
+                self.r.notes["opportunities whose Amount differs from their lines (kept)"] += 1
         await self.db.flush()
         with open(self.opts.work_dir / "report_value_mismatch.csv", "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)

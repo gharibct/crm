@@ -14,6 +14,7 @@ class _LeadFields(BaseModel):
     lead_source_id: UUID | None = None
     business_category_id: UUID | None = None
     provisional_value: float | None = Field(default=None, ge=0)  # the indicative value
+    indicative_value_usd: float | None = Field(default=None, ge=0)  # left out: calculated at the lead's rate
     next_step: str | None = None
     next_follow_up_date: date | None = None
     description: str | None = None
@@ -68,6 +69,7 @@ class ConvertLineIn(BaseModel):
     product_value_id: UUID | None = None
     description: str | None = Field(default=None, max_length=500)  # defaults to the opportunity name
     line_value: float | None = Field(default=None, ge=0)  # defaults to the lead's provisional value
+    line_value_usd: float | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _what(self):
@@ -123,6 +125,7 @@ class LeadRead(BaseModel):
     currency: str
     provisional_value: float | None = None
     indicative_value: float
+    exchange_rate: float
     indicative_value_usd: float = 0
     next_step: str | None = None
     next_follow_up_date: date | None = None

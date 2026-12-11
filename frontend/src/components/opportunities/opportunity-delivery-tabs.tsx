@@ -35,7 +35,7 @@ import {
   type RevenueStatus,
   type SaleItem,
 } from "@/lib/api/opportunities";
-import { formatMoney } from "@/lib/money";
+import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 
@@ -97,15 +97,17 @@ function EditButton({ label, reason, onClick }: { label: string; reason: string 
 }
 
 /** The footer total and how it compares with the estimated value. */
-function Totals({ total, value, currency, label }: { total: number; value: number; currency: string; label: string }) {
+function Totals({ total, value, currency, label, usd }: { total: number; value: number; currency: string; label: string; usd?: { total: number; value: number } }) {
   const gap = value - total;
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-1 border-t border-line px-6 py-3.5 text-sm tabular-nums">
       <span className="text-ink-muted">
         Estimated value <b className="text-ink">{formatMoney(value, currency, false)}</b>
+        {usd ? ` · ${formatMoney(usd.value)}` : ""}
       </span>
       <span className="text-ink-muted">
         {label} <b className="text-ink">{formatMoney(total, currency, false)}</b>
+        {usd ? ` · ${formatMoney(usd.total)}` : ""}
       </span>
       <span className={cn(Math.abs(gap) >= 0.01 ? "font-semibold text-warning" : "text-success")}>
         {Math.abs(gap) < 0.01 ? "Matches the estimated value" : `${formatMoney(Math.abs(gap), currency, false)} ${gap > 0 ? "below" : "above"} the estimated value`}
@@ -126,6 +128,7 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
   if (lines.isError) return <QueryErrorState error={lines.error} onRetry={() => lines.refetch()} />;
   const r = revenue.data!;
   const money = (v: number) => formatMoney(v, si.currency, false);
+  const foreign = si.currency !== REPORTING_CURRENCY;
 
   return (
     <TabCard
@@ -144,6 +147,7 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
               { header: "Financial year", value: (x) => x.fy_label },
               { header: "Status", value: (x) => x.status },
               { header: `Value (${si.currency})`, value: (x) => x.amount, money: true },
+              ...(foreign ? [{ header: `Value (${REPORTING_CURRENCY})`, value: (x: RevenueRow) => x.amount_usd, money: true }] : []),
               { header: "Remarks", value: (x) => x.remarks },
             ]}
             rows={() => r.items}
@@ -165,11 +169,12 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
             <colgroup>
               <col className="w-[7%]" />
               <col className="w-[8%]" />
-              <col className="w-[27%]" />
-              <col className="w-[17%]" />
-              <col className="w-[17%]" />
+              <col className={foreign ? "w-[21%]" : "w-[27%]"} />
+              <col className={foreign ? "w-[14%]" : "w-[17%]"} />
+              <col className={foreign ? "w-[15%]" : "w-[17%]"} />
               <col className="w-[11%]" />
               <col className="w-[13%]" />
+              {foreign ? <col className="w-[11%]" /> : null}
             </colgroup>
             <thead>
               <tr>
@@ -180,7 +185,8 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
                 <SortTh label="Type" />
                 <SortTh label="Period" />
                 <SortTh label="Status" />
-                <SortTh label="Value" right />
+                <SortTh label={foreign ? `Value (${si.currency})` : "Value"} right />
+                {foreign ? <SortTh label={`Value (${REPORTING_CURRENCY})`} right /> : null}
               </tr>
             </thead>
             <tbody>
@@ -211,13 +217,14 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
                   </td>
                   <td className={TD}><StatusBadge value={row.status} /></td>
                   <td className={cn(TD, "text-right font-semibold text-ink tabular-nums")}>{money(row.amount)}</td>
+                  {foreign ? <td className={cn(TD, "text-right text-ink-body tabular-nums")}>{formatMoney(row.amount_usd, REPORTING_CURRENCY, false)}</td> : null}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <Totals total={r.total} value={r.estimated_value} currency={si.currency} label="Projected revenue" />
+      <Totals total={r.total} value={r.estimated_value} currency={si.currency} label="Projected revenue" usd={foreign ? { total: r.total_usd, value: r.estimated_value_usd } : undefined} />
       {editing ? <RevenueDialog si={si} lines={(lines.data ?? []).filter((l) => l.status !== "Dropped")} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
     </TabCard>
   );

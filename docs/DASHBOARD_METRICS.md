@@ -2,6 +2,8 @@
 
 Reference for two dashboard cards. Formulas for the forecast card come from `backend/app/services/analytics.py` (`forecast_summary`). The attainment card's figures were checked by arithmetic against the sample numbers, not against code.
 
+All money figures are the USD values stored on the records (REQUIREMENTS.md, Currency); a rate change does not move them.
+
 ## 1. Quarter forecast card (example: Q3 FY26-27, current quarter)
 
 Sample: forecast $3.06M vs $3.60M target, 85% of target.

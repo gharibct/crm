@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS customer_orders (
     order_date               DATE,
     order_value              NUMERIC(18, 2) NOT NULL,
     currency                 TEXT NOT NULL,
+    exchange_rate            NUMERIC(18, 10) NOT NULL,
+    order_value_usd          NUMERIC(18, 2) NOT NULL,
     status                   TEXT NOT NULL,  -- Draft | Open | Completed | Cancelled
     order_type               TEXT NOT NULL,  -- Current | Historical
     expected_completion_date DATE,

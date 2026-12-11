@@ -28,10 +28,11 @@ import { ApiError } from "@/lib/api/client";
 import { lookupsOf, stageById, stagesOf, useConfig, type ConfigBundle } from "@/lib/api/config";
 import { useCreateLead, useLead, useUpdateLead, type Lead, type LeadPayload } from "@/lib/api/leads";
 import { activeClassifications, selectableValues, useSalesStructure, type SalesStructure } from "@/lib/api/sales-structure";
-import { formatMoney } from "@/lib/money";
+import { REPORTING_CURRENCY, atRate, formatMoney, formatRate } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { useCan, useSession } from "@/stores/session";
+import { LockedField } from "@/components/opportunities/opportunity-edit-layout";
 
 // New / Edit lead (decision 2026-11-27; designed by dev from the redesign's form kit, logged in docs/UI_REDESIGN.md).
 // A full page laid out like the account and opportunity forms: numbered section cards, a rail with a live preview
@@ -58,6 +59,8 @@ type Draft = {
   sub_stage_id: string;
   currency: string;
   provisional_value: string;
+  // null = calculated at the lead's rate; a string = what is held or was typed over it.
+  indicative_value_usd: string | null;
   lead_type_id: string;
   lead_source_id: string;
   business_category_id: string;
@@ -83,6 +86,7 @@ function initial(lead: Lead | null, cfg: ConfigBundle, userId: string | undefine
     sub_stage_id: lead?.sub_stage_id ?? stagesOf(cfg, "Lead", { openOnly: true })[0]?.id ?? "",
     currency: lead?.currency ?? "USD",
     provisional_value: s(lead?.provisional_value),
+    indicative_value_usd: lead ? String(lead.indicative_value_usd) : null,
     lead_type_id: lead?.lead_type_id ?? "",
     lead_source_id: lead?.lead_source_id ?? "",
     business_category_id: lead?.business_category_id ?? "",
@@ -109,6 +113,7 @@ function toPayload(d: Draft): LeadPayload {
     owner_id: d.owner_id,
     currency: d.currency,
     provisional_value: d.provisional_value === "" ? null : Number(d.provisional_value),
+    ...(d.currency !== REPORTING_CURRENCY && d.indicative_value_usd?.trim() ? { indicative_value_usd: Number(d.indicative_value_usd) } : {}),
     lead_type_id: nul(d.lead_type_id),
     lead_source_id: nul(d.lead_source_id),
     business_category_id: nul(d.business_category_id),
@@ -262,6 +267,13 @@ export function LeadForm({
   const pending = create.isPending || update.isPending;
   const account = useAccount(d.account_id && d.account_id !== lead?.account_id ? d.account_id : "");
   const accountName = !d.account_id ? "" : d.account_id === lead?.account_id ? lead.account_name : (account.data?.name ?? preset.account_name ?? "");
+  // New: the currency follows the account's until one is picked.
+  const [currencyPicked, setCurrencyPicked] = React.useState(!!lead);
+  const currency = currencyPicked ? d.currency : account.data?.currency || d.currency;
+  // A saved lead keeps its rate; a new lead or a changed currency takes the Administrator's.
+  const rate = lead && currency === lead.currency ? lead.exchange_rate : currency === REPORTING_CURRENCY ? 1 : (cfg.currencies.find((c) => c.code === currency)?.rate_to_usd ?? 1);
+  const foreign = currency !== REPORTING_CURRENCY;
+  const draft: Draft = { ...d, currency };
   const checks: Need[] = [
     { key: "name", label: "Lead name", met: !!d.name.trim() },
     { key: "account_id", label: "Approved account", met: !!d.account_id },
@@ -293,7 +305,7 @@ export function LeadForm({
       return;
     }
     const onError = (err: Error) => banner.showError(err instanceof ApiError ? err.message : "Could not save the lead.");
-    const payload = toPayload(d);
+    const payload = toPayload(draft);
     if (lead) {
       const { sub_stage_id: _stage, ...rest } = payload;
       void _stage;
@@ -386,22 +398,55 @@ export function LeadForm({
           ))}
         </NativeSelect>
       </Field>
-      <div className="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
-        <Field label="Currency" htmlFor="f-currency">
-          <NativeSelect id="f-currency" value={d.currency} onChange={(e) => set({ currency: e.target.value })}>
-            {cfg.currencies
-              .filter((c) => c.is_active || c.code === original.currency)
-              .map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code}
-                </option>
-              ))}
-          </NativeSelect>
+      <Field label="Currency" htmlFor="f-currency" hint={editing ? undefined : "Defaults to the account's currency."}>
+        <NativeSelect
+          id="f-currency"
+          value={currency}
+          onChange={(e) => {
+            setCurrencyPicked(true);
+            set({ currency: e.target.value, indicative_value_usd: null });
+          }}
+        >
+          {cfg.currencies
+            .filter((c) => c.is_active || c.code === original.currency)
+            .map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code}
+              </option>
+            ))}
+        </NativeSelect>
+      </Field>
+      {foreign ? (
+        <LockedField label="Exchange rate to USD" value={formatRate(currency, rate)} help="Set by the Administrator; the record keeps the rate it was created with." />
+      ) : null}
+      <Field label={`Indicative value (${currency})`} htmlFor="f-value" hint="Optional; never counted in the pipeline. Becomes the first opportunity line's value at Convert.">
+        <Input
+          id="f-value"
+          type="number"
+          min={0}
+          className="h-11"
+          value={d.provisional_value}
+          onChange={(e) =>
+            set({
+              provisional_value: e.target.value,
+              indicative_value_usd: lead && currency === lead.currency && Number(e.target.value) === lead.indicative_value ? String(lead.indicative_value_usd) : null,
+            })
+          }
+        />
+      </Field>
+      {foreign ? (
+        <Field label={`Indicative value (${REPORTING_CURRENCY})`} htmlFor="f-value-usd" hint="Calculated at the rate; you can change it.">
+          <Input
+            id="f-value-usd"
+            type="number"
+            min={0}
+            className="h-11"
+            value={d.indicative_value_usd ?? (d.provisional_value ? String(atRate(Number(d.provisional_value), rate)) : "")}
+            onChange={(e) => set({ indicative_value_usd: e.target.value })}
+            onBlur={() => d.indicative_value_usd?.trim() === "" && set({ indicative_value_usd: null })}
+          />
         </Field>
-        <Field label="Indicative value" htmlFor="f-value" hint="Optional; never counted in the pipeline. Becomes the first opportunity line's value at Convert.">
-          <Input id="f-value" type="number" min={0} className="h-11" value={d.provisional_value} onChange={(e) => set({ provisional_value: e.target.value })} />
-        </Field>
-      </div>
+      ) : null}
     </>
   );
   const nextFields = (
@@ -528,7 +573,7 @@ export function LeadForm({
               </Section>
             </div>
 
-            <LeadRail cfg={cfg} d={d} accountName={accountName} checks={checks} editing={editing} onGoTo={goTo} />
+            <LeadRail cfg={cfg} d={draft} accountName={accountName} checks={checks} editing={editing} onGoTo={goTo} />
           </div>
 
           <StickyActionBar

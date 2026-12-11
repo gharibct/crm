@@ -62,12 +62,12 @@ def _live_term():
 
 
 async def revenue_terms(db: AsyncSession, ids: list) -> dict:
-    """{opportunity id: [(line id, revenue date, amount in the deal's currency)]}, rows on dropped lines left out."""
+    """{opportunity id: [(line id, revenue date, stored USD amount)]}, rows on dropped lines left out."""
     term = OpportunityRevenueTerm
     found: dict = {}
     for start in range(0, len(ids), 500):
         result = await db.execute(
-            select(term.opportunity_id, term.line_item_id, term.revenue_date, term.amount)
+            select(term.opportunity_id, term.line_item_id, term.revenue_date, term.amount_usd)
             .outerjoin(OpportunityLineItem, OpportunityLineItem.id == term.line_item_id)
             .where(term.opportunity_id.in_(ids[start:start + 500]),
                    or_(term.line_item_id.is_(None), OpportunityLineItem.status != LineStatus.DROPPED.value))

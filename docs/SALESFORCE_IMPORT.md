@@ -78,9 +78,13 @@ then stops on the duplicate number): teach the importer the number match before 
   `Recognized_Amount__c`, sr no `srNo__c`, remarks `Milestone_Description__c` · `Change_Reason__c`. Blank or
   impossible dates (1899, 2209…) are rejected to `rejects_revenue_term.csv`.
 - The first time an opportunity gets its Salesforce lines, the one-line placeholder (header SBU, worth its value) is
-  replaced. **Open / on-hold** opportunities are revalued to the sum of their lines; **closed** ones keep the
-  Salesforce Amount. Both kinds of difference go to `report_value_mismatch.csv`. Ledger entities `opp_line` and
-  `revenue_term` make a re-run safe.
+  replaced. Every opportunity keeps the Salesforce Amount (*decision 2026-12-08*); without an Amount it takes the
+  sum of its lines. Differences go to `report_value_mismatch.csv`. Ledger entities `opp_line` and `revenue_term` make
+  a re-run safe.
+- **Rate and USD** (*decision 2026-12-08*): rate = `1 / Currency_Rate__c` (else the CRM rate); opportunity USD =
+  `Total_Order_Value_USD__c` (else value × rate). Lines, revenue rows and orders: value × rate.
+- Data imported before 2026-12-08 is brought to these rules by `python -m scripts.backfill_stored_usd`. It reads the
+  database and the export, and writes an SQL file and the value-mismatch workbook; it changes nothing itself.
 
 ## Users
 

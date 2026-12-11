@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 from app.models.mixins import TimestampColumns, UUIDPrimaryKey
-from app.models.opportunity import Money
+from app.models.opportunity import Money, Rate
 
 
 class Lead(Base, UUIDPrimaryKey, TimestampColumns):
@@ -31,6 +31,8 @@ class Lead(Base, UUIDPrimaryKey, TimestampColumns):
     currency: Mapped[str]
     provisional_value: Mapped[float | None] = mapped_column(Money)
     indicative_value: Mapped[float] = mapped_column(Money)
+    exchange_rate: Mapped[float] = mapped_column(Rate)
+    indicative_value_usd: Mapped[float] = mapped_column(Money)
     next_step: Mapped[str | None]
     next_follow_up_date: Mapped[date | None]
     description: Mapped[str | None]

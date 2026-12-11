@@ -224,7 +224,7 @@ def to_rows(cfg: ConfigSnapshot, opportunities) -> list[Row]:
     out = []
     for si in opportunities:
         stage = cfg.stage(si.sub_stage_id)
-        value = cfg.to_usd(si.estimated_value, si.currency)
+        value = float(si.estimated_value_usd or 0)
         out.append(Row(si=si, value=value, weighted=value * si.probability / 100, stage_name=stage.name,
                        stage_type=stage.stage_type, funnel=stage.funnel_code, days=max((today - si.stage_effective_date).days, 0),
                        stage_color=stage.color))
@@ -289,7 +289,7 @@ async def attach_revenue(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row],
                 fractions, hit = matched
                 share = (1.0 if line_id in hit else 0.0) if line_id else fractions.get(r.si.id, 0.0)
             if share > 0:
-                slices.append((when, cfg.to_usd(amount, r.si.currency) * share))
+                slices.append((when, amount * share))
         out.append(replace(r, slices=tuple(slices), scheduled=bool(terms)))
     return out
 
@@ -718,7 +718,7 @@ async def target_index(db: AsyncSession, cfg: ConfigSnapshot, fy_ids: set[UUID])
         classes = {t.classification_id: t.classification_value_id} if t.classification_value_id else {}
         sig = signature(t.geography_id, t.region_id, t.salesperson_id, None, classes)
         slot = index.setdefault(sig, {})
-        slot[(t.fy_id, t.quarter)] = slot.get((t.fy_id, t.quarter), 0) + cfg.to_usd(t.target_value, t.currency)
+        slot[(t.fy_id, t.quarter)] = slot.get((t.fy_id, t.quarter), 0) + float(t.target_value)  # targets are in USD
     return TargetIndex(by_signature=index, region_geography={r.id: r.geography_id for r in cfg.regions.values()},
                        branches=await branches(db))
 
@@ -1052,7 +1052,7 @@ async def opportunity_funnel(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope
     open_days: list[int] = []
     attention = 0
     for opp in rows:
-        usd = cfg.to_usd(opp.estimated_value, opp.currency)
+        usd = float(opp.estimated_value_usd or 0)
         current = funnel_band(cfg, opp.sub_stage_id)
         top = max(furthest.get(opp.id, -1), -1 if current is None else current)
         for k in range(top + 1):
@@ -1115,7 +1115,7 @@ async def lead_funnel(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: le
     open_value = 0.0
     open_days: list[int] = []
     for lead in rows:
-        usd = cfg.to_usd(lead.indicative_value, lead.currency)
+        usd = float(lead.indicative_value_usd or 0)
         current = index.get(lead.sub_stage_id)
         top = max(furthest.get(lead.id, -1), -1 if current is None else current)
         if lead.status == LeadStatus.CONVERTED.value:

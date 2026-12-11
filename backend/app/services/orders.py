@@ -11,7 +11,7 @@ from app.models.opportunity import Opportunity
 from app.models.order import CustomerOrder
 from app.schemas.enums import OrderStatus, OrderType
 from app.services.code_generator import generate_code
-from app.services.reference import ConfigSnapshot, unprocessable
+from app.services.reference import unprocessable
 
 # Allowed manual moves (Draft -> Open is "confirm"); Completed and Cancelled are final.
 TRANSITIONS: dict[str, set[str]] = {
@@ -22,14 +22,14 @@ TRANSITIONS: dict[str, set[str]] = {
 }
 
 
-def in_currency(cfg: ConfigSnapshot, value: float, from_currency: str, to_currency: str) -> float:
-    """Converts through USD at the configured static rates."""
-    if from_currency == to_currency:
-        return float(value or 0)
-    return cfg.to_usd(value, from_currency) / (cfg.rates.get(to_currency) or 1.0)
+def in_opportunity_currency(order: CustomerOrder, si: Opportunity) -> float:
+    """The order's value in the opportunity's currency: as entered, else from its stored USD at the opportunity's rate."""
+    if order.currency == si.currency:
+        return float(order.order_value or 0)
+    return float(order.order_value_usd or 0) / (float(si.exchange_rate) or 1.0)
 
 
-async def check_variance(db: AsyncSession, cfg: ConfigSnapshot, order: CustomerOrder, reason: str | None) -> None:
+async def check_variance(db: AsyncSession, order: CustomerOrder, reason: str | None) -> None:
     """Decision 2026-11-04 (review O1): when the opportunity's non-cancelled current orders (this one
     included, as it now stands) don't add up to its won value, a reason is required. No tolerance
     beyond rounding to the cent; historical orders are exempt. Comparing the total rather than
@@ -44,7 +44,7 @@ async def check_variance(db: AsyncSession, cfg: ConfigSnapshot, order: CustomerO
         CustomerOrder.status != OrderStatus.CANCELLED.value, CustomerOrder.id != order.id,
     ))).scalars()
     rows = [*siblings, *([order] if order.status != OrderStatus.CANCELLED.value else [])]
-    total = round(sum(in_currency(cfg, o.order_value, o.currency, si.currency) for o in rows), 2)
+    total = round(sum(in_opportunity_currency(o, si) for o in rows), 2)
     won = round(float(si.estimated_value or 0), 2)
     if abs(total - won) < 0.005 or (reason or "").strip():
         return
@@ -62,6 +62,7 @@ async def create_draft_for_won(db: AsyncSession, si: Opportunity, user_id) -> Cu
     order = CustomerOrder(
         id=uuid4(), code=await generate_code(db, "ORDER"), account_id=si.account_id, opportunity_id=si.id,
         customer_reference=None, order_date=None, order_value=si.estimated_value, currency=si.currency,
+        exchange_rate=si.exchange_rate, order_value_usd=si.estimated_value_usd,
         status=OrderStatus.DRAFT.value, order_type=OrderType.CURRENT.value, expected_completion_date=None,
         actual_completion_date=None, salesperson_id=si.owner_id, cancellation_reason=None,
         remarks=f"Created automatically when {si.code} was Closed Won.", created_by=user_id, created_at=now,

@@ -219,8 +219,8 @@ async def won_in(db: AsyncSession, cfg: ConfigSnapshot, period: Period) -> list[
     terms = await bookings.revenue_terms(db, ids)
     out = []
     for r in rows:
-        value = cfg.to_usd(r.estimated_value, r.currency)
-        slices = [(when, cfg.to_usd(amount, r.currency)) for _line, when, amount in terms.get(r.id, [])]
+        value = float(r.estimated_value_usd or 0)
+        slices = [(when, amount) for _line, when, amount in terms.get(r.id, [])]
         out.append(_Won(si=r, classes=classes[r.id], value_usd=value, line_shares=shares[r.id],
                         parts=bookings.split(cfg, r.actual_close_date, value, slices,
                                              cfg.stage(r.sub_stage_id).funnel_code)))
@@ -296,7 +296,7 @@ async def serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, targets
                     if (c := credit(cfg, dimension, t.value_id, t.classification_id, w)) > 0]
         hits = [w for w, _ in credited]
         achieved = sum(w.value_usd * c for w, c in credited)
-        target_usd = cfg.to_usd(t.target_value, t.currency)
+        target_usd = float(t.target_value)
         out.append(TargetRead.model_validate(t).model_copy(update={
             "fy_label": fy.label if fy else "", "period_label": period.label if period else "",
             "period_start": period.start if period else None, "period_end": period.end if period else None,
@@ -380,7 +380,7 @@ async def plan(
             hits = [w for w, _ in credited]
             achieved = sum(w.value_usd * c for w, c in credited)
             t = by_cell.get((v.id, m))
-            target_usd = cfg.to_usd(t.target_value, t.currency) if t else None
+            target_usd = float(t.target_value) if t else None
             cells.append(PlanMonth(
                 month=m, label=period.label, start=period.start, end=period.end,
                 target_id=t.id if t else None, code=t.code if t else "",

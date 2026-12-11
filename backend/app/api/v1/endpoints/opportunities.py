@@ -50,6 +50,7 @@ from app.schemas.sales import (
     SalesContactRead,
     StageTotals,
 )
+from app.services import usd
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import notifications as notify_svc
@@ -187,7 +188,7 @@ async def export_opportunities(
                "SBU", "Selling", *[c.name for c in classes]]
     data = [
         [r.code, r.legacy_code or "", r.name, r.account_name, r.owner_name, r.manager_name, r.sub_stage_name,
-         r.funnel_code.value if r.funnel_code else "", r.currency, r.estimated_value, round(r.estimated_value_usd, 2),
+         str(r.funnel_code or ""), r.currency, r.estimated_value, round(r.estimated_value_usd, 2),
          r.probability, round(r.weighted_value_usd, 2), r.expected_close_date, r.actual_close_date, r.days_in_stage,
          "Yes" if r.on_hold else "", r.loss_reason, r.lead_code, r.geography_name, r.region_name,
          ", ".join(r.sbus), ", ".join(r.sells), *[(cfg.values[r.classifications[c.id]].name if c.id in r.classifications else "") for c in classes]]
@@ -250,7 +251,9 @@ async def create_opportunity(payload: OpportunityCreate, scope: Scope = Depends(
             raise unprocessable("A follow-on opportunity links to a closed opportunity of the same account.")
     probability = stage.probability if payload.probability is None else payload.probability
     overridden = svc.check_probability(cfg, scope, stage.id, probability, payload.probability_justification)
-    items = [lines.build_line_item(cfg, uuid4(), i, item) for i, item in enumerate(payload.line_items, start=1)]
+    rate = usd.current_rate(cfg, payload.currency)
+    items = [lines.build_line_item(cfg, uuid4(), i, item, currency=payload.currency, rate=rate)
+             for i, item in enumerate(payload.line_items, start=1)]
     estimated = sum(i.line_value for i in items)
     svc.check_stage_requirements(cfg, stage.id, values={**data, "estimated_value": estimated}, line_item_count=len(items))
 
@@ -263,7 +266,8 @@ async def create_opportunity(payload: OpportunityCreate, scope: Scope = Depends(
     opp = Opportunity(
         id=uuid4(), code=await generate_code(db, "OPPORTUNITY"), name=payload.name.strip(), account_id=account.id,
         sub_stage_id=stage.id, stage_effective_date=now.date(), owner_id=owner_id,
-        currency=payload.currency, provisional_value=None, estimated_value=estimated, probability=probability,
+        currency=payload.currency, provisional_value=None, estimated_value=estimated, exchange_rate=rate,
+        estimated_value_usd=round(sum(i.line_value_usd for i in items), 2), probability=probability,
         probability_overridden=overridden,
         probability_justification=payload.probability_justification if overridden else None,
         actual_close_date=None, loss_reason_id=None, closure_remarks=None, on_hold=False, hold_reason_id=None,
@@ -354,19 +358,33 @@ async def update_opportunity(
         if before != after:
             audit_extra["contributors"] = [sorted(map(str, before)), sorted(map(str, after))]
         changes.pop("contributors")
+    # A new currency takes today's rate and restates the lines (the form keeps it fixed after creation).
+    recurrency = bool(changes.get("currency")) and changes["currency"] != opp.currency
+    if recurrency:
+        audit_extra["currency"] = [opp.currency, changes["currency"]]
+        opp.currency = changes.pop("currency")
+        opp.exchange_rate = usd.current_rate(cfg, opp.currency)
+        await lines.restate_usd(db, opp)
     replaced = None
     if "line_items" in changes:
         # Locked records never get here (the lock check above refuses line_items), same as PUT /line-items.
         changes.pop("line_items")
         items = payload.line_items or []
         replaced = await lines.replace_lines(db, cfg, opp, items)
-        previous_value = opp.estimated_value
-        await svc.recompute_value(db, opp)
+        previous_value, previous_usd = opp.estimated_value, opp.estimated_value_usd
+        if replaced.values_changed or recurrency:  # else a migrated header that differs from its lines stays
+            await svc.recompute_value(db, opp)
         line_item_count = len(items)
         if replaced.before != replaced.after:
             audit_extra["line_items"] = [replaced.before, replaced.after]
+        if replaced.usd_before != replaced.usd_after and replaced.usd_after != replaced.after:
+            audit_extra["line_items_usd"] = [replaced.usd_before, replaced.usd_after]
         if previous_value != opp.estimated_value:
             audit_extra["estimated_value"] = [previous_value, opp.estimated_value]
+        if previous_usd != opp.estimated_value_usd and opp.currency != REPORTING_CURRENCY:
+            audit_extra["estimated_value_usd"] = [previous_usd, opp.estimated_value_usd]
+    elif recurrency:
+        await svc.recompute_value(db, opp)
 
     delta = diff(opp, changes)
     for name, value in changes.items():
@@ -397,7 +415,8 @@ async def replace_line_items(
     await svc.require_workable(db, cfg, opp)
     replaced = await lines.replace_lines(db, cfg, opp, items)
     previous_value = opp.estimated_value
-    await svc.recompute_value(db, opp)
+    if replaced.values_changed:
+        await svc.recompute_value(db, opp)
     svc.check_stage_requirements(cfg, opp.sub_stage_id, values={
         "bant_need": opp.bant_need, "estimated_value": opp.estimated_value,
         "expected_close_date": opp.expected_close_date, "business_category_id": opp.business_category_id,
@@ -408,6 +427,8 @@ async def replace_line_items(
     await delivery.reconcile_revenue(db, cfg, opp)
     await _audit(db, scope, opp, "line_items", changes={
         "line_items": [replaced.before, replaced.after],
+        **({"line_items_usd": [replaced.usd_before, replaced.usd_after]}
+           if replaced.usd_before != replaced.usd_after and replaced.usd_after != replaced.after else {}),
         **({"estimated_value": [previous_value, opp.estimated_value]} if previous_value != opp.estimated_value else {}),
     })
     return await lines.line_item_reads(db, cfg, await lines.line_items(db, opp.id))
@@ -627,7 +648,7 @@ async def transition(
 async def _notify_won(db: AsyncSession, cfg, scope: Scope, opp: Opportunity) -> None:
     """Closed Won updates bookings: tell the owner and every reporting manager above them (up to the Sales Head)."""
     recipients = [opp.owner_id, *await managers_above(db, opp.owner_id)]
-    value = cfg.to_usd(opp.estimated_value, opp.currency)
+    value = opp.estimated_value_usd
     await notify_svc.notify_many(
         db, recipients, actor_id=scope.user_id, type="opportunity_won",
         title=f"{opp.code} Closed Won", body=f"{opp.name} (USD {value:,.0f}). A Draft order was created.",

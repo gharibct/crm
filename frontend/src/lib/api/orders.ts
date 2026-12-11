@@ -22,6 +22,7 @@ export type Order = {
   order_date: string | null;
   order_value: number;
   currency: string;
+  exchange_rate: number;
   order_value_usd: number;
   status: OrderStatus;
   order_type: OrderType;
@@ -36,6 +37,7 @@ export type Order = {
   /** Current orders of a won opportunity: its won value, in the opportunity's currency. */
   won_value: number | null;
   won_currency: string;
+  won_rate: number | null;
   /** Draft current orders: days since the opportunity was won. */
   days_waiting: number | null;
   can_edit: boolean;

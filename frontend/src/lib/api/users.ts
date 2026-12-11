@@ -119,6 +119,8 @@ export type UserSearchOpts = {
   hierarchyCandidateFor?: string;
   /** Only users whose role grants this permission (e.g. "opportunity.create": anyone who can own opportunities). */
   permission?: string;
+  /** Only the caller's reporting branch (managers: those in it with reportees); not restricted for an Administrator. */
+  team?: "members" | "managers";
   activeOnly?: boolean;
 };
 
@@ -134,7 +136,7 @@ export function useUserSearch(term: string, opts: UserSearchOpts = {}) {
   const codes = roleCodeList(opts);
   const q = term.trim();
   return useQuery({
-    queryKey: ["users", "search", q, codes.join(",") || null, opts.userType ?? null, opts.salesOrgId ?? null, opts.hierarchyCandidateFor ?? null, opts.permission ?? null, activeOnly],
+    queryKey: ["users", "search", q, codes.join(",") || null, opts.userType ?? null, opts.salesOrgId ?? null, opts.hierarchyCandidateFor ?? null, opts.permission ?? null, opts.team ?? null, activeOnly],
     queryFn: () => {
       const params = new URLSearchParams({ limit: "20" });
       if (q) params.set("search", q);
@@ -144,6 +146,7 @@ export function useUserSearch(term: string, opts: UserSearchOpts = {}) {
       if (opts.salesOrgId) params.set("sales_org_id", opts.salesOrgId);
       if (opts.hierarchyCandidateFor) params.set("hierarchy_candidate_for", opts.hierarchyCandidateFor);
       if (opts.permission) params.set("permission", opts.permission);
+      if (opts.team) params.set("team", opts.team);
       return api.get<Page<User>>(`/users?${params.toString()}`);
     },
     select: (page) => page.items,

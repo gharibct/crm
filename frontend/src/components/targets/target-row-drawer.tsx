@@ -10,7 +10,6 @@ import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
 import { HistoryPanel } from "@/components/shared/history-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import {
   Sheet,
   SheetContent,
@@ -20,7 +19,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ApiError } from "@/lib/api/client";
-import { todayIso, useConfig, type Period } from "@/lib/api/config";
+import { todayIso, type Period } from "@/lib/api/config";
 import {
   useSaveTargetPlan,
   type PlanCellChange,
@@ -130,7 +129,6 @@ function RowForm({
   onEdit: () => void;
   onClose: () => void;
 }) {
-  const cfg = useConfig().data;
   const banner = usePageBanner();
   const save = useSaveTargetPlan();
   const [drafts, setDrafts] = React.useState<Draft[]>(() =>
@@ -139,9 +137,7 @@ function RowForm({
       remarks: m.remarks ?? "",
     })),
   );
-  const [currency, setCurrency] = React.useState(
-    row.months.find((m) => m.currency)?.currency ?? "USD",
-  );
+  const currency = "USD" as const; // targets are always in USD (decision 2026-12-08)
   const [annualInput, setAnnualInput] = React.useState("");
   const [annualError, setAnnualError] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
@@ -165,13 +161,12 @@ function RowForm({
   const deletions = changes
     .filter((c) => c.target_value === null)
     .map((c) => row.months[c.month - 1].label);
-  const anyNew = row.months.some((m, i) => m.target_id === null && parsed[i] != null);
   const sum = (vals: (number | null | undefined)[]) =>
     vals.reduce<number | null>((t, v) => (v == null ? t : (t ?? 0) + v), null);
   const monthsTotal = sum(parsed);
 
   // "Split equally": the annual figure over twelve months, replacing what the months hold in this draft only
-  // (nothing is saved until Save). Mixed currencies cannot be split: months keep their own currency.
+  // (nothing is saved until Save).
   const split = () => {
     const annual = parseAmount(annualInput);
     if (annual == null) {
@@ -227,22 +222,7 @@ function RowForm({
         {editing ? (
           <section className="space-y-3 rounded-card border border-line bg-surface-subtle p-4">
             <div className="grid grid-cols-2 gap-4">
-              <Field
-                label="Currency for new targets"
-                htmlFor="tg-cur"
-                hint={anyNew ? undefined : "Existing targets keep their own currency."}
-              >
-                <NativeSelect id="tg-cur" value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                  {(cfg?.currencies ?? [])
-                    .filter((c) => c.is_active || c.code === currency || c.code === "USD")
-                    .map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code}
-                      </option>
-                    ))}
-                </NativeSelect>
-              </Field>
-              <Field label="Annual target" htmlFor="tg-annual" error={annualError ?? undefined} hint="Split it equally, then adjust any month.">
+              <Field label="Annual target (USD)" htmlFor="tg-annual" error={annualError ?? undefined} hint="Split it equally, then adjust any month.">
                 <div className="flex gap-2">
                   <Input
                     id="tg-annual"

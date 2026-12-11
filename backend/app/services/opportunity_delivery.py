@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.opportunity import Opportunity, OpportunityLineItem, OpportunityRevenueTerm, OpportunitySaleItem
 from app.schemas.enums import FunnelCode, LineStatus, LookupCategory, RevenuePeriod, RevenueStatus, StageType
 from app.schemas.sales import RevenueIn, RevenueRead, RevenueSummary, SaleItemIn, SaleItemRead, SaleItemsSummary
+from app.services import usd
 from app.services import sales_common as common
 from app.services.opportunity_lines import SYSTEM_REVENUE_TYPE, dropped_line_ids
 from app.services.reference import ConfigSnapshot, fy_months, fy_quarters, require_lookup, unprocessable
@@ -139,7 +140,11 @@ async def revenue_summary(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunit
     dropped = await dropped_line_ids(db, opp.id)  # a dropped line's schedule is kept but not counted
     total = round(sum(float(r.amount) for r in rows if r.line_item_id not in dropped), 2)
     value = float(opp.estimated_value or 0)
-    return RevenueSummary(items=items, total=total, estimated_value=value, unscheduled=round(value - total, 2))
+    return RevenueSummary(
+        items=items, total=total, estimated_value=value, unscheduled=round(value - total, 2),
+        total_usd=round(sum(float(r.amount_usd) for r in rows if r.line_item_id not in dropped), 2),
+        estimated_value_usd=float(opp.estimated_value_usd or 0),
+    )
 
 
 async def _check_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, item: RevenueIn,
@@ -220,7 +225,7 @@ def _system_row(cfg: ConfigSnapshot, opp: Opportunity, sr: int) -> OpportunityRe
     return OpportunityRevenueTerm(
         id=uuid4(), opportunity_id=opp.id, line_item_id=None, sr_no=sr, description=SYSTEM_DESCRIPTION,
         revenue_type_id=system_type_id(cfg), period_type=RevenuePeriod.QUARTER.value, revenue_date=cfg.quarter_of(when).end,
-        amount=0, status=RevenueStatus.PROJECTED.value, remarks=None, system_generated=True, auto_sync=True,
+        amount=0, amount_usd=0, status=RevenueStatus.PROJECTED.value, remarks=None, system_generated=True, auto_sync=True,
     )
 
 
@@ -259,7 +264,35 @@ async def _sync_system_row(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportuni
     if cfg.stage(opp.sub_stage_id).stage_type == StageType.OPEN.value and opp.expected_close_date is not None:
         row.revenue_date, row.period_type = _system_period(cfg, opp), RevenuePeriod.QUARTER.value
     await db.flush()
+    await restate_revenue_usd(db, cfg, opp)
     return row
+
+
+async def restate_revenue_usd(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> None:
+    """Sets each revenue row's stored USD after its opportunity's revenue or lines changed: in the same proportion as
+    its line (an All row: as the opportunity), and the system row takes what is left of the opportunity's USD value,
+    so the rows add up to it as they do in the opportunity's currency."""
+    lines = {i: (float(v or 0), float(u or 0)) for i, v, u in (await db.execute(
+        select(OpportunityLineItem.id, OpportunityLineItem.line_value, OpportunityLineItem.line_value_usd)
+        .where(OpportunityLineItem.opportunity_id == opp.id))).tuples()}
+    header = (float(opp.estimated_value or 0), float(opp.estimated_value_usd or 0))
+
+    def proportional(row: OpportunityRevenueTerm) -> float:
+        value, in_usd = lines.get(row.line_item_id, header) if row.line_item_id else header
+        return _cents(float(row.amount) * (in_usd / value if value else float(opp.exchange_rate)))
+
+    rows = [r for r in await _revenue_rows(db, opp.id) if _live(r)]
+    for row in rows:
+        if not row.system_generated:
+            row.amount_usd = proportional(row)
+    counted = _counted(rows, await _active_lines(db, opp.id))
+    for row in rows:
+        if row.system_generated:
+            if _reconciled(cfg, opp) and float(row.amount):
+                row.amount_usd = max(_cents(header[1] - sum(float(r.amount_usd) for r in counted)), 0.0)
+            else:
+                row.amount_usd = proportional(row)
+    await db.flush()
 
 
 async def reconcile_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> None:
@@ -268,6 +301,7 @@ async def reconcile_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportun
     scaled down to the line's value, then the All rows down to what the lines leave of the value. The system row
     takes up the rest (`_sync_system_row`), so a new line or a higher value only raises it."""
     if not _reconciled(cfg, opp):
+        await restate_revenue_usd(db, cfg, opp)
         return
     active = await _active_lines(db, opp.id)
     people = _counted(await _revenue_rows(db, opp.id), active)
@@ -286,6 +320,7 @@ async def balance_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunit
     opportunity's value the change is refused (`REVENUE_EXCEEDS_LINE` / `REVENUE_EXCEEDS_VALUE`) and the caller's
     transaction rolls back."""
     if not _reconciled(cfg, opp):
+        await restate_revenue_usd(db, cfg, opp)
         return
     active = await _active_lines(db, opp.id)
     people = _counted(await _revenue_rows(db, opp.id), active)
@@ -312,7 +347,8 @@ async def add_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, i
     row = OpportunityRevenueTerm(
         id=uuid4(), opportunity_id=opp.id, line_item_id=item.line_item_id, sr_no=await _next_sr(db, OpportunityRevenueTerm, opp.id),
         description=item.description.strip(), revenue_type_id=item.revenue_type_id, period_type=item.period_type.value,
-        revenue_date=end, amount=item.amount, status=item.status.value, remarks=(item.remarks or "").strip() or None,
+        revenue_date=end, amount=item.amount, amount_usd=usd.at_rate(item.amount, opp.exchange_rate),
+        status=item.status.value, remarks=(item.remarks or "").strip() or None,
     )
     db.add(row)
     await db.flush()
@@ -337,6 +373,7 @@ async def update_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity
     delta = {k: [_plain(getattr(row, k)), _plain(v)] for k, v in new.items() if getattr(row, k) != v}
     for k, v in new.items():
         setattr(row, k, v)
+    row.amount_usd = usd.at_rate(item.amount, opp.exchange_rate)  # settled by restate_revenue_usd
     await db.flush()
     return delta
 

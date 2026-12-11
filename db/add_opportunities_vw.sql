@@ -20,7 +20,7 @@ SELECT
     -- open | hold | won | lost. Hold is not a configured stage: it is an open stage with on_hold set. Opportunities
     -- of inactive owners are put on hold in the table itself (services.opportunities.park_for_inactive_owner).
     CASE WHEN o.on_hold AND ss.stage_type = 'open' THEN 'hold' ELSE ss.stage_type END AS stage_type,
-    ss.funnel_code               AS funnel_code,
+    CASE WHEN o.on_hold AND ss.stage_type = 'open' THEN 'Hold' ELSE ss.funnel_code END AS funnel_code,
     o.stage_effective_date,
     ow.full_name                 AS owner_name,
     ow.email                     AS owner_email,
@@ -35,6 +35,8 @@ SELECT
     o.currency,
     o.provisional_value,
     o.estimated_value,
+    o.exchange_rate,
+    o.estimated_value_usd,
     o.probability,
     o.probability_overridden,
     o.probability_justification,

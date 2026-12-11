@@ -189,15 +189,14 @@ async def test_import_and_rerun(tmp_path):
         services = (await db.execute(select(OpportunityLineItem).where(OpportunityLineItem.item_type == "Services",
                                                                       OpportunityLineItem.opportunity_id == opps["Won deal"].id))).scalar_one()
         assert "Product: .Net" in services.remarks and label[services.revenue_stream_id] == "Professional Services"
-        # Closed keeps the Salesforce Amount; open is revalued to its lines.
+        # The Salesforce Amount is kept; without one the lines give the value.
         assert opps["Won deal"].estimated_value == 1000 and opps["Open deal"].estimated_value == 2500
         terms = (await db.execute(select(OpportunityRevenueTerm).order_by(OpportunityRevenueTerm.revenue_date))).scalars().all()
         assert [(str(t.revenue_date), t.amount, label.get(t.payment_term_id)) for t in terms] == [
-            ("2024-01-15", 600, "30 Days"), ("2027-02-01", 2500, "90 Days")]
+            ("2024-01-31", 600, "30 Days"), ("2027-02-28", 2500, "90 Days")]
     assert report.rejected["revenue_term: bad revenue date '2209-01-01 00:00:00'"] == 1
     mismatch = list(csv.DictReader(open(tmp_path / "work" / "report_value_mismatch.csv", encoding="utf-8")))
-    assert {(r["code"].split("-")[0], r["action"]) for r in mismatch} == {("OP", "closed: Salesforce Amount kept"),
-                                                                       ("OP", "open / on hold: revalued")}
+    assert {(r["code"].split("-")[0], r["action"]) for r in mismatch} == {("OP", "Salesforce Amount kept")}
 
     # Re-running changes nothing; filling in real user details updates the placeholders in place.
     _write(tmp_path / "users.csv", ["SfUserId", "Name", "Email"], [

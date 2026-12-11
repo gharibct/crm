@@ -113,10 +113,6 @@ class ConfigSnapshot:
     def stage_ids(self, stage_type: StageType) -> list[UUID]:
         return [s.id for s in self.sub_stages.values() if s.stage_type == stage_type.value]
 
-    # --- money ---
-    def to_usd(self, value: float | None, currency: str) -> float:
-        return float(value or 0) * self.rates.get(currency, 1.0)
-
     # --- periods ---
     def fy(self, fy_id: UUID | None) -> FinancialYear | None:
         return next((f for f in self.financial_years if f.id == fy_id), None)

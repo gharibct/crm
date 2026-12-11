@@ -15,7 +15,7 @@ import { ClosedWonPo, poContractErrors, type PoContractErrors } from "@/componen
 import { ApiError } from "@/lib/api/client";
 import { lookupsOf, requiredFields, stageById, stagesOf, todayIso, useConfig } from "@/lib/api/config";
 import { useHold, useLineItems, useResume, useSplit, useTransition, type Opportunity } from "@/lib/api/opportunities";
-import { formatMoney } from "@/lib/money";
+import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { usePageBanner } from "@/stores/page-banner";
 import { useCan } from "@/stores/session";
 
@@ -226,7 +226,7 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
           {target?.stage_type === "won"
             ? settleLines
               ? " A Draft customer order will be created for the Won lines."
-              : ` Booking value ${formatMoney(si.estimated_value, si.currency)}; a Draft customer order will be created.`
+              : ` Booking value ${formatMoney(si.estimated_value, si.currency)}${si.currency === REPORTING_CURRENCY ? "" : ` (${formatMoney(si.estimated_value_usd)})`}; a Draft customer order will be created.`
             : ""}
         </p>
       ) : null}
