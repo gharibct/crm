@@ -4,8 +4,17 @@ import * as React from "react";
 
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { useUrlFilter, type UrlFilter } from "@/hooks/use-url-filter";
-import { exportReport, usePerformanceDashboard, type ClosedSort, type PerformanceDashboard } from "@/lib/api/analytics";
+import { NO_PEOPLE, useMeasureFilter } from "@/hooks/use-measure-filter";
+import { useL0xHint } from "@/lib/funnel-levels";
+import type { UrlFilter } from "@/hooks/use-url-filter";
+import {
+  exportReport,
+  MEASURE_LABELS,
+  usePerformanceDashboard,
+  type ClosedSort,
+  type Measure,
+  type PerformanceDashboard,
+} from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { usePageBanner } from "@/stores/page-banner";
 import { AttainmentHero } from "./performance/attainment-hero";
@@ -36,10 +45,13 @@ function progress(d: PerformanceDashboard): string | null {
 /** Sales Performance (UX blue-glass redesign, performance.html): header with the win / loss KPIs, the shared
  *  filter row, then four zones: 1 Target attainment, 2 Win and loss, 3 Attainment by salesperson,
  *  4 Closed deals. Every mark opens its closed deals in the drill-down panel without touching the filters.
- *  `tab`, `sort` and `skip` in the URL drive the tables. */
-export function PerformanceDashboardView() {
-  const { filter, setFilter } = useUrlFilter();
+ *  `tab`, `sort` and `skip` in the URL drive the tables.
+ *  The route fixes `measure` (decision 2026-12-11): Sales Performance books whole deal values at the actual close
+ *  date against Sales targets; Revenue Performance books won revenue rows at their dates against Revenue targets. */
+export function PerformanceDashboardView({ measure }: { measure: Measure }) {
+  const { filter, setFilter } = useMeasureFilter(measure, NO_PEOPLE);
   const data = usePerformanceDashboard(filter);
+  const l0xHint = useL0xHint(measure);
   const banner = usePageBanner();
   const d = data.data;
   const [drill, setDrill] = React.useState<PerfDrill | null>(null);
@@ -73,7 +85,7 @@ export function PerformanceDashboardView() {
   return (
     <main className="min-w-0 flex-1 px-4 pb-10 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1400px]">
-        <PerformanceHeader d={d} meta={meta} updatedAt={data.dataUpdatedAt} selected={drill?.id ?? null} onResult={resultDrill} />
+        <PerformanceHeader measure={MEASURE_LABELS[measure]} d={d} meta={meta} updatedAt={data.dataUpdatedAt} selected={drill?.id ?? null} onResult={resultDrill} />
         <DashboardToolbar
           filter={filter}
           onChange={apply}
@@ -91,7 +103,7 @@ export function PerformanceDashboardView() {
         ) : data.isError || !d ? (
           <QueryErrorState error={data.error} onRetry={() => data.refetch()} />
         ) : (
-          <Body d={d} filter={filter} tab={tab} patch={patch} reset={() => apply({})} drill={drill} toggle={toggle} onResult={resultDrill} />
+          <Body d={d} filter={filter} tab={tab} patch={patch} reset={() => apply({})} drill={drill} toggle={toggle} onResult={resultDrill} l0xHint={l0xHint} />
         )}
       </div>
       <PerfDrillPanel drill={drill} filter={filter} onClose={closeDrill} />
@@ -108,6 +120,7 @@ function Body({
   drill,
   toggle,
   onResult,
+  l0xHint,
 }: {
   d: PerformanceDashboard;
   filter: UrlFilter;
@@ -117,6 +130,7 @@ function Body({
   drill: PerfDrill | null;
   toggle: (d: PerfDrill) => void;
   onResult: (r: "won" | "lost") => void;
+  l0xHint: string;
 }) {
   const k = Object.fromEntries(d.kpis.map((x) => [x.key, x.value])) as Record<string, number | null>;
   const quarter = filter.quarter ? Number(filter.quarter) : 0;
@@ -151,8 +165,8 @@ function Body({
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <ZoneHead title="Target attainment" scope={`${label} · closed won bookings against target`} />
-      <AttainmentHero d={d} className="lg:col-span-6 xl:col-span-4" />
+      <ZoneHead title="Target attainment" scope={`${label} · L0 + L0-X bookings against target`} />
+      <AttainmentHero d={d} l0xHint={l0xHint} className="lg:col-span-6 xl:col-span-4" />
       <PerfProgressCard d={d} className="lg:col-span-6 xl:col-span-3" />
       <BookingsByQuarter
         d={d}
@@ -224,8 +238,9 @@ function Body({
 
       <p className="col-span-full text-xs text-ink-muted">
         {d.target_note} Without a target for the exact filters, the target rolls up from the reporting branches, salespeople or regions
-        underneath. Expected by today = each quarter&apos;s target × the share of that quarter elapsed. Win rate = won ÷ (won +
-        lost); by value uses Closed Won and Closed Lost value.
+        underneath. Bookings are shown as L0 (Closed Won) and L0-X ({l0xHint.replace(/\.$/, "")}); attainment uses L0 + L0-X. Expected by
+        today = each quarter&apos;s target × the share of that quarter elapsed. Win rate = won ÷ (won + lost); by value
+        uses Closed Won and Closed Lost value.
       </p>
     </div>
   );

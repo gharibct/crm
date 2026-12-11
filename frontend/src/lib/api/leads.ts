@@ -24,6 +24,8 @@ export type Lead = {
   account_name: string;
   account_status: string;
   sub_stage_id: string;
+  /** Its stage flow (decision 2026-12-11); the server fills the default for older records. */
+  flow_id: string | null;
   sub_stage_name: string;
   stage_color: string;
   stage_effective_date: string;
@@ -76,6 +78,7 @@ export type LeadPayload = {
   name: string;
   account_id: string;
   sub_stage_id: string;
+  flow_id?: string | null;
   owner_id?: string | null;
   geography_id?: string | null;
   region_id?: string | null;
@@ -110,6 +113,8 @@ export type ConvertFirstLine = {
 
 export type ConvertPayload = {
   sub_stage_id: string;
+  /** The opportunity's stage flow; default: the default opportunity flow. */
+  flow_id?: string | null;
   name?: string | null;
   first_line: ConvertFirstLine;
   expected_close_date: string; // required: it dates the system revenue row (decision 2026-12-02)
@@ -211,7 +216,7 @@ export const useUpdateLead = () =>
   useInvalidating(({ id, ...p }: { id: string } & Partial<LeadPayload> & { owner_change_reason?: string; owner_effective_date?: string }) =>
     api.patch<Lead>(`/leads/${id}`, p));
 export const useLeadTransition = () =>
-  useInvalidating(({ id, ...p }: { id: string; sub_stage_id: string; effective_date: string; remarks?: string | null }) =>
+  useInvalidating(({ id, ...p }: { id: string; sub_stage_id: string; flow_id?: string | null; effective_date: string; remarks?: string | null }) =>
     api.post<Lead>(`/leads/${id}/transition`, p)
   );
 export const useDisqualifyLead = () =>

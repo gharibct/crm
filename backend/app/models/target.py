@@ -9,30 +9,29 @@ from app.core.db import Base
 from app.models.mixins import TimestampColumns, UUIDPrimaryKey
 
 
-def _unique_per_month(column: str) -> Index:
+def _unique_per_month(column: str, name: str) -> Index:
     where = text(f"{column} IS NOT NULL")
-    return Index(f"uq_targets_{column.removesuffix('_id')}", "fy_id", "month", column, unique=True,
+    return Index(f"uq_targets_type_{name}", "target_type", "fy_id", "month", column, unique=True,
                  sqlite_where=where, postgresql_where=where)
 
 
 class Target(Base, UUIDPrimaryKey, TimestampColumns):
-    """One FY + month booking target for exactly one dimension value (`dimension` says which
-    column holds it). Targets of different dimensions are independent and never summed; one
-    target per value per month. A quarter's target is the sum of its three months (decision 2026-11-23)."""
+    """One FY + month target of one type (Measure: sales or revenue, decision 2026-12-11) for exactly one dimension
+    value (`dimension` says which column holds it). Targets of different dimensions are independent and never summed;
+    one target per type per value per month. A quarter's target is the sum of its three months (decision 2026-11-23)."""
 
     __tablename__ = "targets"
     __table_args__ = (
-        _unique_per_month("geography_id"),
-        _unique_per_month("region_id"),
-        _unique_per_month("salesperson_id"),
-        Index("uq_targets_class_value", "fy_id", "month", "classification_value_id", unique=True,
-              sqlite_where=text("classification_value_id IS NOT NULL"),
-              postgresql_where=text("classification_value_id IS NOT NULL")),
+        _unique_per_month("geography_id", "geography"),
+        _unique_per_month("region_id", "region"),
+        _unique_per_month("salesperson_id", "salesperson"),
+        _unique_per_month("classification_value_id", "class_value"),
     )
 
     code: Mapped[str] = mapped_column(unique=True)
     fy_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("financial_years.id"))
     month: Mapped[int]  # 1..12, month of the financial year (1 = the FY's first month)
+    target_type: Mapped[str] = mapped_column(default="revenue")  # schemas.enums.Measure
     dimension: Mapped[str]  # TargetDimension
     geography_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("geographies.id"))
     region_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("regions.id"))

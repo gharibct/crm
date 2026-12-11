@@ -25,6 +25,10 @@ async def _account(c, **body):
     return resp.json()
 
 
+def _uae(ids) -> dict:
+    return {"geography_id": str(ids["geo:ME"]), "region_id": str(ids["reg:UAE"])}
+
+
 async def test_new_account_is_fresh_prospect_and_active(seller, seeded_db):
     acc = await _account(seller)
     assert acc["code"].startswith("ACC-") and acc["account_status"] == "Fresh"
@@ -70,7 +74,7 @@ async def test_duplicate_detection_before_creation(seller, seeded_db):
 
 
 async def test_status_change_only_switches_approved_and_inactive(seller, manager, seeded_db):
-    acc = await _account(seller)
+    acc = await _account(seller, **_uae(seeded_db))
     url = f"{API}/accounts/{acc['id']}/status"
     assert (await seller.post(url, json={"status": "Inactive"})).status_code == 403
     # A Fresh account is approved through the workflow, not Change status.
@@ -86,7 +90,7 @@ async def test_status_change_only_switches_approved_and_inactive(seller, manager
 
 
 async def test_approval_workflow_submit_send_back_resubmit_approve(seller, seller2, manager, seeded_db):
-    acc = await _account(seller)
+    acc = await _account(seller, **_uae(seeded_db))
     base = f"{API}/accounts/{acc['id']}"
     # Only someone who can edit it sends it; approvers can't act on a Fresh account.
     assert (await seller2.post(f"{base}/submit")).status_code == 403

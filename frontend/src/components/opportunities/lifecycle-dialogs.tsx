@@ -9,11 +9,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { FlowSelect } from "@/components/sales/flow-select";
 import { StagePicker } from "@/components/sales/stage-picker";
 import { ClosedWonLines, dispositionPayload, emptyDispositions } from "@/components/opportunities/closed-won-lines";
 import { ClosedWonPo, poContractErrors, type PoContractErrors } from "@/components/opportunities/closed-won-po";
 import { ApiError } from "@/lib/api/client";
-import { lookupsOf, requiredFields, stageById, stagesOf, todayIso, useConfig } from "@/lib/api/config";
+import { flowName, flowOf, lookupsOf, requiredFields, stageById, stagesOf, todayIso, useConfig } from "@/lib/api/config";
 import { useHold, useLineItems, useResume, useSplit, useTransition, type Opportunity } from "@/lib/api/opportunities";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { usePageBanner } from "@/stores/page-banner";
@@ -79,6 +80,10 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
   const callbacks = useSubmit();
   const preset = stageById(cfg, presetStage);
   const [stageId, setStageId] = React.useState(preset?.id ?? "");
+  // Its stage flow; picking another switches flow with the move (decision 2026-12-11).
+  const currentFlow = flowOf(cfg, "Opportunity", si.flow_id);
+  const [flowId, setFlowId] = React.useState<string | null>(currentFlow);
+  const switching = !!flowId && flowId !== currentFlow;
   const [effective, setEffective] = React.useState(todayIso());
   const [remarks, setRemarks] = React.useState("");
   const [closeDate, setCloseDate] = React.useState(si.expected_close_date ?? "");
@@ -98,10 +103,10 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
   const settleLines = target?.stage_type === "won" && activeLines.length > 1;
   // Moving to an earlier stage is allowed (no justification needed); the history marks it. An opportunity never goes
   // back to a lead (decision 2026-11-27).
-  const backward = !!target && target.sort_order < (stageById(cfg, si.sub_stage_id)?.sort_order ?? 0);
-  const required = stageId ? requiredFields(cfg, stageId) : new Set<string>();
+  const backward = !switching && !!target && target.sort_order < (stageById(cfg, si.sub_stage_id)?.sort_order ?? 0);
+  const required = stageId ? requiredFields(cfg, stageId, flowId) : new Set<string>();
   const closing = target && target.stage_type !== "open";
-  const all = stagesOf(cfg, "Opportunity");
+  const all = stagesOf(cfg, "Opportunity", { flowId });
   const won = target?.stage_type === "won";
 
   const submit = (e: React.FormEvent) => {
@@ -127,6 +132,7 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
         id: si.id,
         ...(settled ? { line_dispositions: settled.line_dispositions, carry_over: settled.carry_over } : {}),
         sub_stage_id: target.id,
+        ...(switching ? { flow_id: flowId } : {}),
         effective_date: effective,
         remarks: remarks.trim() || null,
         expected_close_date: closeDate || null,
@@ -153,12 +159,27 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
         </DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-2 gap-4 [&>*]:min-w-0">
+        <div className="col-span-2 empty:hidden">
+          <FlowSelect
+            cfg={cfg}
+            status="Opportunity"
+            id="tr-flow"
+            value={flowId}
+            keep={currentFlow}
+            hint={switching ? `Switches from ${flowName(cfg, currentFlow)}: pick a stage of the new flow.` : "Pick another flow to switch to it."}
+            onChange={(f) => {
+              setFlowId(f);
+              setStageId("");
+              setError(null);
+            }}
+          />
+        </div>
         <div className="col-span-2">
           <StagePicker
             name="tr-stage"
             stages={all.filter((s) => s.stage_type === "open")}
-            closing={all.filter((s) => s.stage_type !== "open")}
-            currentId={si.sub_stage_id}
+            closing={switching ? [] : all.filter((s) => s.stage_type !== "open")}
+            currentId={switching ? "" : si.sub_stage_id}
             value={stageId}
             onChange={(id) => {
               setStageId(id);

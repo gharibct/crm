@@ -31,6 +31,7 @@ class OpportunityCreate(_OpportunityFields):
     name: str = NAME
     account_id: UUID
     sub_stage_id: UUID
+    flow_id: UUID | None = None  # its stage flow (decision 2026-12-11); default: the default flow
     owner_id: UUID | None = None  # defaults to the caller
     currency: str = "USD"
     classifications: dict[UUID, UUID | None] = {}
@@ -96,6 +97,8 @@ class DropLineRequest(BaseModel):
 
 class TransitionRequest(BaseModel):
     sub_stage_id: UUID
+    # Switch to this stage flow while open (decision 2026-12-11): `sub_stage_id` must then be one of its stages.
+    flow_id: UUID | None = None
     effective_date: date
     remarks: str | None = None
     probability: int | None = Field(default=None, ge=0, le=100)
@@ -142,6 +145,7 @@ class OpportunityRead(BaseModel):
     lead_id: UUID | None = None
     lead_code: str = ""
     sub_stage_id: UUID
+    flow_id: UUID | None = None  # None: the default flow
     sub_stage_name: str = ""
     stage_type: StageType = StageType.OPEN
     stage_color: str = ""

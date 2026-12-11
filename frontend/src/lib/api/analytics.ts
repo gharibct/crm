@@ -18,6 +18,8 @@ export type Bucket = {
   color: string | null;
   probability?: number | null;
   funnel_code?: string | null;
+  /** Won buckets: the L0-X part of value (L0 = value - value_l0x). */
+  value_l0x?: number;
   drill: Record<string, string>;
 };
 
@@ -69,7 +71,9 @@ export type QuarterForecast = {
   end: string;
   is_past: boolean;
   is_current: boolean;
+  /** L0 + L0-X booked in the quarter; won_l0x is its L0-X part. */
   won: number;
+  won_l0x: number;
   commit: number;
   best_case: number;
   pipeline: number;
@@ -131,6 +135,7 @@ export type AttainmentRow = {
   sub: string;
   target: number | null;
   booked: number;
+  booked_l0x: number;
   won: number;
   lost: number;
   win_rate: number | null;
@@ -150,6 +155,8 @@ export type ClosedRow = {
   outcome: ClosedOutcome;
   loss_reason: string | null;
   value: number;
+  /** Won rows: L0 or L0-X as booked in the period. */
+  funnel_code: string | null;
   actual_close_date: string | null;
 };
 
@@ -173,6 +180,8 @@ export type PerformanceDashboard = {
   period_end: string;
   target_note: string;
   target_basis: TargetBasis;
+  /** The L0-X part of the booked KPI. */
+  booked_l0x: number;
   elapsed_pct: number;
   days_remaining: number;
   expected_to_date: number | null;
@@ -225,7 +234,14 @@ export const DASH_KEYS = [
   "region_id",
   "cls",
   "close", // Pipeline only: older | none | all instead of the year / quarter
+  "measure", // fixed by the page: Sales Analysis or Revenue Analysis
 ] as const;
+
+/** What a dashboard counts (backend Measure, decision 2026-12-11): the whole opportunity value at its close dates
+ *  (sales) or the revenue rows at their revenue dates (revenue). Also a Sales Target's type. */
+export type Measure = "sales" | "revenue";
+
+export const MEASURE_LABELS: Record<Measure, string> = { sales: "Sales", revenue: "Revenue" };
 
 /** Pipeline Fiscal year list's choices beyond a year (backend CloseScope), as on the Opportunities list. */
 export type CloseScope = "older" | "none" | "all";

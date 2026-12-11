@@ -33,6 +33,7 @@ from app.models.opportunity import Opportunity, OpportunityContributor
 from app.models.ownership import OwnershipPeriod
 from app.models.users import User
 from app.schemas.enums import OwnedEntity, StageType
+from app.services import accounts as account_svc
 from app.services import leads as lead_svc
 from app.services import notifications as notify_svc
 from app.services import opportunities as opp_svc
@@ -169,11 +170,12 @@ async def blocker(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, entity: O
     """Why the caller may not transfer this record (any new owner), or None. The same rules as editing it."""
     forbidden = status.HTTP_403_FORBIDDEN
     if entity == OwnedEntity.ACCOUNT:
-        if not scope.can("account.approve"):
-            return Blocked("FORBIDDEN", "Your role cannot transfer account ownership.", forbidden)
-        if not (scope.can("account.edit_all") or (scope.can("account.edit") and scope.can_manage_owner(record.owner_id))):
-            return Blocked("FORBIDDEN", "Only the owner's reporting managers or sales leadership can change this account.",
+        # Account ownership belongs to the account approvers of its region (decision 2026-12-11).
+        if not (await account_svc.load_approvers(db)).may(scope, record.region_id):
+            return Blocked("FORBIDDEN", "Only the account approvers of this account's region transfer its ownership.",
                            forbidden)
+        if not scope.can("account.edit"):
+            return Blocked("FORBIDDEN", "Your role cannot edit accounts.", forbidden)
         return None
     label = entity.value
     if not scope.can(f"{label}.reassign"):

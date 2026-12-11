@@ -71,6 +71,10 @@ export type Account = {
   /** Review A6: an Active contact holds a key Contact Role. */
   has_key_contact: boolean;
   can_edit: boolean;
+  /** An account approver of its region (decision 2026-12-11): approve / send back, owner, Strategic, status. */
+  can_approve: boolean;
+  /** That approver created it and it isn't approved yet: Approve without sending it first. */
+  can_approve_directly: boolean;
   /** Approval workflow: when it was last sent for approval, and the reviewer's last remark. */
   submitted_at: string | null;
   review_remarks: string | null;
@@ -194,6 +198,12 @@ export const fetchAccounts = (search: string, limit = 25, selectable = false) =>
   return api.get<Page<Account>>(`/accounts?${p.toString()}`);
 };
 export const fetchAccount = (id: string) => api.get<Account>(`/accounts/${id}`);
+
+/** Where the caller is an account approver: the new-account form enables Owner and Strategic for those regions. */
+export type AccountApprovalRegions = { region_ids: string[]; without_region: boolean };
+export function useAccountApprovalRegions() {
+  return useQuery({ queryKey: [...KEY, "approval-regions"], queryFn: () => api.get<AccountApprovalRegions>("/accounts/approval-regions") });
+}
 
 export function useAccount(id: string) {
   return useQuery({ queryKey: [...KEY, "one", id], queryFn: () => fetchAccount(id), enabled: !!id });

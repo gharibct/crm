@@ -11,7 +11,8 @@ class HomeQuarter(BaseModel):
 
     label: str
     scope_label: str  # "your quota" | "<team> team" | "company"
-    won: float
+    won: float  # L0 + L0-X
+    won_l0x: float = 0  # the L0-X part of won (shown apart, decision 2026-12-11)
     commit: float
     best_case: float
     pipeline: float
@@ -139,7 +140,8 @@ class HomePersonRow(BaseModel):
     key: str
     label: str
     target: float | None
-    won: float
+    won: float  # L0 + L0-X
+    won_l0x: float = 0  # the L0-X part of won
     commit: float
     attainment: float | None  # won / target
     coverage: float | None

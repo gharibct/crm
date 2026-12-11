@@ -3,6 +3,7 @@ import type * as React from "react";
 import { Money } from "@/components/shared/money";
 import type { PerformanceDashboard } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
+import { LEVEL_HINT } from "@/lib/funnel-levels";
 import { cn } from "@/lib/utils";
 import { Def, Swatch } from "@/components/shared/glass-kit";
 
@@ -29,9 +30,12 @@ export function periodStats(d: PerformanceDashboard) {
   };
 }
 
-/** Zone 1, tinted card: Closed Won bookings against target, with the expected-by-today marker. Static. */
-export function AttainmentHero({ d, className }: { d: PerformanceDashboard; className?: string }) {
+/** Zone 1, tinted card: L0 + L0-X bookings against target (bar split L0 / L0-X), with the expected-by-today
+ *  marker. Static. */
+export function AttainmentHero({ d, l0xHint, className }: { d: PerformanceDashboard; l0xHint: string; className?: string }) {
   const P = periodStats(d);
+  const l0x = d.booked_l0x;
+  const l0 = P.booked - l0x;
   const label = d.period_label;
   const max = P.target != null ? Math.max(P.target, P.booked) * 1.04 || 1 : P.booked || 1;
   const w = (v: number) => `${((v / max) * 100).toFixed(2)}%`;
@@ -71,7 +75,7 @@ export function AttainmentHero({ d, className }: { d: PerformanceDashboard; clas
         <h2 id="at-h" className="text-md font-semibold text-ink">
           {label} attainment
         </h2>
-        <p className="mt-1 text-xs text-ink-muted">Closed won bookings, compared with target</p>
+        <p className="mt-1 text-xs text-ink-muted">L0 + L0-X bookings, compared with target</p>
       </div>
       <div className="text-display font-normal tracking-[-.03em] text-ink">
         <Money amount={P.booked} />
@@ -92,8 +96,11 @@ export function AttainmentHero({ d, className }: { d: PerformanceDashboard; clas
         className="relative mt-auto pt-[34px]"
       >
         <div className="flex h-11 overflow-hidden rounded-tile bg-bar-track">
-          {P.booked ? (
-            <i title={`Booked: ${formatMoney(P.booked)}`} className="block h-full bg-forecast-won transition-[width] duration-500" style={{ width: w(P.booked) }} />
+          {l0 ? (
+            <i title={`L0: ${formatMoney(l0)}`} className="block h-full bg-forecast-won transition-[width] duration-500" style={{ width: w(l0) }} />
+          ) : null}
+          {l0x ? (
+            <i title={`L0-X: ${formatMoney(l0x)}`} className="block h-full bg-forecast-won-x transition-[width] duration-500" style={{ width: w(l0x) }} />
           ) : null}
         </div>
         {showExp ? (
@@ -111,7 +118,8 @@ export function AttainmentHero({ d, className }: { d: PerformanceDashboard; clas
       </div>
 
       <div className="mt-[18px] grid grid-cols-2 gap-x-4 gap-y-3.5">
-        <Legend mark={<Swatch className="bg-forecast-won" />} label="Booked" value={formatMoney(P.booked)} />
+        <Legend mark={<Swatch className="bg-forecast-won" />} label={<Def tip={LEVEL_HINT.L0}>L0</Def>} value={formatMoney(l0)} />
+        <Legend mark={<Swatch className="bg-forecast-won-x" />} label={<Def tip={l0xHint}>L0-X</Def>} value={formatMoney(l0x)} />
         {P.expected != null ? (
           <Legend
             mark={<i aria-hidden className="h-3 w-0 justify-self-center border-l-2 border-dashed border-chart-step" />}

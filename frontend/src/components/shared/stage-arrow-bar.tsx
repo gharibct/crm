@@ -71,12 +71,12 @@ export function StageArrowBar({
   );
 }
 
-/** The arrows for an opportunity: the active sub-stages of its Main Status in their
+/** The arrows for an opportunity: the active sub-stages of its stage flow (`flowId`, null = the default) in their
  *  configured order. Opportunity ends in one closed slot: Closed Won while open, or
  *  whichever closed stage the record is in (Closed Won – Extension, Closed Lost). */
-export function stageArrowsFor(cfg: ConfigBundle | undefined, current: SubStage | undefined): StageArrow[] {
+export function stageArrowsFor(cfg: ConfigBundle | undefined, current: SubStage | undefined, flowId: string | null): StageArrow[] {
   if (!cfg || !current) return [];
-  const all = stagesOf(cfg, current.main_status, { includeInactive: true })
+  const all = stagesOf(cfg, current.main_status, { includeInactive: true, flowId })
     .filter((s) => s.is_active || s.id === current.id)
     .sort((a, b) => a.sort_order - b.sort_order);
   const open = all.filter((s) => s.stage_type === "open");

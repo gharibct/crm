@@ -13,7 +13,9 @@ export type Geography = {
   description: string | null;
   is_active: boolean;
 };
-export type Region = Geography & { geography_id: string };
+/** A region's account approver (decision 2026-12-11): approves and manages the region's accounts. */
+export type RegionApprover = { user_id: string; full_name: string; is_active: boolean };
+export type Region = Geography & { geography_id: string; approvers: RegionApprover[] };
 export type ClassificationValue = {
   id: string;
   classification_id: string;
@@ -68,7 +70,7 @@ export const useSaveGeography = () =>
     id ? api.patch(`/sales-structure/geographies/${id}`, p) : api.post("/sales-structure/geographies", p)
   );
 export const useSaveRegion = () =>
-  useStructureMutation(({ id, ...p }: { id?: string } & Partial<GeoPayload & { geography_id: string }>) =>
+  useStructureMutation(({ id, ...p }: { id?: string } & Partial<GeoPayload & { geography_id: string; approver_ids: string[] }>) =>
     id ? api.patch(`/sales-structure/regions/${id}`, p) : api.post("/sales-structure/regions", p)
   );
 export const useSaveClassification = () =>

@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { History, Pencil, Plus } from "lucide-react";
+import { History, Pencil, Plus, X } from "lucide-react";
 
 import { ExportButton } from "@/components/forms/export-button";
 import { Field } from "@/components/forms/form-primitives";
+import { ResourcePicker } from "@/components/forms/resource-picker";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { Section } from "@/components/forms/form-section";
 import { HistoryPanel } from "@/components/shared/history-panel";
@@ -26,10 +27,12 @@ import {
   type ClassificationLevel,
   type Geography,
   type Region,
+  type RegionApprover,
   type SalesStructure,
 } from "@/lib/api/sales-structure";
 import { ClassificationPanel } from "./classification-panel";
 import { FormDrawer, useDrawerSave } from "@/components/forms/form-drawer";
+import { useUsersByIds } from "@/lib/api/users";
 import { useCan } from "@/stores/session";
 
 type Tab = "geographies" | "regions" | "classifications";
@@ -94,6 +97,7 @@ export function SalesStructureView() {
               columns={[
                 { header: "Code", value: (r: Region) => r.code },
                 { header: "Region", value: (r) => r.name },
+                { header: "Account approvers", value: (r) => approverNames(r) },
                 { header: "Geography", value: (r) => s.geographies.find((g) => g.id === r.geography_id)?.name },
                 { header: "Status", value: (r) => (r.is_active ? "Active" : "Inactive") },
               ]}
@@ -116,8 +120,8 @@ export function SalesStructureView() {
       ) : null}
       {tab === "regions" ? (
         <Table
-          head={["Code", "Region", "Geography", "Status"]}
-          rows={s.regions.filter(shown).map((r) => ({ id: r.id, cells: [r.code, r.name, s.geographies.find((g) => g.id === r.geography_id)?.name ?? "—", <StatusBadge key="s" value={r.is_active ? "Active" : "Inactive"} />], edit: () => setEditing({ kind: "region", row: r }), history: () => setHistoryOf({ type: "region", id: r.id, label: r.name }) }))}
+          head={["Code", "Region", "Geography", "Account approvers", "Status"]}
+          rows={s.regions.filter(shown).map((r) => ({ id: r.id, cells: [r.code, r.name, s.geographies.find((g) => g.id === r.geography_id)?.name ?? "—", approverNames(r) || "None: Administrator approves", <StatusBadge key="s" value={r.is_active ? "Active" : "Inactive"} />], edit: () => setEditing({ kind: "region", row: r }), history: () => setHistoryOf({ type: "region", id: r.id, label: r.name }) }))}
           admin={admin}
         />
       ) : null}
@@ -138,8 +142,10 @@ export function SalesStructureView() {
   );
 }
 
+const approverNames = (r: Region) => r.approvers.map((a) => (a.is_active ? a.full_name : `${a.full_name} (inactive)`)).join(", ");
+
 const regionNames = (s: SalesStructure, geographyId: string) =>
-  s.regions.filter((r) => r.geography_id === geographyId).map((r) => r.name).join(", ");
+  s.regions.filter((r) => r.geography_id === geographyId && r.is_active).map((r) => r.name).join(", ");
 
 function Table({ head, rows, admin }: { head: string[]; rows: { id: string; cells: React.ReactNode[]; edit: () => void; history: () => void }[]; admin: boolean }) {
   return (
@@ -178,11 +184,18 @@ function GeoDrawer({ kind, row, structure, onClose }: { kind: "geography" | "reg
     code: row?.code ?? "", name: row?.name ?? "", description: row?.description ?? "",
     is_active: row?.is_active ?? true, geography_id: (row as Region | null)?.geography_id ?? structure.geographies[0]?.id ?? "",
   });
+  // Account approvers of the region (decision 2026-12-11): any active user, one or more; none = Administrator.
+  const [approvers, setApprovers] = React.useState<RegionApprover[]>((row as Region | null)?.approvers ?? []);
+  const [adding, setAdding] = React.useState<string | null>(null);
+  const addApprover = (id: string | null) => {
+    setAdding(null);
+    if (id && !approvers.some((a) => a.user_id === id)) setApprovers([...approvers, { user_id: id, full_name: "", is_active: true }]);
+  };
   const label = kind === "geography" ? "Geography" : "Region";
   const submit = () => {
     const base = { id: row?.id, code: d.code, name: d.name, description: d.description || null, is_active: d.is_active };
     if (kind === "geography") saveGeo.mutate(base, callbacks(onClose, "Geography saved."));
-    else saveRegion.mutate({ ...base, geography_id: d.geography_id }, callbacks(onClose, "Region saved."));
+    else saveRegion.mutate({ ...base, geography_id: d.geography_id, approver_ids: approvers.map((a) => a.user_id) }, callbacks(onClose, "Region saved."));
   };
   return (
     <FormDrawer title={row ? `Edit ${row.name}` : `New ${label.toLowerCase()}`} description="Changes are audited." onClose={onClose} pending={saveGeo.isPending || saveRegion.isPending} onSubmit={submit}>
@@ -199,8 +212,38 @@ function GeoDrawer({ kind, row, structure, onClose }: { kind: "geography" | "reg
         <Field label="Status"><label className="flex h-11 items-center gap-2 text-sm"><Checkbox checked={d.is_active} onCheckedChange={(v) => setD({ ...d, is_active: v === true })} /> Active</label></Field>
         <Field label="Description" htmlFor="geo-desc" className="col-span-2"><Input id="geo-desc" className="h-11" value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} /></Field>
       </Section>
+      {kind === "region" ? (
+        <Section title="Account approvers" note="They approve, send back and manage this region's accounts. With none, an Administrator approves.">
+          <Field label="Add an approver" className="col-span-2">
+            <ResourcePicker value={adding} onChange={addApprover} placeholder="Search people…" />
+          </Field>
+          <div className="col-span-2 flex flex-wrap gap-1.5">
+            {approvers.length === 0 ? <p className="text-sm text-ink-muted">No approvers.</p> : null}
+            {approvers.map((a) => (
+              <span key={a.user_id} className="inline-flex items-center gap-1 rounded-full bg-brand-soft py-1 pr-1 pl-2.5 text-xs font-medium text-brand">
+                <ApproverName approver={a} />
+                <button
+                  type="button"
+                  aria-label="Remove approver"
+                  className="grid size-5 place-items-center rounded-full hover:bg-brand-wash"
+                  onClick={() => setApprovers(approvers.filter((x) => x.user_id !== a.user_id))}
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        </Section>
+      ) : null}
     </FormDrawer>
   );
+}
+
+/** A just-added approver has no name yet: look it up. */
+function ApproverName({ approver: a }: { approver: RegionApprover }) {
+  const users = useUsersByIds(a.full_name ? [] : [a.user_id]);
+  const name = a.full_name || users.data?.[0]?.full_name || "…";
+  return <>{a.is_active ? name : `${name} (inactive)`}</>;
 }
 
 function ClassificationDrawer({ row, structure, onClose }: { row: Classification | null; structure: SalesStructure; onClose: () => void }) {

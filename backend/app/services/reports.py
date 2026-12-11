@@ -17,7 +17,7 @@ from app.models.opportunity import Opportunity
 from app.models.order import CustomerOrder
 from app.models.target import Target
 from app.schemas.analytics import Kpi, ReportColumn, ReportInfo, ReportResult
-from app.schemas.enums import LeadStatus, OpportunityState, StageType
+from app.schemas.enums import LeadStatus, Measure, OpportunityState, StageType
 from app.services import analytics as an
 from app.services import leads as lead_svc
 from app.services import opportunities as opp_svc
@@ -45,8 +45,8 @@ CATALOGUE: list[ReportInfo] = [
     ReportInfo(id="quarterly-forecast", group="Pipeline & Forecast", title="Quarterly Sales Forecast",
                description="Open revenue by quarter of its revenue date: opportunity count, gross and weighted value."),
     ReportInfo(id="closed-won", group="Performance", title="Closed Won Bookings",
-               description="Won Opportunities booked in the period: L0 (revenue of the close year, at the actual close "
-                           "date) and L0-X (revenue of later financial years, at its revenue date)."),
+               description="Won Opportunities booked in the period, each tagged L0 or L0-X (Sales: L0-X = Closed "
+                           "Won – Extension deals; Revenue: per the L0-X setting)."),
     ReportInfo(id="closed-lost", group="Performance", title="Closed Lost Analysis",
                description="Lost Opportunities with value, loss reason, owner and reporting manager."),
     ReportInfo(id="target-achievement", group="Targets", title="Sales Target vs Achievement",
@@ -127,16 +127,19 @@ def _cap(rows: list) -> tuple[list, bool]:
 
 
 def _perf_row(label: str, won: list[an.Row], lost: list[an.Row], target: float | None, drill: dict) -> dict:
-    booked = an._sum(won)
+    booked, l0x = an._sum(won), an._l0x(won)
     return {
-        "name": label, "bookings": booked, "target": target, "achievement_pct": an.pct(booked, target),
+        "name": label, "l0": booked - l0x, "l0x": l0x, "bookings": booked, "target": target,
+        "achievement_pct": an.pct(booked, target),
         "variance": booked - target if target is not None else None,
         "won": sum(1 for r in won if r.new_win), "lost": len(lost),  # an L0-X year is not a new win
         "_drill": drill,
     }
 
 
-_PERF_COLS = _cols(("name", "Name", "text"), ("bookings", "Bookings", "money"), ("target", "Target", "money"),
+# Bookings shown as L0, L0-X and their total (decision 2026-12-11); achievement uses the total.
+_PERF_COLS = _cols(("name", "Name", "text"), ("l0", "L0", "money"), ("l0x", "L0-X", "money"),
+                   ("bookings", "Total Bookings", "money"), ("target", "Target", "money"),
                    ("achievement_pct", "Achievement %", "pct"), ("variance", "Variance", "money"),
                    ("won", "Won", "count"), ("lost", "Lost", "count"))
 
@@ -209,12 +212,13 @@ async def run(
         case "quarterly-forecast":
             rows = await an.pipeline_rows(db, cfg, scope, f)
             buckets = an.forecast_buckets(rows, quarters, f)
-            no_date = [r for r in rows if not r.scheduled]  # no revenue rows (decision 2026-12-02)
+            no_date = [r for r in rows if not r.scheduled]  # no revenue rows / no expected close date, per measure
             data = [{"quarter": b.label, "count": b.count, "gross": b.value, "weighted": b.weighted, "_drill": b.drill} for b in buckets]
-            return result(_cols(("quarter", "Revenue Quarter", "text"), ("count", "Opportunities", "count"),
+            quarter_label = "Close Quarter" if f.measure == Measure.SALES else "Revenue Quarter"
+            return result(_cols(("quarter", quarter_label, "text"), ("count", "Opportunities", "count"),
                                 ("gross", "Gross Value", "money"), ("weighted", "Weighted Value", "money")), data,
                           [Kpi(key="none", label="Not scheduled (excluded)", value=len(no_date), kind="count",
-                               drill=f.drill(state="active", not_scheduled="true"))])
+                               drill=f.drill(state="active", **f.unscheduled_drill()))])
 
         case "closed-won" | "closed-lost":
             won = report_id == "closed-won"
@@ -224,17 +228,20 @@ async def run(
             data, truncated = _cap(await _opportunity_rows(db, cfg, rows))
             cols = [*base_cols, ("value", "Booking Value" if won else "Value", "money"), ("actual_close", "Actual Close", "date")]
             if won:
-                cols.insert(len(base_cols), ("funnel", "Funnel", "text"))  # L0 / L0-X part booked in the period
+                cols.insert(len(base_cols), ("funnel", "Funnel", "text"))  # L0 / L0-X of what is booked in the period
             if not won:
                 cols.append(("loss_reason", "Loss Reason", "text"))
             return result(_cols(*cols), data,
                           [Kpi(key="count", label="Won" if won else "Lost", kind="count",
                                value=sum(1 for r in rows if r.new_win) if won else len(rows)),
-                           Kpi(key="value", label="Booking Value" if won else "Lost Value", value=an._sum(rows))],
+                           Kpi(key="value", label="Booking Value" if won else "Lost Value", value=an._sum(rows)),
+                           *([Kpi(key="l0", label="L0", value=an._sum(rows) - an._l0x(rows)),
+                              Kpi(key="l0x", label="L0-X", value=an._l0x(rows))] if won else [])],
                           truncated=truncated)
 
         case "target-achievement":
-            stmt = select(Target).where(Target.fy_id == UUID(quarters[0].key.split("|")[0]))
+            stmt = select(Target).where(Target.fy_id == UUID(quarters[0].key.split("|")[0]),
+                                        Target.target_type == f.measure.value)
             if f.quarter:  # targets are monthly: the quarter's three months
                 stmt = stmt.where(Target.month.between(3 * f.quarter - 2, 3 * f.quarter))
             # Targets are single-dimension: a filter narrows the list to that value's own targets.
@@ -249,17 +256,19 @@ async def run(
             data = [{"code": r.code, "fy": r.fy_label, "quarter": f"Q{r.quarter}", "month": r.period_label,
                      "scope": r.value_label,
                      "dimension": f"{r.classification_name or r.dimension.value.title()}",
-                     "target": r.target_usd, "achievement": r.achievement_usd, "variance": r.variance_usd,
+                     "target": r.target_usd, "l0": r.achievement_usd - r.achievement_l0x_usd,
+                     "l0x": r.achievement_l0x_usd, "achievement": r.achievement_usd, "variance": r.variance_usd,
                      "achievement_pct": r.achievement_pct, "_link": f"/targets?open={r.id}"} for r in reads]
             return result(_cols(("code", "Target ID", "text"), ("fy", "Financial Year", "text"), ("quarter", "Quarter", "text"),
                                 ("month", "Month", "text"), ("dimension", "Dimension", "text"), ("scope", "Value", "text"), ("target", "Target", "money"),
+                                ("l0", "L0", "money"), ("l0x", "L0-X", "money"),
                                 ("achievement", "Achievement", "money"), ("variance", "Variance", "money"),
                                 ("achievement_pct", "Achievement %", "pct")), data,
                           description="Each target is for one dimension value and is compared independently; targets are not totalled.")
 
         case "salesperson-performance" | "manager-performance" | "geo-performance" | "classification-performance":
             closed = await an.closed_rows(db, cfg, scope, f, period)
-            index = await an.target_index(db, cfg, {UUID(quarters[0].key.split("|")[0])})
+            index = await an.target_index(db, cfg, {UUID(quarters[0].key.split("|")[0])}, f.measure)
             slots = an.period_slots(period, quarters)
             won_type, lost_type = StageType.WON.value, StageType.LOST.value
             data: list[dict] = []
@@ -310,7 +319,7 @@ async def run(
                     shares = await opp_lines.line_shares(db, [r.si.id for r in closed], cls)
 
                     def bucket(value_id: UUID) -> list[an.Row]:
-                        return [replace(r, value=r.value * s, weighted=r.weighted * s) for r in closed
+                        return [replace(r, value=r.value * s, weighted=r.weighted * s, l0x=r.l0x * s) for r in closed
                                 if (s := shares.get(r.si.id, {}).get(value_id, 0)) > 0]
                 else:
                     maps = await common.classification_map(db, opp_svc.MODELS, [r.si.id for r in closed])

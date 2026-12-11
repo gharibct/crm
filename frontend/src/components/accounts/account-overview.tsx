@@ -13,7 +13,6 @@ import { lookupsOf, useConfig } from "@/lib/api/config";
 import { useSalesStructure } from "@/lib/api/sales-structure";
 import { formatDayMonYear } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
-import { useCan } from "@/stores/session";
 import { AccountPageForm, type AccountSection } from "./account-page-form";
 
 // The Overview tab (user decision 2026-11-24, replaces review item 11's previews): the account's details as
@@ -108,7 +107,7 @@ function People({ account, canAddContact, onAddContact }: { account: Account; ca
   );
 }
 
-const ASSIGNERS = "an account approver";
+const ASSIGNERS = "an account approver of its region";
 
 /** A read-only card mirroring one section of the account edit page. */
 export function InfoCard({ title, note, edit, children }: { title: string; note?: string; edit?: SectionEdit; children: React.ReactNode }) {
@@ -131,7 +130,7 @@ export function InfoCard({ title, note, edit, children }: { title: string; note?
 // The pencil follows the Edit page's rules: the account's edit reason (waiting for approval, not the owner's branch);
 // ownership and the Strategic flag are an approver's; once approved, the Organisation fields are too.
 function AccountInformation({ a, editReason }: { a: Account; editReason: string | null }) {
-  const privileged = useCan("account.approve");
+  const privileged = a.can_approve; // the region's account approvers (decision 2026-12-11)
   const sections = useSectionEdit<AccountSection>();
   const approvedLocked = !privileged && (a.account_status === "Approved" || a.account_status === "Inactive");
   const approverOnly = `Only ${ASSIGNERS} changes this.`;

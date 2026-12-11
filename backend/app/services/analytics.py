@@ -8,10 +8,10 @@ numbers (docs/REQUIREMENTS.md, Pipeline / Forecast / Performance).
   gets a system revenue row (services/opportunity_delivery.add_system_revenue); a deal without revenue rows is
   "Not scheduled" and counts its estimated value only where the window covers no date.
 - Forecast: pipeline revenue bucketed by the fiscal quarter of its revenue date.
-- Bookings: Closed Won opportunities, split by financial year (decision 2026-12-03, services/bookings.py): L0 = the
-  close year's revenue, booked at the Actual Close Date; L0-X = each later year's revenue, booked at its revenue
-  date. Together they are the opportunity's value (Customer Order values are never added). Won / lost counts and
-  win rates stay on the Actual Close Date.
+- Measures (decision 2026-12-11, DashFilters.measure, services/bookings.py): sales = the whole opportunity value,
+  won at the Actual Close Date and open at the Expected Close Date; revenue = the revenue rows at their revenue
+  dates (open and won alike). Customer Order values are never added. Won / lost counts and win rates stay on the
+  Actual Close Date. Targets are read of the measure's type.
 - Attribution: Salesperson = owner; a reporting manager's branch = the owner is them or one of their reportees.
 - Targets (decision 2026-11-04, resolve_target): the target defined for exactly the selected
   filter combination, else the targets underneath it rolled up (manager = their branch's
@@ -64,6 +64,7 @@ from app.schemas.enums import (
     LeadStatus,
     LineStatus,
     MainStatus,
+    Measure,
     OpportunityState,
     PipelineSort,
     StageType,
@@ -92,6 +93,9 @@ class DashFilters:
     categories: frozenset[ForecastCategory] = frozenset()
     # Pipeline dashboard only: Older / Not set / All dates instead of the year's (or quarter's) close dates.
     close: CloseScope | None = None
+    # Sales (whole value at the close date) or Revenue (revenue rows at their dates), decision 2026-12-11. Fixed by
+    # the page (Sales Analysis / Revenue Analysis); also picks the target type.
+    measure: Measure = Measure.REVENUE
 
     def opportunity_filters(self, **extra) -> si_svc.OpportunityFilters:
         return si_svc.OpportunityFilters(
@@ -110,8 +114,23 @@ class DashFilters:
         # The opportunity list filters by one funnel code; several categories can't be reproduced there.
         if len(self.categories) == 1:
             out["funnel_code"] = _FUNNEL_BY_CATEGORY[next(iter(self.categories))]
+        if "booked_period" in extra:
+            out["measure"] = self.measure.value
         out.update({k: str(v) for k, v in extra.items() if v is not None})
         return out
+
+    def open_period_drill(self, key: str) -> dict[str, str]:
+        """Opportunity-list params for open deals counting in a period: a revenue row dated in it (revenue), or the
+        expected close date in it (sales). `key` may be 'before:<fy id>'."""
+        return {"revenue_period" if self.measure == Measure.REVENUE else "expected_period": key}
+
+    def unscheduled_drill(self) -> dict[str, str]:
+        """Open deals the measure can't date: no revenue rows (revenue), no expected close date (sales)."""
+        return {"not_scheduled" if self.measure == Measure.REVENUE else "no_close_date": "true"}
+
+    def snapshot(self) -> "DashFilters":
+        """No filters, same measure (the Pipeline header snapshot)."""
+        return DashFilters(measure=self.measure)
 
 
 def dash_filter_params(
@@ -125,6 +144,7 @@ def dash_filter_params(
     close: CloseScope | None = Query(
         default=None, description="Pipeline: 'older', 'none' or 'all' expected close dates instead of the year / quarter."
     ),
+    measure: Measure = Query(default=Measure.REVENUE, description="sales: whole value at close dates; revenue: revenue rows."),
 ) -> DashFilters:
     chosen: dict[UUID, UUID] = {}
     for item in cls or []:
@@ -134,7 +154,8 @@ def dash_filter_params(
         except ValueError as exc:
             raise unprocessable("cls must be '<classification id>:<value id>'") from exc
     return DashFilters(fy_id=fy_id, quarter=quarter, owner_id=owner_id, manager_id=manager_id,
-                       geography_id=geography_id, region_id=region_id, classifications=chosen, close=close)
+                       geography_id=geography_id, region_id=region_id, classifications=chosen, close=close,
+                       measure=measure)
 
 
 def resolve_period(cfg: ConfigSnapshot, f: DashFilters) -> tuple[Period, list[Period]]:
@@ -158,14 +179,17 @@ class Row:
     funnel: str | None
     days: int
     stage_color: str | None = None
-    # Open rows (pipeline_rows): the revenue schedule as (revenue date, USD amount), narrowed by a line-level
-    # classification filter; `scheduled` = the deal has revenue rows at all (else it is "Not scheduled").
+    # Open rows (pipeline_rows): where the deal's value falls, as (date, USD amount). Revenue measure: its revenue
+    # rows, narrowed by a line-level classification filter; sales measure: its whole value at the expected close
+    # date. `scheduled` = it has such a date at all (else it is "Not scheduled").
     slices: tuple[tuple[date, float], ...] = ()
     scheduled: bool = False
-    # Won rows (attach_bookings): (booked on, USD, L0 / L0-X), see services/bookings.py.
+    # Won rows (attach_bookings): (booked on, USD, L0 / L0-X) under the measure, see services/bookings.py.
     bookings: tuple[tuple[date, float, str], ...] = ()
-    # False on a won row narrowed to a later year's L0-X revenue (booked_in): it adds value but is not a new win.
+    # False on a won row narrowed to revenue outside its close period (booked_in): it adds value but is not a new win.
     new_win: bool = True
+    # Won rows narrowed by booked_in: the L0-X part of `value` (screens show L0 and L0-X apart, decision 2026-12-11).
+    l0x: float = 0.0
 
     @property
     def category(self) -> ForecastCategory:
@@ -183,14 +207,15 @@ class Row:
         return replace(self, value=value, weighted=value * self.si.probability / 100)
 
     def booked_in(self, period: Period) -> "Row | None":
-        """This closed deal as it counts in `period`: a won deal narrowed to its booking there (value = that L0 or
-        L0-X part, `funnel` = its code), a lost deal when it closed there; else None."""
+        """This closed deal as it counts in `period`: a won deal narrowed to its bookings there (value = what the
+        measure books in it, `funnel` = its code), a lost deal when it closed there; else None."""
         if self.stage_type != StageType.WON.value:
             return self if in_period(self.si.actual_close_date, period) else None
         value, code = booking_svc.in_window(self.bookings, period.start, period.end)
         if code is None:
             return None
-        return replace(self, value=value, weighted=value, funnel=code, new_win=self.closed_in(period))
+        return replace(self, value=value, weighted=value, funnel=code, new_win=self.closed_in(period),
+                       l0x=booking_svc.l0x_in_window(self.bookings, period.start, period.end))
 
     def closed_in(self, period: Period) -> bool:
         """Closed (won or lost) in the period: what deal counts and win rates use."""
@@ -244,17 +269,20 @@ async def fetch(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilt
 
 async def fetch_closed(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: DashFilters,
                        state: OpportunityState = OpportunityState.CLOSED) -> list[Row]:
-    """Closed (or only won) deals in the filters, won ones with their L0 / L0-X bookings attached."""
+    """Closed (or only won) deals in the filters, won ones with their bookings under the measure attached."""
     return await attach_bookings(db, cfg, await fetch(db, cfg, scope, f, state=state), f)
 
 
 async def attach_bookings(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row], f: DashFilters) -> list[Row]:
-    """Each won row's bookings (services/bookings.split) from its revenue slices; other rows are returned as they are."""
+    """Each won row's bookings under the measure (services/bookings.split); other rows are returned as they are."""
     won = [r for r in rows if r.stage_type == StageType.WON.value]
-    with_revenue = {r.si.id: r for r in await attach_revenue(db, cfg, won, f)}
+    if f.measure == Measure.SALES:
+        slices: dict = {r.si.id: () for r in won}
+    else:
+        slices = {r.si.id: r.slices for r in await attach_revenue(db, cfg, won, f)}
     return [
-        replace(r, bookings=booking_svc.split(cfg, r.si.actual_close_date, r.value, list(with_revenue[r.si.id].slices), r.funnel))
-        if r.si.id in with_revenue else r
+        replace(r, bookings=booking_svc.split(cfg, f.measure, r.si.actual_close_date, r.value, list(slices[r.si.id]), r.funnel))
+        if r.si.id in slices else r
         for r in rows
     ]
 
@@ -265,9 +293,19 @@ def booked(rows: list[Row], period: Period) -> list[Row]:
 
 
 async def pipeline_rows(db, cfg, scope, f: DashFilters) -> list[Row]:
-    """Open deals in the filters with their revenue schedule attached (window them with `windowed`)."""
+    """Open deals in the filters with their dated value attached (window them with `windowed`): the revenue schedule
+    (revenue measure) or the whole value at the expected close date (sales measure)."""
     rows = await fetch(db, cfg, scope, f, state=OpportunityState.ACTIVE)
     rows = [r for r in rows if r.category in f.categories] if f.categories else rows
+    return await attach_open(db, cfg, rows, f)
+
+
+async def attach_open(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row], f: DashFilters) -> list[Row]:
+    """Open rows dated under the measure: the whole value at the expected close date (sales), or the revenue rows
+    (revenue, attach_revenue)."""
+    if f.measure == Measure.SALES:
+        return [replace(r, slices=((r.si.expected_close_date, r.value),) if r.si.expected_close_date else (),
+                        scheduled=r.si.expected_close_date is not None) for r in rows]
     return await attach_revenue(db, cfg, rows, f)
 
 
@@ -316,17 +354,21 @@ class CloseWindow:
 
 def close_window(cfg: ConfigSnapshot, f: DashFilters) -> CloseWindow:
     period, _ = resolve_period(cfg, f)  # also fails cleanly when no financial year is configured
+    sales = f.measure == Measure.SALES
     match f.close:
         case CloseScope.ALL:
-            return CloseWindow(lambda d: True, "with any revenue date", {})
+            return CloseWindow(lambda d: True, "with any close date" if sales else "with any revenue date", {})
         case CloseScope.NOT_SET:
-            return CloseWindow(lambda d: d is None, "not scheduled (no revenue rows)", {"not_scheduled": "true"})
+            return CloseWindow(lambda d: d is None, "without an expected close date" if sales
+                               else "not scheduled (no revenue rows)", f.unscheduled_drill())
         case CloseScope.OLDER:
             # Every configured year has its own entry in the list, so Older starts where the earliest one does.
             oldest = min(cfg.financial_years, key=lambda y: y.start_date)
-            return CloseWindow(lambda d: d is not None and d < oldest.start_date, f"with revenue before {oldest.label}",
-                               {"revenue_period": f"before:{oldest.id}"})
-    return CloseWindow(lambda d: in_period(d, period), f"with revenue in {period.label}", {"revenue_period": period.key})
+            return CloseWindow(lambda d: d is not None and d < oldest.start_date,
+                               f"{'closing' if sales else 'with revenue'} before {oldest.label}",
+                               f.open_period_drill(f"before:{oldest.id}"))
+    return CloseWindow(lambda d: in_period(d, period), f"{'closing' if sales else 'with revenue'} in {period.label}",
+                       f.open_period_drill(period.key))
 
 
 async def closed_rows(db, cfg, scope, f: DashFilters, period: Period) -> list[Row]:
@@ -337,6 +379,11 @@ async def closed_rows(db, cfg, scope, f: DashFilters, period: Period) -> list[Ro
 
 def _sum(rows: list[Row], weighted: bool = False) -> float:
     return sum(r.weighted if weighted else r.value for r in rows)
+
+
+def _l0x(rows: list[Row]) -> float:
+    """The L0-X part of booked won rows (Row.booked_in); L0 = _sum - _l0x."""
+    return sum(r.l0x for r in rows)
 
 
 async def deal_rows(db: AsyncSession, cfg: ConfigSnapshot, rows: list[Row]) -> list[DealRow]:
@@ -420,9 +467,9 @@ def geography_buckets(cfg: ConfigSnapshot, rows: list[Row], f: DashFilters, peri
 def forecast_buckets(rows: list[Row], quarters: list[Period], f: DashFilters) -> list[Bucket]:
     out = []
     for p in quarters:
-        hits = windowed(rows, lambda d, p=p: in_period(d, p))  # revenue dated in the quarter
+        hits = windowed(rows, lambda d, p=p: in_period(d, p))  # value dated in the quarter under the measure
         out.append(Bucket(key=p.key, label=p.label, count=len(hits), value=_sum(hits), weighted=_sum(hits, True),
-                          drill=f.drill(state="active", revenue_period=p.key)))
+                          drill=f.drill(state="active", **f.open_period_drill(p.key))))
     return out
 
 
@@ -463,10 +510,10 @@ def quarter_forecasts(
         out.append(QuarterForecast(
             key=p.key, label=p.label, start=p.start.isoformat(), end=p.end.isoformat(),
             is_past=p.end < today, is_current=p.start <= today <= p.end,
-            won=_sum(booked(won_rows, p)),
+            won=_sum(q_won := booked(won_rows, p)), won_l0x=_l0x(q_won),
             commit=by_cat[ForecastCategory.COMMIT], best_case=by_cat[ForecastCategory.BEST_CASE],
             pipeline=by_cat[ForecastCategory.PIPELINE], weighted=_sum(hits, True), count=len(hits), target=target,
-            drill=f.drill(state="active", revenue_period=p.key),
+            drill=f.drill(state="active", **f.open_period_drill(p.key)),
         ))
     return out
 
@@ -479,10 +526,11 @@ def year_forecast(quarters: list[QuarterForecast], fy: Period, target: float | N
     return QuarterForecast(
         key=fy.key, label=fy.label, start=fy.start.isoformat(), end=fy.end.isoformat(),
         is_past=fy.end < today, is_current=fy.start <= today <= fy.end,
-        won=total("won"), commit=total("commit"), best_case=total("best_case"), pipeline=total("pipeline"),
+        won=total("won"), won_l0x=total("won_l0x"), commit=total("commit"), best_case=total("best_case"),
+        pipeline=total("pipeline"),
         # A deal with revenue in several quarters is one deal of the year: the caller counts distinct deals.
         weighted=total("weighted"), count=count, target=target,
-        drill=f.drill(state="active", revenue_period=fy.key),
+        drill=f.drill(state="active", **f.open_period_drill(fy.key)),
     )
 
 
@@ -507,16 +555,16 @@ async def pipeline_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope
     # follows it: Pipeline now and the deals table cover the revenue in the selected period (the quarter, else the
     # year, or Older / Not scheduled / All dates; revenue dates since 2026-12-02). Target & forecast always shows a
     # year (the current one under Older / Not scheduled / All), so it and the quarter chart use every open deal.
-    top = windowed(await pipeline_rows(db, cfg, scope, DashFilters()), lambda d: True)
-    top_drill = _list_drill(DashFilters(), {})
+    top = windowed(await pipeline_rows(db, cfg, scope, f.snapshot()), lambda d: True)
+    top_drill = _list_drill(f.snapshot(), {})
     window = close_window(cfg, f)
     rows = windowed(all_open, window.covers)
     closed = await fetch_closed(db, cfg, scope, f)
     won = [r for r in closed if r.stage_type == StageType.WON.value]
-    won_in_period = booked(won, period)  # L0 + L0-X booked in the period
+    won_in_period = booked(won, period)  # won value the measure books in the period
     lost_in_period = [r for r in closed if r.stage_type == StageType.LOST.value and r.closed_in(period)]
 
-    index = await target_index(db, cfg, {fy_id})
+    index = await target_index(db, cfg, {fy_id}, f.measure)
     basis = resolve_target(index, filter_signature(f), scope, fy_slots(quarters))
     targets = [basis.amount(index, [(fy_id, i)]) for i in range(1, 5)]
     quarter_rows = quarter_forecasts(all_open, won, quarters, f, targets, today)
@@ -552,7 +600,7 @@ async def pipeline_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope
             Kpi(key="forecast", label="Quarterly Forecast", value=kpi_q.weighted, hint=forecast_q.label, drill=kpi_q.drill),
             Kpi(key="over90", label="Open Over 90 Days", kind="count",
                 value=sum(1 for r in top if si_svc.days_open(r.si, today) > si_svc.LONG_OPEN_DAYS),
-                drill=_list_drill(DashFilters(), {}, long_open="true")),
+                drill=_list_drill(f.snapshot(), {}, long_open="true")),
             Kpi(key="avg_deal", label="Average Deal Size", value=_sum(top) / len(top) if top else None,
                 drill=top_drill),
             Kpi(key="largest", label="Largest Opportunity", value=max((r.value for r in top), default=None),
@@ -567,7 +615,7 @@ async def pipeline_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope
         funnel=funnel, funnel_codes=codes,
         closed=[
             Bucket(key="won", label="Closed Won", count=len(won_in_period), value=_sum(won_in_period),
-                   drill=f.drill(state="won", booked_period=period.key)),
+                   value_l0x=_l0x(won_in_period), drill=f.drill(state="won", booked_period=period.key)),
             Bucket(key="lost", label="Closed Lost", count=len(lost_in_period), value=_sum(lost_in_period),
                    drill=f.drill(state="lost", closed_period=period.key)),
         ],
@@ -577,11 +625,12 @@ async def pipeline_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope
         by_category=category_buckets(rows, f, window.drill),
         by_geography=geography_buckets(cfg, rows, f, window.drill),
         ageing=ageing_buckets(rows, f, window.drill),
-        outside_fy=Bucket(key="outside", label="Revenue outside the financial year", count=len(outside),
+        outside_fy=Bucket(key="outside", label=("Closing" if f.measure == Measure.SALES else "Revenue")
+                          + " outside the financial year", count=len(outside),
                           value=_sum(outside), weighted=_sum(outside, True)),
         no_close_date=Bucket(key="none", label="Not scheduled", count=len(no_date), value=_sum(no_date),
                              weighted=_sum(no_date, True),
-                             drill=f.drill(state="active", not_scheduled="true")),
+                             drill=f.drill(state="active", **f.unscheduled_drill())),
         attention=await deal_rows(db, cfg, attention[:5]),
         attention_count=len(attention),
         list_drill=open_drill,
@@ -710,9 +759,12 @@ def resolve_target(index: TargetIndex, sig: tuple, scope: Scope, fy_slots: list[
     return TargetBasis("none", "No target is defined for this selection or anything under it.", [])
 
 
-async def target_index(db: AsyncSession, cfg: ConfigSnapshot, fy_ids: set[UUID]) -> TargetIndex:
-    """Targets are single-dimension (no manager or team targets), so a signature carries one value."""
-    targets = list((await db.execute(select(Target).where(Target.fy_id.in_(fy_ids)))).scalars())
+async def target_index(db: AsyncSession, cfg: ConfigSnapshot, fy_ids: set[UUID], measure: Measure) -> TargetIndex:
+    """The targets of the measure's type. Targets are single-dimension (no manager or team targets), so a signature
+    carries one value."""
+    targets = list((await db.execute(
+        select(Target).where(Target.fy_id.in_(fy_ids), Target.target_type == measure.value)
+    )).scalars())
     index: dict[tuple, dict[tuple[UUID, int], float]] = {}
     for t in targets:
         classes = {t.classification_id: t.classification_value_id} if t.classification_value_id else {}
@@ -808,7 +860,8 @@ def attainment_rows(closed: list[Row], period: Period, keys: set[str], key_fn, l
         wins = [r for r in won if r.closed_in(period)]  # an L0-X year is not a new win
         decided = len(wins) + len(lost)
         out.append(AttainmentRow(
-            key=k, label=label_fn(k), sub=sub_fn(k, mine), target=target_fn(k), booked=value, won=len(wins),
+            key=k, label=label_fn(k), sub=sub_fn(k, mine), target=target_fn(k), booked=value, booked_l0x=_l0x(won),
+            won=len(wins),
             lost=len(lost), win_rate=pct(len(wins), decided) if decided else None,
             avg_deal=value / len(wins) if wins else None,
         ))
@@ -822,12 +875,12 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     fy = cfg.fy(fy_id)
     today = date.today()
     previous = next((p for p in reversed(cfg.financial_years) if p.end_date < fy.start_date), None)
-    index = await target_index(db, cfg, {fy_id} | ({previous.id} if previous else set()))
+    index = await target_index(db, cfg, {fy_id} | ({previous.id} if previous else set()), f.measure)
     sig = filter_signature(f)
     closed_all = await fetch_closed(db, cfg, scope, f)
     won_all = _won(closed_all)
-    # Won value counts L0 (close year, at the close date) and L0-X (later years, at their revenue dates): `closed`
-    # holds each deal as it counts in the period. Won / lost counts and win rates use only deals closed in it.
+    # Won value under the measure (sales: at the close date; revenue: at the revenue dates): `closed` holds each deal
+    # as it counts in the period. Won / lost counts and win rates use only deals closed in it.
     closed = booked(closed_all, period)
     won, lost = _won(closed), _lost(closed)
     won_closed = [r for r in won if r.closed_in(period)]
@@ -843,7 +896,8 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     for i, q in enumerate(quarters, start=1):
         q_won = booked(won_all, q)
         quarterly.append(PeriodBucket(
-            key=q.key, label=q.label, count=len(q_won), value=_sum(q_won), target=basis.amount(index, [(fy_id, i)]),
+            key=q.key, label=q.label, count=len(q_won), value=_sum(q_won), value_l0x=_l0x(q_won),
+            target=basis.amount(index, [(fy_id, i)]),
             drill=f.drill(state="won", booked_period=q.key), start=q.start.isoformat(), end=q.end.isoformat(),
             is_past=q.end < today, is_current=q.start <= today <= q.end,
         ))
@@ -855,7 +909,7 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
         for q in previous_quarters:
             q_won = booked(won_all, q)
             previous_quarterly.append(Bucket(key=q.key, label=q.label, count=len(q_won), value=_sum(q_won),
-                                             drill=f.drill(state="won", booked_period=q.key)))
+                                             value_l0x=_l0x(q_won), drill=f.drill(state="won", booked_period=q.key)))
         # The same stretch of last year: same quarter (or the whole FY), same number of elapsed days.
         same_start = previous_quarters[f.quarter - 1].start if f.quarter else previous.start_date
         window = Period(key="", label="", start=same_start, end=same_start + timedelta(days=elapsed - 1))
@@ -915,7 +969,7 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
     return PerformanceDashboard(
         reporting_currency=REPORTING_CURRENCY, period_label=period.label, period_start=period.start.isoformat(),
         period_end=period.end.isoformat(),
-        target_note=basis.note, target_basis=basis.kind,
+        target_note=basis.note, target_basis=basis.kind, booked_l0x=_l0x(won),
         elapsed_pct=round(elapsed / total_days * 100, 1), days_remaining=remaining,
         expected_to_date=expected_by_today(
             [(q, b.target) for q, b in zip(quarters, quarterly, strict=True) if b.target is not None and in_period(q.start, period)],
@@ -923,7 +977,7 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
         ) if target is not None else None,
         kpis=[
             Kpi(key="booked", label="Booking Achievement", value=booked_value, drill=won_drill),
-            Kpi(key="target", label="Sales Target", value=target),
+            Kpi(key="target", label="Revenue Target" if f.measure == Measure.REVENUE else "Sales Target", value=target),
             Kpi(key="achievement", label="Achievement %", value=pct(booked_value, target), kind="pct"),
             Kpi(key="variance", label="Target Variance", value=booked_value - target if target is not None else None),
             Kpi(key="won", label="Opportunities Won", value=len(won_closed), kind="count",
@@ -941,7 +995,8 @@ async def performance_dashboard(db: AsyncSession, cfg: ConfigSnapshot, scope: Sc
         previous_quarterly=previous_quarterly, previous_to_date=previous_to_date,
         by_salesperson=by_person, by_manager=by_manager,
         won_lost=[
-            Bucket(key="won", label="Won", count=len(won_closed), value=booked_value, drill=won_drill),
+            Bucket(key="won", label="Won", count=len(won_closed), value=booked_value, value_l0x=_l0x(won),
+                   drill=won_drill),
             Bucket(key="lost", label="Lost", count=len(lost), value=lost_value, drill=lost_drill),
         ],
         loss_reasons=sorted(loss, key=lambda b: -b.value),
@@ -955,7 +1010,7 @@ async def performance_closed(
     """The closed records behind the Sales Performance figures, newest closure first, paged here."""
     period, _ = resolve_period(cfg, f)
     rows = [
-        r for r in booked(await fetch_closed(db, cfg, scope, f), period)  # won: valued at its L0 / L0-X part
+        r for r in booked(await fetch_closed(db, cfg, scope, f), period)  # won: valued at what it books in the period
         if (outcome is None or (r.stage_type == StageType.WON.value) == (outcome == ClosedOutcome.WON))
         and (loss_reason_id is None or r.si.loss_reason_id == loss_reason_id)
     ]
@@ -978,6 +1033,7 @@ async def performance_closed(
             owner_name=names.get(r.si.owner_id, ""), manager_name=managers.get(r.si.owner_id, ""),
             outcome=ClosedOutcome.WON.value if r.stage_type == StageType.WON.value else ClosedOutcome.LOST.value,
             loss_reason=cfg.lookup_label(r.si.loss_reason_id) or None, value=r.value,
+            funnel_code=r.funnel if r.stage_type == StageType.WON.value else None,
             actual_close_date=r.si.actual_close_date.isoformat() if r.si.actual_close_date else None,
         )
         for r in chunk

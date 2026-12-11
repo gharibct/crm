@@ -45,9 +45,26 @@ CREATE INDEX IF NOT EXISTS ix_lookup_values_category ON lookup_values (category,
 -- mandatory from this sub-stage onwards (later Opportunity sub-stages included).
 -- activity_purpose_id: the ACTIVITY_PURPOSE suggested when logging an activity on an
 -- lead or opportunity in this sub-stage (a suggestion only, never enforced).
+-- Stage flows (decision 2026-12-11): named sets of open sub-stages for leads or opportunities. One default flow per
+-- Main Status; a record may follow any active flow of its kind. Closing stages (Closed Won, Closed Won - Extension,
+-- Closed Lost) belong to no flow: every opportunity flow shares them.
+CREATE TABLE IF NOT EXISTS stage_flows (
+    id          UUID PRIMARY KEY,
+    code        TEXT NOT NULL UNIQUE,
+    name        TEXT NOT NULL,
+    description TEXT,
+    main_status TEXT NOT NULL,            -- Lead | Opportunity
+    is_default  BOOLEAN NOT NULL,
+    is_active   BOOLEAN NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_stage_flows_default ON stage_flows (main_status) WHERE is_default;
+
 CREATE TABLE IF NOT EXISTS sub_stages (
     id                         UUID PRIMARY KEY,
     main_status                TEXT NOT NULL,  -- Lead | Opportunity (Prospect folded into Lead, 2026-11-27)
+    flow_id                    UUID REFERENCES stage_flows(id),  -- open stages: their flow; closing stages: NULL (shared)
     name                       TEXT NOT NULL,
     description                TEXT,
     sort_order                 INTEGER NOT NULL,
@@ -63,6 +80,7 @@ CREATE TABLE IF NOT EXISTS sub_stages (
 );
 
 CREATE INDEX IF NOT EXISTS ix_sub_stages_status ON sub_stages (main_status, sort_order);
+CREATE INDEX IF NOT EXISTS ix_sub_stages_flow_id ON sub_stages (flow_id);
 
 CREATE TABLE IF NOT EXISTS app_settings (
     id                          UUID PRIMARY KEY,
@@ -70,5 +88,6 @@ CREATE TABLE IF NOT EXISTS app_settings (
     current_fy_id               UUID REFERENCES financial_years(id),
     engagement_inactivity_months INTEGER NOT NULL,
     account_stale_days          INTEGER NOT NULL,  -- "Need attention": no interaction for more than this
+    l0x_mode                    TEXT NOT NULL DEFAULT 'later_year_and_extension',  -- L0xMode: L0-X under the revenue measure
     updated_at                  TIMESTAMPTZ NOT NULL
 );

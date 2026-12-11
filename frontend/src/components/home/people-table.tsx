@@ -2,9 +2,10 @@ import Link from "next/link";
 
 import { ExportButton } from "@/components/forms/export-button";
 import { Card, initialsOf } from "@/components/shared/glass-kit";
-import { hrefWith } from "@/hooks/use-url-filter";
 import type { HomePersonRow } from "@/lib/api/home";
+import { opportunitiesHref } from "@/lib/api/opportunities";
 import type { ExportColumn } from "@/lib/export";
+import { LEVEL_HINT, l0xHint } from "@/lib/funnel-levels";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -37,14 +38,15 @@ function Bar({ pct, low }: { pct: number | null; low: boolean }) {
   );
 }
 
-/** Avatar and name (DESIGN: person columns always show both); the name opens Pipeline & Forecast for that branch. */
+/** Avatar and name (DESIGN: person columns always show both); the name opens that branch's opportunities (the
+ *  analysis pages have no Manager filter since 2026-12-11). */
 function Who({ r }: { r: HomePersonRow }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
       <span aria-hidden className="inline-grid size-[30px] flex-none place-items-center rounded-full bg-brand-soft text-2xs font-semibold text-brand">
         {initialsOf(r.label)}
       </span>
-      <Link href={hrefWith("/dashboards/pipeline", r.drill)} className="truncate font-medium text-ink hover:text-link hover:underline">
+      <Link href={opportunitiesHref(r.drill)} className="truncate font-medium text-ink hover:text-link hover:underline">
         {r.label}
       </Link>
     </div>
@@ -56,7 +58,8 @@ function Cells({ r, pace, total }: { r: HomePersonRow; pace: number; total?: boo
   return (
     <>
       <td className={cn(TD, "text-right")}>{r.target === null ? <span className="text-ink-muted">N/A</span> : formatMoney(r.target)}</td>
-      <td className={cn(TD, "text-right")}>{formatMoney(r.won)}</td>
+      <td className={cn(TD, "text-right")}>{formatMoney(r.won - r.won_l0x)}</td>
+      <td className={cn(TD, "text-right")}>{formatMoney(r.won_l0x)}</td>
       <td className={cn(TD, "text-right")}>{formatMoney(r.commit)}</td>
       <td className={TD}>
         <span className="flex items-center gap-2.5">
@@ -90,7 +93,8 @@ function MobileRow({ r, pace, total }: { r: HomePersonRow; pace: number; total?:
       </div>
       <Bar pct={x.pct} low={x.low} />
       <small className="text-xs leading-normal text-ink-muted tabular-nums">
-        Won {formatMoney(r.won)} of {r.target === null ? "N/A" : formatMoney(r.target)} · Commit {formatMoney(r.commit)}
+        L0 {formatMoney(r.won - r.won_l0x)} + L0-X {formatMoney(r.won_l0x)} of {r.target === null ? "N/A" : formatMoney(r.target)} · L1{" "}
+        {formatMoney(r.commit)}
         <br />
         Coverage <span className={cn(x.thin && "font-semibold text-danger")}>{coverage(r.coverage)}</span> · {r.open_count} open ·{" "}
         <span className={cn(x.hot && "font-semibold text-danger")}>{r.attention_count} need attention</span>
@@ -102,9 +106,10 @@ function MobileRow({ r, pace, total }: { r: HomePersonRow; pace: number; total?:
 const exportColumns = (who: string): ExportColumn<HomePersonRow>[] => [
   { header: who, value: (r) => r.label },
   { header: "Target (USD)", value: (r) => r.target, money: true },
-  { header: "Closed won (USD)", value: (r) => r.won, money: true },
-  { header: "Commit (USD)", value: (r) => r.commit, money: true },
-  { header: "Won vs target %", value: (r) => (r.target ? Math.round((r.won / r.target) * 100) : null) },
+  { header: "L0 (USD)", value: (r) => r.won - r.won_l0x, money: true },
+  { header: "L0-X (USD)", value: (r) => r.won_l0x, money: true },
+  { header: "L1 (USD)", value: (r) => r.commit, money: true },
+  { header: "L0 + L0-X vs target %", value: (r) => (r.target ? Math.round((r.won / r.target) * 100) : null) },
   { header: "Coverage", value: (r) => r.coverage },
   { header: "Open", value: (r) => r.open_count },
   { header: "Need attention", value: (r) => r.attention_count },
@@ -146,24 +151,26 @@ export function PeopleTable({
       ) : (
         <>
           <div className="-mx-5 overflow-x-auto max-md:hidden sm:-mx-6">
-            <table className="w-full min-w-[820px] table-fixed border-collapse text-sm">
+            <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
               <colgroup>
-                <col className="w-[24%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[17%]" />
+                <col className="w-[21%]" />
                 <col className="w-[9%]" />
                 <col className="w-[9%]" />
+                <col className="w-[9%]" />
+                <col className="w-[9%]" />
+                <col className="w-[16%]" />
+                <col className="w-[8%]" />
+                <col className="w-[8%]" />
                 <col className="w-[11%]" />
               </colgroup>
               <thead>
                 <tr>
                   <th scope="col" className={cn(TH, "text-left")}>{head ? "Sales team" : "Salesperson"}</th>
                   <th scope="col" className={cn(TH, "text-right")}>Target</th>
-                  <th scope="col" className={cn(TH, "text-right")}>Closed won</th>
-                  <th scope="col" className={cn(TH, "text-right")}>Commit</th>
-                  <th scope="col" className={cn(TH, "text-left")}>Won vs target</th>
+                  <th scope="col" title={LEVEL_HINT.L0} className={cn(TH, "text-right")}>L0</th>
+                  <th scope="col" title={l0xHint("sales", undefined)} className={cn(TH, "text-right")}>L0-X</th>
+                  <th scope="col" title={LEVEL_HINT.L1} className={cn(TH, "text-right")}>L1</th>
+                  <th scope="col" className={cn(TH, "text-left")}>L0 + L0-X vs target</th>
                   <th scope="col" className={cn(TH, "text-right")}>Coverage</th>
                   <th scope="col" className={cn(TH, "text-right")}>Open</th>
                   <th scope="col" className={cn(TH, "text-right")}>Need attention</th>
@@ -194,7 +201,7 @@ export function PeopleTable({
         </>
       )}
       <p className="mt-4 text-xs leading-normal text-ink-muted max-md:border-t max-md:border-line max-md:pt-3">
-        <b className="font-semibold text-danger">Red</b>: won below today&apos;s pace ({pace}% of the quarter) · coverage under {THIN_COVERAGE}×. Need
+        <b className="font-semibold text-danger">Red</b>: L0 + L0-X below today&apos;s pace ({pace}% of the quarter) · coverage under {THIN_COVERAGE}×. Need
         attention {HOT_ATTENTION} or more is highlighted.
       </p>
     </Card>

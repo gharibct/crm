@@ -4,13 +4,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.enums import TargetDimension
+from app.schemas.enums import Measure, TargetDimension
 
 
 class TargetCreate(BaseModel):
-    """A target for exactly one dimension value: a geography, region, salesperson or classification value
-    (`classification_id` names the classification for the last)."""
+    """A target of one type (sales or revenue) for exactly one dimension value: a geography, region, salesperson or
+    classification value (`classification_id` names the classification for the last)."""
 
+    target_type: Measure = Measure.REVENUE
     fy_id: UUID
     month: int = Field(ge=1, le=12, description="Month of the financial year, 1 = its first month.")
     dimension: TargetDimension
@@ -36,6 +37,7 @@ class TargetRead(BaseModel):
     fy_id: UUID
     fy_label: str = ""
     month: int
+    target_type: Measure
     quarter: int  # derived: the FY quarter holding `month`
     period_label: str = ""
     period_start: date | None = None
@@ -51,6 +53,7 @@ class TargetRead(BaseModel):
     # Target vs Achievement, USD. achievement_pct is None (shown "N/A") when the target is 0.
     target_usd: float = 0
     achievement_usd: float = 0
+    achievement_l0x_usd: float = 0  # the L0-X part of achievement_usd
     achievement_pct: float | None = None
     variance_usd: float = 0
     won_count: int = 0
@@ -74,7 +77,8 @@ class PlanMonth(BaseModel):
     currency: str | None = None
     remarks: str | None = None
     target_usd: float | None = None
-    achievement_usd: float = 0
+    achievement_usd: float = 0  # L0 + L0-X
+    achievement_l0x_usd: float = 0  # its L0-X part (decision 2026-12-11)
     achievement_pct: float | None = None
     won_count: int = 0
 
@@ -88,6 +92,7 @@ class PlanQuarter(BaseModel):
     currency: str | None = None
     target_usd: float | None = None
     achievement_usd: float = 0
+    achievement_l0x_usd: float = 0
     achievement_pct: float | None = None
     won_count: int = 0
 
@@ -104,6 +109,7 @@ class PlanRow(BaseModel):
     quarters: list[PlanQuarter]
     annual_target_usd: float | None = None
     annual_achievement_usd: float = 0
+    annual_achievement_l0x_usd: float = 0
     achievement_pct: float | None = None
     can_edit: bool = False
 
@@ -116,6 +122,7 @@ class PlanCellChange(BaseModel):
 
 
 class PlanSave(BaseModel):
+    target_type: Measure = Measure.REVENUE
     fy_id: UUID
     dimension: TargetDimension
     classification_id: UUID | None = None

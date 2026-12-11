@@ -4,8 +4,18 @@ import * as React from "react";
 
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
-import { useUrlFilter, type UrlFilter } from "@/hooks/use-url-filter";
-import { exportReport, usePipelineDashboard, type Bucket, type PipelineDashboard, type PipelineSort } from "@/lib/api/analytics";
+import { NO_PEOPLE, useMeasureFilter } from "@/hooks/use-measure-filter";
+import { useL0xHint } from "@/lib/funnel-levels";
+import type { UrlFilter } from "@/hooks/use-url-filter";
+import {
+  exportReport,
+  MEASURE_LABELS,
+  usePipelineDashboard,
+  type Bucket,
+  type Measure,
+  type PipelineDashboard,
+  type PipelineSort,
+} from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { usePageBanner } from "@/stores/page-banner";
 import { DrillPanel } from "./pipeline/drill-panel";
@@ -38,10 +48,13 @@ const fyLabelOf = (d: PipelineDashboard) => d.quarters[0]?.label.replace(/^Q1\s*
  *  zones that follow it: 1 Target & forecast (the quarter against its target), 2 Pipeline now and 3 Deals to act
  *  on (the open deals in the filters, with revenue in the selected quarter / year, or Older / Not scheduled / All dates; revenue dates since 2026-12-02).
  *  Every chart mark opens the deals behind it in the drill-down panel without touching the filters. `tab`,
- *  `sort` and `skip` in the URL drive the table. */
-export function PipelineDashboardView() {
-  const { filter, setFilter } = useUrlFilter();
+ *  `sort` and `skip` in the URL drive the table.
+ *  `measure` (decision 2026-12-11) is fixed by the route: Sales Analysis counts whole deal values at their expected
+ *  close dates against Sales targets; Revenue Analysis counts revenue rows at their dates against Revenue targets. */
+export function PipelineDashboardView({ measure }: { measure: Measure }) {
+  const { filter, setFilter } = useMeasureFilter(measure, NO_PEOPLE);
   const data = usePipelineDashboard(filter);
+  const l0xHint = useL0xHint(measure);
   const banner = usePageBanner();
   const d = data.data;
   const [drill, setDrill] = React.useState<Drill | null>(null);
@@ -74,6 +87,7 @@ export function PipelineDashboardView() {
     <main className="min-w-0 flex-1 px-4 pb-10 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1400px]">
         <PipelineHeader
+          eyebrow={`${MEASURE_LABELS[measure]} analysis · ${MEASURE_LABELS[measure]} pipeline`}
           d={d}
           meta={meta}
           updatedAt={data.dataUpdatedAt}
@@ -111,7 +125,7 @@ export function PipelineDashboardView() {
         ) : data.isError || !d ? (
           <QueryErrorState error={data.error} onRetry={() => data.refetch()} />
         ) : (
-          <Body d={d} filter={filter} patch={patch} reset={() => apply({})} drill={drill} toggle={toggle} />
+          <Body d={d} filter={filter} patch={patch} reset={() => apply({})} drill={drill} toggle={toggle} l0xHint={l0xHint} />
         )}
       </div>
       {d ? <DrillPanel drill={drill} filter={filter} d={d} onClose={closeDrill} /> : null}
@@ -126,6 +140,7 @@ function Body({
   reset,
   drill,
   toggle,
+  l0xHint,
 }: {
   d: PipelineDashboard;
   filter: UrlFilter;
@@ -133,6 +148,7 @@ function Body({
   reset: () => void;
   drill: Drill | null;
   toggle: (d: Drill) => void;
+  l0xHint: string;
 }) {
   // Below the filter row: the filtered totals, never the header's snapshot KPIs.
   const view = d.in_view;
@@ -165,7 +181,7 @@ function Body({
         title="Target & forecast"
         scope={`${heroScope} · ${heroWhen} · bookings, targets and open revenue in the ${unit}`}
       />
-      <ForecastHero hero={d.hero} className="lg:col-span-6 xl:col-span-4" />
+      <ForecastHero hero={d.hero} l0xHint={l0xHint} className="lg:col-span-6 xl:col-span-4" />
       <ProgressCard hero={d.hero} className="lg:col-span-6 xl:col-span-3" />
       <QuarterChart
         className="lg:col-span-12 xl:col-span-5"
@@ -174,6 +190,7 @@ function Body({
         noCloseDate={d.no_close_date}
         outsideFy={d.outside_fy}
         fyLabel={fyLabel}
+        l0xHint={l0xHint}
         onPick={(n) => {
           const x = d.quarters[n - 1];
           toggle({
@@ -247,8 +264,8 @@ function Body({
       />
 
       <p className="col-span-full text-xs text-ink-muted">
-        Weighted value = value × probability. Forecast categories come from the stage&apos;s funnel code: Commit = L1,
-        Best case = L2, Pipeline = L3. Forecast = Closed Won in the quarter + Commit. {d.target_note} Needs attention =
+        Weighted value = value × probability. Funnel levels come from the stage&apos;s funnel code. L0: Closed Won.
+        L0-X: {l0xHint} L1: negotiation or contract. L2: proposal. L3: early stage. Forecast = L0 + L0-X booked in the quarter + L1. {d.target_note} Needs attention =
         no next step, close date passed, more than 30 days in the stage or open more than 90 days.
       </p>
     </div>

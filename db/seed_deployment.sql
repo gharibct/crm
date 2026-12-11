@@ -25,6 +25,8 @@ INSERT INTO role_permissions (id, role_id, permission_code)
 SELECT gen_random_uuid(), r.id, v.permission_code
 FROM (VALUES
     ('ADMIN', 'account.approve'),
+    ('ADMIN', 'analysis.view'),
+    ('ADMIN', 'lead_analysis.view'),
     ('ADMIN', 'account.create'),
     ('ADMIN', 'account.delete'),
     ('ADMIN', 'account.edit'),
@@ -77,7 +79,6 @@ FROM (VALUES
     ('ADMIN', 'task.create'),
     ('ADMIN', 'task.delete'),
     ('ADMIN', 'task.view'),
-    ('SALES_HEAD', 'account.approve'),
     ('SALES_HEAD', 'account.create'),
     ('SALES_HEAD', 'account.edit'),
     ('SALES_HEAD', 'account.edit_all'),
@@ -92,6 +93,8 @@ FROM (VALUES
     ('SALES_HEAD', 'lead.convert'),
     ('SALES_HEAD', 'lead.create'),
     ('SALES_HEAD', 'lead.edit'),
+    ('SALES_HEAD', 'analysis.view'),
+    ('SALES_HEAD', 'lead_analysis.view'),
     ('SALES_HEAD', 'lead.reassign'),
     ('SALES_HEAD', 'lead.view'),
     ('SALES_HEAD', 'opportunity.create'),
@@ -114,7 +117,6 @@ FROM (VALUES
     ('SALES_HEAD', 'target.view'),
     ('SALES_HEAD', 'task.create'),
     ('SALES_HEAD', 'task.view'),
-    ('SALES_MANAGER', 'account.approve'),
     ('SALES_MANAGER', 'account.create'),
     ('SALES_MANAGER', 'account.edit'),
     ('SALES_MANAGER', 'account.view'),
@@ -137,6 +139,8 @@ FROM (VALUES
     ('SALES_MANAGER', 'order.create'),
     ('SALES_MANAGER', 'order.edit'),
     ('SALES_MANAGER', 'order.view'),
+    ('SALES_MANAGER', 'analysis.view'),
+    ('SALES_MANAGER', 'lead_analysis.view'),
     ('SALES_MANAGER', 'performance.view'),
     ('SALES_MANAGER', 'pipeline.view'),
     ('SALES_MANAGER', 'report.export'),
@@ -154,6 +158,8 @@ FROM (VALUES
     ('SALESPERSON', 'contact.edit'),
     ('SALESPERSON', 'contact.view'),
     ('SALESPERSON', 'home.view'),
+    ('SALESPERSON', 'analysis.view'),
+    ('SALESPERSON', 'lead_analysis.view'),
     ('SALESPERSON', 'lead.convert'),
     ('SALESPERSON', 'lead.create'),
     ('SALESPERSON', 'lead.edit'),
@@ -178,6 +184,8 @@ FROM (VALUES
     ('PRESALES', 'contact.edit'),
     ('PRESALES', 'contact.view'),
     ('PRESALES', 'lead.view'),
+    ('PRESALES', 'analysis.view'),
+    ('PRESALES', 'lead_analysis.view'),
     ('PRESALES', 'opportunity.view'),
     ('PRESALES', 'task.create'),
     ('PRESALES', 'task.view'),
@@ -188,6 +196,8 @@ FROM (VALUES
     ('DELIVERY', 'contact.edit'),
     ('DELIVERY', 'contact.view'),
     ('DELIVERY', 'lead.view'),
+    ('DELIVERY', 'analysis.view'),
+    ('DELIVERY', 'lead_analysis.view'),
     ('DELIVERY', 'opportunity.view'),
     ('DELIVERY', 'task.create'),
     ('DELIVERY', 'task.view'),
@@ -198,6 +208,8 @@ FROM (VALUES
     ('LEGAL', 'contact.edit'),
     ('LEGAL', 'contact.view'),
     ('LEGAL', 'lead.view'),
+    ('LEGAL', 'analysis.view'),
+    ('LEGAL', 'lead_analysis.view'),
     ('LEGAL', 'opportunity.view'),
     ('LEGAL', 'task.create'),
     ('LEGAL', 'task.view'),
@@ -208,6 +220,8 @@ FROM (VALUES
     ('FINANCE', 'contact.edit'),
     ('FINANCE', 'contact.view'),
     ('FINANCE', 'lead.view'),
+    ('FINANCE', 'analysis.view'),
+    ('FINANCE', 'lead_analysis.view'),
     ('FINANCE', 'opportunity.view'),
     ('FINANCE', 'order.create'),
     ('FINANCE', 'order.edit'),
@@ -250,6 +264,16 @@ FROM (VALUES
     ('Opportunity', 'Closed Lost', 'Business opportunity lost', 16, 0, 'lost', 'Lost', '#ef4444', FALSE)
 ) AS s(main_status, name, description, sort_order, probability, stage_type, funnel_code, color, close_date_required)
 WHERE NOT EXISTS (SELECT 1 FROM sub_stages);
+
+-- One "Standard" stage flow per Main Status (the default) holding the open sub-stages; closing stages stay shared.
+INSERT INTO stage_flows (id, code, name, description, main_status, is_default, is_active, created_at, updated_at)
+SELECT gen_random_uuid(), v.code, 'Standard', NULL, v.main_status, TRUE, TRUE, now(), now()
+FROM (VALUES ('LEAD-STANDARD', 'Lead'), ('OPP-STANDARD', 'Opportunity')) AS v(code, main_status)
+WHERE NOT EXISTS (SELECT 1 FROM stage_flows f WHERE f.main_status = v.main_status);
+
+UPDATE sub_stages s SET flow_id = f.id
+FROM stage_flows f
+WHERE s.flow_id IS NULL AND s.stage_type = 'open' AND f.main_status = s.main_status AND f.is_default;
 
 INSERT INTO lookup_values (id, category, label, description, sort_order, is_interaction, is_key_role, is_active)
 SELECT gen_random_uuid(), v.category, v.label, NULL, v.sort_order, v.is_interaction,

@@ -3,7 +3,7 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Card, Legend, pct } from "@/components/shared/glass-kit";
 
-/** Zone 1: Closed Won per quarter (this year beside last year), each quarter against its own target.
+/** Zone 1: L0 + L0-X per quarter, stacked (this year beside last year's total), each quarter against its own target.
  *  Selecting a quarter opens its closed deals in the panel. */
 export function BookingsByQuarter({
   d,
@@ -29,13 +29,14 @@ export function BookingsByQuarter({
       aria-labelledby="pq-h"
       className={className}
       title={<span id="pq-h">Bookings by quarter</span>}
-      subtitle="Closed won vs target and last year · select a quarter to see its deals"
+      subtitle="L0 and L0-X vs target and last year · select a quarter to see its deals"
     >
       <div className="mb-3">
         <Legend
           items={[
-            ["bg-forecast-won", thisFy],
-            ["bg-perf-below", "In progress"],
+            ["bg-forecast-won", `${thisFy} L0`],
+            ["bg-forecast-won-x", `${thisFy} L0-X`],
+            ["bg-perf-below", "L0 in progress"],
             ...(d.previous_fy_label ? ([["bg-forecast-pipeline", d.previous_fy_label]] as [string, string][]) : []),
             ["target", "Target"],
           ]}
@@ -52,13 +53,15 @@ export function BookingsByQuarter({
           const status = fut ? "Not started" : att == null ? "No target" : q.is_past ? `${att}% attained` : `${att}% so far`;
           const met = !fut && att != null && att >= 100;
           const diff = q.value - last;
+          const l0x = q.value_l0x ?? 0;
+          const share = (v: number) => (q.value ? `${((v / q.value) * 100).toFixed(2)}%` : "0%");
           return (
             <button
               key={q.key}
               type="button"
               aria-pressed={on}
               onClick={() => onPick(n)}
-              title={[`${thisFy}: ${formatMoney(q.value)}`, d.previous_fy_label && `${d.previous_fy_label}: ${formatMoney(last)}`, q.target && `Target: ${formatMoney(q.target)}`]
+              title={[`${thisFy}: ${formatMoney(q.value)} (L0 ${formatMoney(q.value - l0x)}, L0-X ${formatMoney(l0x)})`, d.previous_fy_label && `${d.previous_fy_label}: ${formatMoney(last)}`, q.target && `Target: ${formatMoney(q.target)}`]
                 .filter(Boolean)
                 .join("\n")}
               className={cn("row-span-3 grid grid-rows-subgrid rounded-card px-1 pt-1.5 pb-2 transition-colors", on ? "bg-info-soft" : "hover:bg-brand-wash")}
@@ -76,10 +79,10 @@ export function BookingsByQuarter({
                   {d.previous_fy_label ? (
                     <i className="block w-5 rounded-t-md bg-forecast-pipeline transition-[height] duration-500" style={{ height: h(last) }} />
                   ) : null}
-                  <i
-                    className={cn("block w-11 rounded-t-md transition-[height] duration-500", q.is_current ? "bg-perf-below" : "bg-forecast-won")}
-                    style={{ height: h(q.value) }}
-                  />
+                  <div className="flex w-11 flex-col-reverse overflow-hidden rounded-t-md transition-[height] duration-500" style={{ height: h(q.value) }}>
+                    <i className={cn("block w-full", q.is_current ? "bg-perf-below" : "bg-forecast-won")} style={{ height: share(q.value - l0x) }} />
+                    <i className="block w-full bg-forecast-won-x" style={{ height: share(l0x) }} />
+                  </div>
                 </div>
                 {q.target ? (
                   <div aria-hidden className="absolute inset-x-[6%] h-0 border-t-2 border-dashed border-brand" style={{ bottom: h(q.target) }} />

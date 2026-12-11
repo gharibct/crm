@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import Scope
 from app.models.users import User
 from app.schemas.analytics import FunnelMatrix, MatrixCell, MatrixColumn, MatrixRow, ReportColumn
-from app.schemas.enums import FunnelCode, StageType
+from app.schemas.enums import FunnelCode, Measure, StageType
 from app.services import analytics as an
 from app.services import reports as report_svc
 from app.services.reference import ConfigSnapshot, fy_months, fy_quarters, quarter_of_month, unprocessable, user_names
@@ -71,16 +71,17 @@ def bucket_of(row: an.Row) -> str:
     return row.funnel or FunnelCode.L3.value
 
 
-def placements(cfg: ConfigSnapshot, row: an.Row, grain: "Grain") -> list[tuple[an.Row, date | None, str, str]]:
-    """Where a deal sits, as (row, date, basis, bucket): a lost deal at its actual close date; a won deal split by
-    financial year (decision 2026-12-03): L0 = the close year's revenue at the actual close date, L0-X = each later
-    year's revenue at its revenue date; an open deal in the periods of its revenue rows (decision 2026-12-02), one
-    entry per period valued at the revenue dated in it (dated at its first revenue date there), or once with no date
-    when it has no revenue rows ("Not scheduled")."""
+def placements(cfg: ConfigSnapshot, row: an.Row, grain: "Grain",
+               measure: Measure = Measure.REVENUE) -> list[tuple[an.Row, date | None, str, str]]:
+    """Where a deal sits, as (row, date, basis, bucket), under the page's measure (decision 2026-12-11): a lost deal
+    at its actual close date; a won deal at its bookings (services/bookings.split: sales = the whole value at the
+    actual close date; revenue = each revenue row at its date, L0-X per the l0x_mode setting); an open deal at its
+    expected close date (sales) or in the periods of its revenue rows (revenue), one entry per period valued at what
+    is dated in it (dated at its first date there), or once with no date when it has none ("Not scheduled")."""
     bucket = bucket_of(row)
     if row.stage_type == StageType.WON.value and row.bookings:
         return [(replace(row, value=v, weighted=v, funnel=code), d,
-                 "Actual close" if d == row.si.actual_close_date and i == 0 else "Revenue date", code)
+                 "Actual close" if measure == Measure.SALES or d == row.si.actual_close_date else "Revenue date", code)
                 for i, (d, v, code) in enumerate(row.bookings) if v > 0 or i == 0]
     if row.stage_type != StageType.OPEN.value:
         return [(row, row.si.actual_close_date, "Actual close", bucket)]
@@ -93,7 +94,7 @@ def placements(cfg: ConfigSnapshot, row: an.Row, grain: "Grain") -> list[tuple[a
     for slices in by_period.values():
         value = sum(v for _, v in slices)
         out.append((replace(row, value=value, weighted=value * row.si.probability / 100), min(d for d, _ in slices),
-                    "Revenue date", bucket))
+                    "Expected close" if measure == Measure.SALES else "Revenue date", bucket))
     return out
 
 
@@ -161,14 +162,15 @@ async def build(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, f: an.DashF
     active = set((await db.execute(select(User.id).where(User.id.in_(owner_ids), User.is_active.is_(True)))).scalars()) if owner_ids else set()
     rows = [r for r in rows if r.si.owner_id in active]
     wanted = set(_OUTCOME_BUCKETS[p.outcome])
-    # A won deal can fall in L0 and L0-X (its later years' revenue), so won deals are kept when either is wanted.
+    # Under the revenue measure a won deal can fall in L0 and L0-X (later years' revenue, l0x_mode), so won deals are
+    # kept when either is wanted.
     won_codes = {FunnelCode.L0.value, FunnelCode.L0X.value}
     rows = [r for r in rows if bucket_of(r) in wanted or (r.stage_type == StageType.WON.value and won_codes & wanted)]
-    open_rows = await an.attach_revenue(db, cfg, [r for r in rows if r.stage_type == StageType.OPEN.value], f)
+    open_rows = await an.attach_open(db, cfg, [r for r in rows if r.stage_type == StageType.OPEN.value], f)
     rows = open_rows + await an.attach_bookings(db, cfg, [r for r in rows if r.stage_type != StageType.OPEN.value], f)
     placed: list[tuple[an.Row, str, date | None, str, tuple[str, str, tuple]]] = []
     for deal in rows:
-        for r, d, basis, bucket in placements(cfg, deal, p.grain):
+        for r, d, basis, bucket in placements(cfg, deal, p.grain, f.measure):
             if bucket not in wanted:
                 continue
             # One financial year selected: only what is dated in it (no date can't be placed, so it stays).

@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS leads (
     name                      TEXT NOT NULL,
     account_id                UUID NOT NULL REFERENCES accounts(id),
     sub_stage_id              UUID NOT NULL REFERENCES sub_stages(id),  -- a Lead sub-stage
+    flow_id                   UUID REFERENCES stage_flows(id),          -- its stage flow (NULL: the default)
     stage_effective_date      DATE NOT NULL,
     owner_id                  UUID NOT NULL REFERENCES users(id),
     geography_id              UUID REFERENCES geographies(id),
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS opportunities (
     account_id                UUID NOT NULL REFERENCES accounts(id),
     lead_id                   UUID REFERENCES leads(id),  -- the lead it was converted from
     sub_stage_id              UUID NOT NULL REFERENCES sub_stages(id),  -- an Opportunity sub-stage
+    flow_id                   UUID REFERENCES stage_flows(id),          -- its stage flow (NULL: the default)
     stage_effective_date      DATE NOT NULL,
     owner_id                  UUID NOT NULL REFERENCES users(id),
     geography_id              UUID REFERENCES geographies(id),

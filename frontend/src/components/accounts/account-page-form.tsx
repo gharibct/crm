@@ -25,7 +25,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import {
-  duplicatesOf, useAccountDuplicates, useCreateAccount, useSubmitAccount, useUpdateAccount, type Account, type AccountPayload, type Duplicate,
+  duplicatesOf, useAccountApprovalRegions, useAccountDuplicates, useCreateAccount, useSubmitAccount, useUpdateAccount, type Account, type AccountPayload, type Duplicate,
 } from "@/lib/api/accounts";
 import { ApiError } from "@/lib/api/client";
 import { lookupsOf, type ConfigBundle } from "@/lib/api/config";
@@ -131,11 +131,13 @@ export function AccountPageForm({
   const banner = usePageBanner();
   const create = useCreateAccount();
   const update = useUpdateAccount();
-  const privileged = useCan("account.approve");
+  // Owner, Strategic and an approved account's identity belong to the account approvers of its region (decision
+  // 2026-12-11). A new account: the region chosen on the form; an existing one: the region it is in now.
+  const approvalRegions = useAccountApprovalRegions();
   const canSubmit = useCan("account.edit");
   const sendForApproval = useSubmitAccount();
   const [confirmSend, setConfirmSend] = React.useState(false);
-  const assigners = "account approver";
+  const assigners = "account approver of the region";
 
   const original = React.useMemo(() => initialDraft(account, userId), [account, userId]);
   const [d, setD] = React.useState<Draft>(original);
@@ -147,6 +149,9 @@ export function AccountPageForm({
   // Set when the server refuses to create (409 POSSIBLE_DUPLICATE, which also matches website / phone).
   const [conflicts, setConflicts] = React.useState<Duplicate[]>([]);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  const privileged = account
+    ? account.can_approve
+    : !!approvalRegions.data && (d.region_id ? approvalRegions.data.region_ids.includes(d.region_id) : approvalRegions.data.without_region);
 
   const changes = (Object.keys(LABELS) as (keyof Draft)[]).filter((k) => d[k] !== original[k]);
   const dirty = changes.length > 0;

@@ -127,7 +127,10 @@ export function nextStageAfter(cfg: ConfigBundle | undefined, current: SubStage 
   if (!cfg || !current || current.stage_type !== "open") return undefined;
   const rank = (s: SubStage) => MAIN_STATUSES.indexOf(s.main_status);
   const active = cfg.sub_stages.filter((s) => s.is_active || s.id === current.id);
-  const open = active.filter((s) => s.stage_type === "open").sort((a, b) => rank(a) - rank(b) || a.sort_order - b.sort_order);
+  // Within the record's stage flow (decision 2026-12-11): the server gives every open stage its flow.
+  const open = active
+    .filter((s) => s.stage_type === "open" && s.flow_id === current.flow_id)
+    .sort((a, b) => rank(a) - rank(b) || a.sort_order - b.sort_order);
   const won = active.filter((s) => s.stage_type === "won").sort((a, b) => a.sort_order - b.sort_order)[0];
   const order = [...open, ...(won ? [won] : [])];
   return order[order.findIndex((s) => s.id === current.id) + 1];

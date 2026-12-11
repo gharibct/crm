@@ -20,6 +20,21 @@ const nextConfig: NextConfig = {
   // Cheap insurance against a transient static-generation worker failure.
   experimental: {
     staticGenerationRetryCount: 2,
+    // The /api/v1 proxy gives up after 30s by default. The first Sales Insights load (before the API has cached the
+    // deals) can come close to that on live volumes.
+    proxyTimeout: 120_000,
+  },
+  // The dashboards moved into Sales Analysis / Revenue Analysis (decision 2026-12-11); old links and bookmarks land on
+  // the Sales variant with their filters (the query string is passed through).
+  async redirects() {
+    return [
+      { source: "/dashboards/pipeline", destination: "/sales/pipeline", permanent: false },
+      { source: "/dashboards/performance", destination: "/sales/performance", permanent: false },
+      { source: "/dashboards/funnel-matrix", destination: "/sales/funnel-matrix", permanent: false },
+      // Achievement was renamed Performance (decision 2026-12-11).
+      { source: "/sales/achievement", destination: "/sales/performance", permanent: false },
+      { source: "/revenue/achievement", destination: "/revenue/performance", permanent: false },
+    ];
   },
   async rewrites() {
     return [

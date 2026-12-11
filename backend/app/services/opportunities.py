@@ -26,7 +26,16 @@ from app.models.opportunity import (
     OpportunityRevenueTerm,
 )
 from app.models.users import User
-from app.schemas.enums import AgeingBucket, FunnelCode, LineStatus, LookupCategory, MainStatus, OpportunityState, StageType
+from app.schemas.enums import (
+    AgeingBucket,
+    FunnelCode,
+    LineStatus,
+    LookupCategory,
+    MainStatus,
+    Measure,
+    OpportunityState,
+    StageType,
+)
 from app.schemas.opportunity import FunnelDuration, OpportunityHistoryRead, OpportunityJourneyRead, OpportunityRead
 from app.schemas.sales import ContributorIn, ContributorRead
 from app.services import bookings
@@ -75,8 +84,10 @@ class OpportunityFilters:
     loss_reason_id: UUID | None = None
     expected_period: str | None = None
     closed_period: str | None = None
-    # Dashboard drills on won value: closed in it, or Closed Won earlier with L0-X revenue in it (services/bookings).
+    # Dashboard drills on won value under `measure` (services/bookings.booked_condition): sales = closed in it;
+    # revenue = won with revenue dated in it (or closed in it without revenue rows), lost closed in it.
     booked_period: str | None = None
+    measure: Measure = Measure.REVENUE
     # "My team": records owned by this user or any of their direct / indirect reportees.
     team_of: UUID | None = None
     ageing: AgeingBucket | None = None
@@ -144,8 +155,9 @@ def filter_params(
     scope: Scope = Depends(get_scope),
     closed_period: str | None = Query(default=None, description="'<fy id>' or '<fy id>|Q1'..: actual close date."),
     booked_period: str | None = Query(
-        default=None, description="'<fy id>' or '<fy id>|Q1'..: closed in it, or won earlier with L0-X revenue in it."
+        default=None, description="'<fy id>' or '<fy id>|Q1'..: closed deals counting in it under `measure`."
     ),
+    measure: Measure = Query(default=Measure.REVENUE, description="How booked_period counts: sales or revenue."),
     ageing: AgeingBucket | None = Query(default=None, description="Days in the current stage."),
     no_close_date: bool = Query(default=False, description="Only records without an expected close date."),
     revenue_period: str | None = Query(
@@ -161,7 +173,7 @@ def filter_params(
         manager_id=manager_id, account_id=account_id, lead_id=lead_id, geography_id=geography_id,
         region_id=region_id, lead_type_id=lead_type_id, lead_source_id=lead_source_id,
         business_category_id=business_category_id, loss_reason_id=loss_reason_id, expected_period=expected_period,
-        closed_period=closed_period, booked_period=booked_period, ageing=ageing, no_close_date=no_close_date, attention=attention,
+        closed_period=closed_period, booked_period=booked_period, measure=measure, ageing=ageing, no_close_date=no_close_date, attention=attention,
         revenue_period=revenue_period, not_scheduled=not_scheduled,
         long_open=long_open, classifications=parse_classification_filters(cls),
         team_of=scope.user_id if team == "mine" else None,
@@ -227,7 +239,7 @@ def filter_conditions(cfg: ConfigSnapshot, f: OpportunityFilters, today: date | 
     if period := cfg.resolve_period(f.closed_period):
         conditions.append(Opportunity.actual_close_date.between(period.start, period.end))
     if period := cfg.resolve_period(f.booked_period):
-        conditions.append(bookings.booked_condition(cfg, period))
+        conditions.append(bookings.booked_condition(cfg, period, f.measure))
     if f.no_close_date:
         conditions.append(Opportunity.expected_close_date.is_(None))
     if f.revenue_period or f.not_scheduled:
@@ -410,6 +422,7 @@ async def serialize(
         weighted = o.estimated_value * o.probability / 100
         account = accounts.get(o.account_id)
         out.append(OpportunityRead.model_validate(o).model_copy(update={
+            "flow_id": cfg.flow_of(MainStatus.OPPORTUNITY, o.flow_id),
             "account_name": account.name if account else "",
             "account_status": account.account_status if account else "",
             "lead_code": lead_codes.get(o.lead_id, ""),
@@ -492,15 +505,16 @@ def check_probability(cfg: ConfigSnapshot, scope: Scope, stage_id: UUID, probabi
     return overridden
 
 
-def required_fields(cfg: ConfigSnapshot, stage_id: UUID) -> set[str]:
-    """Fields an Administrator made mandatory from an earlier-or-equal Opportunity sub-stage onwards. Closed Lost
-    never requires them. The expected close date is required at every open stage whatever the configuration: it
-    dates the system revenue row the pipeline counts (decision 2026-12-02)."""
+def required_fields(cfg: ConfigSnapshot, stage_id: UUID, flow_id: UUID | None = None) -> set[str]:
+    """Fields an Administrator made mandatory from an earlier-or-equal Opportunity sub-stage of the record's flow
+    onwards (`flow_id` None: the default flow). Closed Lost never requires them. The expected close date is required
+    at every open stage whatever the configuration: it dates the system revenue row the pipeline counts (decision
+    2026-12-02)."""
     target = cfg.stage(stage_id)
     if target.stage_type == StageType.LOST.value:
         return set()
     out = {"expected_close_date"} if target.stage_type == StageType.OPEN.value else set()
-    for s in cfg.stages_of(MainStatus.OPPORTUNITY):
+    for s in cfg.flow_stages(MainStatus.OPPORTUNITY, cfg.flow_of(MainStatus.OPPORTUNITY, flow_id)):
         if s.sort_order <= target.sort_order and s.stage_type != StageType.LOST.value:
             if s.close_date_required:
                 out.add("expected_close_date")
@@ -519,7 +533,8 @@ _FIELD_LABELS = {
 
 
 def check_stage_requirements(
-    cfg: ConfigSnapshot, stage_id: UUID, *, values: dict, line_item_count: int, require_need: bool = False
+    cfg: ConfigSnapshot, stage_id: UUID, *, values: dict, line_item_count: int, require_need: bool = False,
+    flow_id: UUID | None = None,
 ) -> None:
     """Opportunity qualification (specific requirement, preliminary value) plus the configured mandatory fields of
     the target sub-stage. Applies on create, Convert, edits and transitions. At L3 (early identification) only the
@@ -531,7 +546,7 @@ def check_stage_requirements(
         missing.append("bant_need")
     if not values.get("estimated_value"):
         missing.append("estimated_value")
-    for name in sorted(required_fields(cfg, stage_id)):
+    for name in sorted(required_fields(cfg, stage_id, flow_id)):
         if name == "line_items":
             if line_item_count == 0:
                 missing.append(name)
@@ -709,9 +724,14 @@ async def apply_transition(
     if opp.on_hold:
         raise unprocessable("This opportunity is on hold: resume it before changing its stage.", "OPPORTUNITY_ON_HOLD")
     target = check_stage_choice(cfg, payload.sub_stage_id, open_only=False)
-    if target.id == opp.sub_stage_id:
+    # Switching flow (decision 2026-12-11): allowed while open, together with a stage of the new flow; it is
+    # recorded in the stage history and is never "backward".
+    current_flow = cfg.flow_of(MainStatus.OPPORTUNITY, opp.flow_id)
+    flow = common.resolve_flow(cfg, MainStatus.OPPORTUNITY, getattr(payload, "flow_id", None), current_flow)
+    common.require_in_flow(cfg, target, flow)
+    if target.id == opp.sub_stage_id and flow == current_flow:
         raise unprocessable("The opportunity is already in that sub-stage.")
-    backward = target.sort_order < cfg.stage(opp.sub_stage_id).sort_order
+    backward = flow == current_flow and target.sort_order < cfg.stage(opp.sub_stage_id).sort_order
     if payload.effective_date > today:
         raise unprocessable("The effective date cannot be in the future.")
     last = await last_effective_date(db, opp)
@@ -731,14 +751,16 @@ async def apply_transition(
         "bant_need": opp.bant_need, "estimated_value": opp.estimated_value,
         "expected_close_date": expected if not (won or lost) else (expected or payload.effective_date),
         "business_category_id": opp.business_category_id,
-    }, line_item_count=await lines.line_item_count(db, opp.id))
+    }, line_item_count=await lines.line_item_count(db, opp.id), flow_id=flow)
     probability = target.probability if payload.probability is None else payload.probability
     overridden = False if (won or lost) else check_probability(cfg, scope, target.id, probability, payload.probability_justification)
     if won or lost:
         probability = target.probability
 
     outcome = TransitionOutcome(from_stage=opp.sub_stage_id, backward=backward, won=won, lost=lost)
+    remarks = common.flow_change_remarks(cfg, current_flow, flow, payload.remarks)
     opp.sub_stage_id = target.id
+    opp.flow_id = flow
     opp.stage_effective_date = payload.effective_date
     opp.probability = probability
     opp.probability_overridden = overridden
@@ -756,7 +778,7 @@ async def apply_transition(
         opp.po_attachment_id = payload.po_attachment_id
     opp.updated_by = scope.user_id
     opp.updated_at = datetime.now(UTC)
-    db.add(history_row(opp, outcome.from_stage, payload.effective_date, payload.remarks, scope.user_id, backward=backward))
+    db.add(history_row(opp, outcome.from_stage, payload.effective_date, remarks, scope.user_id, backward=backward))
     await db.flush()
     return outcome
 

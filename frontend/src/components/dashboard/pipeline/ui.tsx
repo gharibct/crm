@@ -10,14 +10,6 @@ export const CATEGORY_SWATCH: Record<ForecastCategory, string> = {
   Pipeline: "bg-forecast-pipeline",
 };
 
-export const CATEGORY_HINT: Record<ForecastCategory, string> = {
-  Commit: "L1 deals: commercial negotiation and contract finalization.",
-  "Best case": "L2 deals: proposal preparation and submission.",
-  Pipeline: "L3 deals: early-stage opportunities.",
-};
-
-export const WON_HINT = "L0 deals: Closed Won and Closed Won – Extension (L0-X), closed in the quarter.";
-
 export const AGE_SHORT: Record<string, string> = {
   "0-30": "0–30d",
   "31-60": "31–60d",

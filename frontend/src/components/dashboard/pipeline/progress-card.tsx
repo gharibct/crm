@@ -26,7 +26,7 @@ export function ProgressCard({ hero, className }: { hero: ForecastSummary; class
         <h2 id="rg-h" className="text-md font-semibold text-ink">
           {q} progress
         </h2>
-        <p className="mt-1 text-xs text-ink-muted">{hero.is_past ? "Booked" : "Won + commit"} as a share of target</p>
+        <p className="mt-1 text-xs text-ink-muted">{hero.is_past ? "Booked" : "L0 + L0-X + L1"} as a share of target</p>
       </div>
       <RingGauge
         ratio={ratio}

@@ -152,6 +152,8 @@ export type Opportunity = {
   lead_id: string | null;
   lead_code: string;
   sub_stage_id: string;
+  /** Its stage flow (decision 2026-12-11); the server fills the default for older records. */
+  flow_id: string | null;
   sub_stage_name: string;
   stage_type: StageType;
   stage_color: string;
@@ -230,6 +232,7 @@ export type OpportunityPayload = {
   name: string;
   account_id: string;
   sub_stage_id: string;
+  flow_id?: string | null;
   owner_id?: string | null;
   geography_id?: string | null;
   region_id?: string | null;
@@ -257,6 +260,8 @@ export type OpportunityPayload = {
 
 export type TransitionPayload = {
   sub_stage_id: string;
+  /** Switch to this stage flow while open; `sub_stage_id` must then be one of its stages. */
+  flow_id?: string | null;
   effective_date: string;
   remarks?: string | null;
   probability?: number | null;

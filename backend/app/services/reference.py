@@ -11,7 +11,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.config import AppSettings, Currency, FinancialYear, LookupValue, SubStage
+from app.models.config import AppSettings, Currency, FinancialYear, LookupValue, StageFlow, SubStage
 from app.models.sales_structure import (
     Classification,
     ClassificationValue,
@@ -100,6 +100,29 @@ class ConfigSnapshot:
     lookups: dict[UUID, LookupValue] = field(default_factory=dict)
     geographies: dict[UUID, Geography] = field(default_factory=dict)
     regions: dict[UUID, Region] = field(default_factory=dict)
+    flows: dict[UUID, StageFlow] = field(default_factory=dict)
+
+    # --- stage flows (decision 2026-12-11) ---
+    def default_flow_id(self, main_status: MainStatus | str) -> UUID | None:
+        value = main_status.value if isinstance(main_status, MainStatus) else main_status
+        return next((f.id for f in self.flows.values() if f.main_status == value and f.is_default), None)
+
+    def flow_of(self, main_status: MainStatus | str, flow_id: UUID | None) -> UUID | None:
+        """A record's effective flow: its own, else the default of its Main Status (None before flows exist)."""
+        return flow_id or self.default_flow_id(main_status)
+
+    def in_flow(self, stage: SubStage, flow_id: UUID | None) -> bool:
+        """Whether a record on `flow_id` (effective) may be in `stage`. Closing stages are shared by every flow; an
+        open stage without a flow (data from before flows) counts as the default flow's."""
+        if stage.stage_type != StageType.OPEN.value:
+            return True
+        own = stage.flow_id or self.default_flow_id(stage.main_status)
+        return own == flow_id
+
+    def flow_stages(self, main_status: MainStatus, flow_id: UUID | None) -> list[SubStage]:
+        """The stages a record on `flow_id` (effective) moves through, in order: its flow's open stages, then the
+        shared closing ones."""
+        return [s for s in self.stages_of(main_status) if self.in_flow(s, flow_id)]
 
     # --- stages ---
     def stage(self, stage_id: UUID) -> SubStage:
@@ -210,6 +233,7 @@ async def load_config(db: AsyncSession) -> ConfigSnapshot:
         values=values, value_links=links,
         lookups={lv.id: lv for lv in (await db.execute(select(LookupValue))).scalars()},
         geographies={g.id: g for g in (await db.execute(select(Geography))).scalars()},
+        flows={f.id: f for f in (await db.execute(select(StageFlow))).scalars()},
         regions={r.id: r for r in (await db.execute(select(Region))).scalars()},
     )
 

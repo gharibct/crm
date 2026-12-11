@@ -21,6 +21,7 @@ from app.models.order import CustomerOrder
 from app.schemas.enums import (
     AccountStatus,
     ForecastCategory,
+    Measure,
     OpportunityState,
     OrderStatus,
     OrderType,
@@ -100,7 +101,7 @@ async def _quarter(
     current = cfg.quarter_of(today)
     forecast_q = next((q for q in quarters if current and q.key == current.key), quarters[0])
     q_no = quarters.index(forecast_q) + 1
-    index = await an.target_index(db, cfg, {fy_id})
+    index = await an.target_index(db, cfg, {fy_id}, f.measure)
     basis = an.resolve_target(index, an.filter_signature(f), scope, an.fy_slots(quarters))
     targets = [basis.amount(index, [(fy_id, i)]) for i in range(1, 5)]
     quarter_rows = an.quarter_forecasts(open_rows, won_rows, quarters, f, targets, today)
@@ -108,7 +109,7 @@ async def _quarter(
     summary = an.forecast_summary(q)
 
     def deals(categories: tuple[ForecastCategory, ...]) -> int:
-        # Deals with open revenue dated in the quarter (the pipeline counts revenue rows, decision 2026-12-02).
+        # Open deals counting in the quarter under Home's measure (sales: expected to close in it).
         in_q = an.windowed(open_rows, lambda d: an.in_period(d, forecast_q))
         return sum(1 for r in in_q if r.category in categories)
 
@@ -118,10 +119,11 @@ async def _quarter(
     scope_label = {"salesperson": "your quota", "manager": "team", "head": "company"}[view]
     return (
         HomeQuarter(
-            label=forecast_q.label, scope_label=scope_label, won=q.won, commit=q.commit, best_case=q.best_case,
+            label=forecast_q.label, scope_label=scope_label, won=q.won, won_l0x=q.won_l0x, commit=q.commit,
+            best_case=q.best_case,
             pipeline=q.pipeline, forecast=summary.forecast, target=q.target, gap=summary.gap, open_value=open_value,
             remaining=(q.target - q.won) if q.target is not None else None, coverage=summary.coverage,
-            won_deals=sum(1 for r in won_rows if r.closed_in(forecast_q)),  # an L0-X quarter is not a new win
+            won_deals=sum(1 for r in won_rows if r.closed_in(forecast_q)),  # only deals closed in the quarter are wins
             commit_deals=deals((ForecastCategory.COMMIT,)), best_case_deals=deals((ForecastCategory.BEST_CASE,)),
             pace_pct=round(pace), drill=q.drill,
         ),
@@ -133,11 +135,12 @@ def _person_row(
     key: str, label: str, target: float | None, rows: list[an.Row], won_rows: list[an.Row], attention_count: int,
     period: Period, drill: dict[str, str],
 ) -> HomePersonRow:
-    in_q = an.windowed(rows, lambda d: an.in_period(d, period))  # open revenue dated in the quarter
-    won = an._sum(an.booked(won_rows, period))  # L0 + L0-X booked in the quarter
+    in_q = an.windowed(rows, lambda d: an.in_period(d, period))  # open value counting in the quarter
+    booked = an.booked(won_rows, period)
+    won = an._sum(booked)  # won value booked in the quarter
     commit = an._sum([r for r in in_q if r.category == ForecastCategory.COMMIT])
     return HomePersonRow(
-        key=key, label=label, target=target, won=won, commit=commit,
+        key=key, label=label, target=target, won=won, won_l0x=an._l0x(booked), commit=commit,
         attainment=(won / target) if target else None, coverage=_coverage(an._sum(in_q), target, won),
         open_count=len(rows), attention_count=attention_count, drill=drill,
     )
@@ -472,14 +475,17 @@ async def home_summary(
     today = today or date.today()
     view = view_of(scope)
     # A salesperson's quarter is their own quota; a manager's the team's in their view; the head's the company's.
-    f = an.DashFilters(owner_id=scope.user_id) if view == "salesperson" else an.DashFilters()
+    # Home uses the sales measure (decision 2026-12-11): whole deal values, won at the actual close date, open at the
+    # expected close date, against Sales targets.
+    sales = Measure.SALES
+    f = an.DashFilters(owner_id=scope.user_id, measure=sales) if view == "salesperson" else an.DashFilters(measure=sales)
 
     open_rows = await an.pipeline_rows(db, cfg, scope, f)
-    # Only what is booked this financial year feeds the quarter figures: wins closed in it (L0) and earlier wins with
-    # revenue dated in it (L0-X, decision 2026-12-03).
+    # Only what is booked this financial year feeds the quarter figures.
     fy_period, _ = an.resolve_period(cfg, f)
     won_rows = await an.attach_bookings(
-        db, cfg, await an.fetch(db, cfg, scope, f, state=OpportunityState.WON, booked_period=fy_period.key), f
+        db, cfg, await an.fetch(db, cfg, scope, f, state=OpportunityState.WON, booked_period=fy_period.key,
+                                measure=f.measure), f
     )
     attention_count, attention_top, attention_by_key = await _attention(db, cfg, scope, f, view, today)
 
@@ -491,7 +497,7 @@ async def home_summary(
         rows=await an.deal_rows(db, cfg, attention_top), drill=f.drill(attention="true"),
     )
 
-    waiting = HomeWaiting(can_approve=scope.can("account.approve"))
+    waiting = HomeWaiting(can_approve=bool((await account_svc.load_approvers(db)).regions_for(scope, cfg.regions)))
     if view in ("salesperson", "head"):
         waiting.draft_orders = await _draft_orders(db, cfg, scope, today, own_only=view == "salesperson")
     if view in ("manager", "head"):

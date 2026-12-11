@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import Scope
 from app.models.accounts import Account, Contact
 from app.models.access import AccessVisibleOwner
-from app.schemas.enums import AccountStatus, AgeingBucket, ContactStatus, LookupCategory
+from app.schemas.enums import AccountStatus, AgeingBucket, ContactStatus, LookupCategory, MainStatus
 from app.schemas.sales import SalesContactIn, SalesContactRead
 from app.services.reference import ConfigSnapshot, require_active_user, require_lookup, unprocessable
 
@@ -43,6 +43,36 @@ AGEING_DAYS = {
     AgeingBucket.D61_90: (61, 90),
     AgeingBucket.D90_PLUS: (91, None),
 }
+
+
+# --- Stage flows (decision 2026-12-11) ------------------------------------------------------------------------------
+
+
+def resolve_flow(cfg: ConfigSnapshot, main_status: MainStatus, flow_id: UUID | None, current: UUID | None = None) -> UUID | None:
+    """The flow a record is put on: the chosen one (active and of this Main Status; an inactive flow only when it is
+    the record's current one), else the default flow."""
+    if flow_id is None:
+        return current or cfg.default_flow_id(main_status)
+    flow = cfg.flows.get(flow_id)
+    if flow is None or flow.main_status != main_status.value or (not flow.is_active and flow_id != current):
+        raise unprocessable("Select an active stage flow.", "FLOW_INVALID")
+    return flow.id
+
+
+def require_in_flow(cfg: ConfigSnapshot, stage, flow_id: UUID | None) -> None:
+    """A record's stage must belong to its flow (closing stages are shared by every flow)."""
+    if not cfg.in_flow(stage, flow_id):
+        flow = cfg.flows.get(flow_id) if flow_id else None
+        raise unprocessable(f"{stage.name} is not a stage of the {flow.name if flow else 'selected'} flow.", "STAGE_NOT_IN_FLOW")
+
+
+def flow_change_remarks(cfg: ConfigSnapshot, old: UUID | None, new: UUID | None, remarks: str | None) -> str | None:
+    """Stage history notes a flow change in the row's remarks (the row records the stage move itself)."""
+    if old == new:
+        return remarks
+    name = lambda f: cfg.flows[f].name if f in cfg.flows else "Standard"  # noqa: E731
+    note = f"Flow changed: {name(old)} → {name(new)}."
+    return f"{note} {remarks}" if remarks else note
 
 
 def ageing_bucket(days: int) -> AgeingBucket:

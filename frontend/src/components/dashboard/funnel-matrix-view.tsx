@@ -13,14 +13,16 @@ import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useUrlFilter } from "@/hooks/use-url-filter";
+import { useMeasureFilter } from "@/hooks/use-measure-filter";
 import {
   exportFunnelMatrix,
+  MEASURE_LABELS,
   useFunnelMatrix,
   type ExportFormat,
   type MatrixGrain,
   type MatrixOutcome,
   type MatrixTeam,
+  type Measure,
 } from "@/lib/api/analytics";
 import { currentFy, useConfig } from "@/lib/api/config";
 import { usePageBanner } from "@/stores/page-banner";
@@ -51,9 +53,10 @@ function Combo({ label, children }: { label: string; children: React.ReactNode }
 
 /** Funnel & Performance Matrix: count and value of every deal by salesperson, funnel bucket (L3 to Lost, Hold) and
  *  financial period, with the deals behind the figures. Built for checking migrated data person by person.
- *  Every choice lives in the URL, so a view can be bookmarked or shared. */
-export function FunnelMatrixView() {
-  const { filter, setFilter, patch } = useUrlFilter();
+ *  Every choice lives in the URL, so a view can be bookmarked or shared. The route fixes `measure` (decision
+ *  2026-12-11): Sales places deals at their close dates at full value; Revenue at their revenue dates. */
+export function FunnelMatrixView({ measure }: { measure: Measure }) {
+  const { filter, setFilter, patch } = useMeasureFilter(measure);
   const cfg = useConfig().data;
   const user = useSession((s) => s.user);
   const banner = usePageBanner();
@@ -81,7 +84,7 @@ export function FunnelMatrixView() {
     <main className="min-w-0 flex-1 px-4 pb-10 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1400px]">
         <DashboardHeader
-          eyebrow="Funnel & performance matrix"
+          eyebrow={`${MEASURE_LABELS[measure]} analysis · Funnel matrix`}
           title="Funnel & Performance Matrix"
           meta={m ? `${m.fy_label} · deals by salesperson, funnel and period · ${m.reporting_currency}` : "Deals by salesperson, funnel and period"}
           updatedAt={query.dataUpdatedAt}
@@ -153,7 +156,11 @@ export function FunnelMatrixView() {
           <div className="flex flex-col gap-4">
             <Card
               title="Summary"
-              subtitle={`${m.deal_count} ${m.deal_count === 1 ? "deal" : "deals"} · counts and ${m.reporting_currency} value. A closed deal sits in the period of its actual close date; an open or on-hold deal in the periods of its revenue rows (no rows: No date).`}
+              subtitle={`${m.deal_count} ${m.deal_count === 1 ? "deal" : "deals"} · counts and ${m.reporting_currency} value. ${
+                measure === "sales"
+                  ? "A closed deal sits in the period of its actual close date at its full value; an open or on-hold deal at its expected close date (none: No date)."
+                  : "A lost deal sits at its actual close date; a won, open or on-hold deal in the periods of its revenue rows (no rows: No date, or a won deal's close date)."
+              }`}
               aside={
                 <Combo label="Columns">
                   <SelectFilter aria-label="Columns" width="sm" value={grain} onChange={(e) => patch({ period_by: e.target.value === "year" ? "" : e.target.value })}>

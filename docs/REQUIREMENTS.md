@@ -43,7 +43,8 @@ match the table below.
 
 | Menu | Admin | Sales Head | Sales Manager | Salesperson | Presales / Delivery / Legal | Finance |
 |---|---|---|---|---|---|---|
-| Dashboards, Reports | Yes | Yes | Yes | Yes | No | Yes |
+| Sales Analysis (Sales Pipeline, Sales Performance), Revenue Analysis (Revenue Pipeline, Revenue Performance; *2026-12-11*), Reports | Yes | Yes | Yes | Yes | No | Yes |
+| Sales Insights (`analysis.view`) and Lead Insights (`lead_analysis.view`) (*2026-12-11*; every role, over its own visibility) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Leads, Opportunities, Activities, Tasks | Yes | Yes | Yes | Yes | Yes | Yes |
 | Accounts, Contacts | Yes | Yes | Yes | Yes | Yes (read) | Yes (read) |
 | Customer Orders | Yes | Yes | Yes | Yes (their own) | No | Yes |
@@ -122,6 +123,21 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
 - Fields per the DOCX: name, owner, Account Type (list), parent account (no cycles), HQ, geography, region (must
   belong to the geography), vertical (VERTICAL classification value), phone, website, account currency, billing
   address, description, Strategic flag, attachments. Codes `ACC-<year>-NNNN`.
+- **Who approves: the region's account approvers** (*user decision 2026-12-11, replaces approval by role*): each
+  region names one or more **account approvers** (Administration > Sales Structure > Regions; any active user, not a
+  role; table `region_account_approvers`; changes audited as `region.approvers`). They hold every power that used to
+  be the assigning roles': Approve / Send back, Make inactive / Reactivate, Owner and Strategic flag (on create and
+  edit, and ownership transfer), and the identity fields of an approved account, **for the accounts of their region
+  only** (the region the account is in now). They may also edit their region's accounts like the owner's branch.
+  - **Region required:** an account is sent for approval only with a region (`422 REGION_REQUIRED`).
+  - **No approver:** a region with no approver (and an account with no region) falls back to the holders of
+    `account.approve`, now meaning only that: Administrator (`db/add_region_account_approvers.sql` takes it from the
+    other roles). With approvers named, Administrator does not approve that region's accounts.
+  - **The approver's own account:** an approver who created an account in their region approves it **directly**
+    (Fresh / Sent Back -> Approved, no Send for approval and no notification to themselves). Someone else's account
+    must still be sent first.
+  - Approval requests notify the region's approvers (the fallback approvers when none), no longer the owner's managers.
+  Where the bullets below say "assigning role", read "account approver of the account's region".
 - **Account Status and approval workflow** (*decision 2026-11-24, replaces approval by Change status*):
   - New accounts are **Fresh**: the creator is still preparing them, and approvers don't see them as "to approve".
   - **Send for approval** (anyone who can edit the account: the owner, their manager, sales leadership):
@@ -197,8 +213,8 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
     and New initiative; both are disabled with the reason for accounts that aren't Approved.
   - *Filters:* search, Owner and Geography on the row; Account Status, Lifecycle, Engagement and Region under
     "More filters"; every active filter (including the cards' Strategic) shows as a removable chip.
-- **Who sets Strategic and approves accounts** (*review A5, confirmed unchanged*): the assigning roles (Sales
-  Manager, Sales Head, Administrator). Screens word it from the role labels.
+- **Who sets Strategic and approves accounts** (*review A5; changed 2026-12-11*): the account approvers of the
+  account's region (see "Who approves" above), no longer the assigning roles.
 - **Customer since (legacy)** (*decision 2026-11-24*): the verified historical customer date is **loaded by scripts**
   straight into the database for migrated customers. It is not accepted by the API (create / update ignore it) and
   not shown on screen; it still makes the account a Customer and is its "customer since" date.
@@ -362,6 +378,34 @@ services, endpoints and screens, **Leads** (`/leads`, `services/leads.py`) and *
   hold reason. The Salesforce loss / hold reasons were added to the Loss Reason and Hold Reason lists as they are
   (only typos fixed). Runbook: docs/SPLIT_LEADS_OPPORTUNITIES.md.
 
+### Stage flows (*decision 2026-12-11*)
+Leads and opportunities can follow different **stage flows**: named sets of open sub-stages (table `stage_flows`,
+`sub_stages.flow_id`, `leads.flow_id`, `opportunities.flow_id`).
+- Each Main Status has **one default flow**; the existing stages became the default **Standard** flow
+  (`db/add_stage_flows.sql`). An open sub-stage belongs to exactly one flow; **Closed Won, Closed Won – Extension and
+  Closed Lost belong to none and are shared by every opportunity flow**. A record or open stage with no flow reads as
+  the default flow's.
+- **Create**: the default flow is pre-selected; the salesperson may pick another active flow (`flow_id`); the starting
+  stage must be in it (`422 STAGE_NOT_IN_FLOW`; an unknown or inactive flow is `422 FLOW_INVALID`).
+- **Change flow any time while open**: Change stage takes an optional `flow_id`; the target stage must be in the new
+  flow. The stage history row is not marked backward and its remarks start "Flow changed: A → B.". A closed lead or
+  opportunity can't change flow.
+- **Lead Convert** pre-selects the default opportunity flow; it can be changed. A Closed Won carry-over keeps the
+  source opportunity's flow.
+- Probability, funnel code, weighted value and the mandatory-from flags stay on the sub-stage; the mandatory-from
+  flags count the stages of the record's own flow. Dashboards, targets and the board read the sub-stage, so they work
+  across flows unchanged; the Pipeline stage view groups by funnel code (L3 / L2 / L1).
+- **Administration → Sub-Stages** picks a flow, then lists its open stages plus the shared closing ones; add / edit
+  flow in a drawer (name, description, active, make default). The default can't be deactivated; making another flow
+  the default moves the mark. A flow must have an active sub-stage before it can become the default. New sub-stages go
+  to the end of the selected flow; reordering is within one flow. Records on an inactive flow keep it.
+- **Copy** (*decision 2026-12-11*): Add flow can copy another flow of the same Main Status
+  (`copy_from_flow_id`): its active open sub-stages with their order and settings.
+- **Delete a sub-stage** (*decision 2026-12-11*): from its grid row, after confirmation. Only an open sub-stage that
+  no lead or opportunity is on or has been on (`409`; deactivate it instead). Closing sub-stages, and the default
+  flow's last active sub-stage, can't be deleted (`422`). Audited as `sub_stage.delete`.
+- Screens show the flow picker only once a second active flow exists, so a single-flow setup looks as before.
+
 ### Dropped lines and per-line outcome on Closed Won (decision 2026-12-02)
 
 *Decision 2026-12-02 (user):* the lines of one opportunity rarely close together, so a line can be dropped and
@@ -508,9 +552,8 @@ Prospect / Lead, to Leads as described above).
   Settings (*Decision A11:* default includes Salesperson) and a justification; 0–100; audited.
   Weighted value = estimated value × probability / 100.
 - **Funnel code** is derived from the sub-stage only (L3 / L2 / L1 for open Opportunity sub-stages, L0, L0-X,
-  Lost); Administrators maintain the mapping. For **bookings** a won deal's value is split by financial year
-  (*decision 2026-12-03*, Pipeline, forecast and performance → Bookings): the close year's revenue is L0, revenue in
-  later financial years is L0-X.
+  Lost); Administrators maintain the mapping. How won value is booked depends on the measure (*decision 2026-12-11*,
+  Pipeline, forecast and performance → Sales and Revenue measures); the L0 / L0-X year split of 2026-12-03 is retired.
 - **Line items**: see "Opportunity line items" above (decision 2026-11-27 replaces the earlier category-based lines
   and the provisional value). Numbered 1..n; one currency (the opportunity's).
 - **Contacts**: only contacts of the initiative's account; new links must be Active; several optional roles each
@@ -803,8 +846,8 @@ Prospect / Lead, to Leads as described above).
     activity), shown once there is an account; "+ New contact" adds one to that account. *(Fixes the old
     drawer, which listed every contact before an account was chosen.)*
   - **Purpose** chips. The suggestion is the initiative sub-stage's **suggested activity purpose**
-    (Administration > Sub-Stages, `sub_stages.activity_purpose_id`; seeded, e.g. Proposal Submission →
-    Proposal Discussion). It is only a suggestion: any purpose, or none, may be chosen, and nothing checks
+    (`sub_stages.activity_purpose_id`; seeded, e.g. Proposal Submission → Proposal Discussion; not shown or
+    edited in Administration, *decision 2026-12-11*). It is only a suggestion: any purpose, or none, may be chosen, and nothing checks
     the purpose against the stage.
   - **Subject** is filled in automatically from the type, the people present (else the account) and the
     purpose ("Call with Layla Nasser – Proposal Discussion") until the user edits it.
@@ -954,9 +997,16 @@ Prospect / Lead, to Leads as described above).
   quarter's target is the sum of its three months and the annual target the sum of all twelve; there is no
   quarterly or annual entry. Dashboards, Home and reports stay quarterly, using those sums. The quarterly targets
   deployed before this were test data and are deleted by `db/add_monthly_targets.sql`.
-- **Achievement** = Closed Won value (USD) whose Actual Close Date is in the month (quarter, year: the sum of its
-  months) and whose owner / geography /
-  region / classification value equals the target's value. Achievement % = N/A when the target is 0; variance =
+- **Target type** (*decision 2026-12-11*): every target is a **Sales** or a **Revenue** target, and the one-per-month
+  rule applies per type (a value may have both for the same month). Targets planned before this are Revenue targets
+  (`db/add_target_type.sql`). The screen has a **Sales targets | Revenue targets** switch above the dimension tabs (in
+  the URL as `type`, default Revenue); grid, drawer, export and "won" links follow it. The same permissions plan both
+  types. Dashboards read the targets of their measure (Sales Analysis → Sales, Revenue Analysis → Revenue; Home →
+  Sales).
+- **Achievement** = Closed Won value (USD) under the target type's measure in the month (quarter, year: the sum of its
+  months): Sales = the whole value of deals whose Actual Close Date is in it; Revenue = the revenue rows of Closed Won
+  deals dated in it (a won deal without revenue rows: its value at the close date). Only deals whose owner / geography /
+  region / classification value equals the target's value count. Achievement % = N/A when the target is 0; variance =
   achievement − target. A booking counts towards every dimension's target it matches; targets of different
   dimensions are never added together (dashboards roll up *within* a hierarchy, see Target roll-up below).
 - **Screen**: one tab per dimension, a read-only grid of that dimension's values (active master values plus any with
@@ -973,7 +1023,7 @@ Prospect / Lead, to Leads as described above).
 
 ## Funnel & Performance Matrix (dashboard, decision 2026-12-02)
 
-*Decision 2026-12-02 (user):* a dashboard under Pipeline & Forecast and Sales Performance (`/dashboards/funnel-matrix`,
+*Decision 2026-12-02 (user):* a dashboard in Sales Analysis and Revenue Analysis (`/sales/funnel-matrix`, `/revenue/funnel-matrix`, *decision 2026-12-11*;
 `performance.view`; export also needs `report.export`) for the Sales Head to check migrated Salesforce data person by
 person. It combines the funnel and the performance views: a **pivot** on top and the **deals behind it** below, both
 exportable (Excel: Summary + Detail sheets; CSV: detail).
@@ -981,9 +1031,10 @@ exportable (Excel: Summary + Detail sheets; CSV: detail).
   common filters (salesperson, reporting manager, geography, region, classifications). Values are USD; dropped lines
   never count.
 - **Funnel bucket**, one per deal so totals add up: `L3`, `L2`, `L1` (open, not on hold), `Hold` (any open deal on
-  hold, whatever its level), `L0` and `L0-X` (Closed Won / Won - Extension), `Lost`. A won deal with revenue in later
-  financial years is split (*decision 2026-12-03*): its close-year part is `L0` at the actual close date, each later
-  year's revenue is `L0-X` at its revenue date (one detail line per part; the deal counts once in the totals).
+  hold, whatever its level), `L0` and `L0-X` (Closed Won / Won - Extension), `Lost`. Under Revenue a won deal sits at each revenue row's date
+  (one detail line per part; the deal counts once in the totals), tagged L0-X by the L0-X setting; under Sales it sits
+  whole at its actual close date and only extension deals are L0-X (*decision 2026-12-11*). Under Sales an open or
+  on-hold deal sits at its expected close date instead of its revenue rows.
 - **Period of a deal**: its **actual close date** when closed. An open or on-hold deal sits in the periods of its
   **revenue rows** (*decision 2026-12-02*; was the expected close date), valued at the revenue dated in each; a cell
   and a total count distinct deals. Open / hold deals without revenue rows are in a **No date** column; dates outside
@@ -996,12 +1047,166 @@ exportable (Excel: Summary + Detail sheets; CSV: detail).
   it was a dropdown defaulting to the widest view).
 - Every choice is in the URL, so a view can be bookmarked or shared.
 
+## Sales Insights (*decision 2026-12-11*; first named Analysis Explorer)
+
+A slice-and-dice page for **every role** (`/analysis`, menu group Insights; permission `analysis.view`, seeded for
+every role, `db/add_analysis_all_roles.sql`; Role Management can take it away). Every figure is over the caller's
+visibility scope and in USD; Customer Order values never count. Built by `services/analysis.py`.
+
+- **Written for salespeople** (user decision 2026-12-11): plain sales words, not analyst terms, but **no new names
+  for figures**: the choices keep the app's names, in this order: **Revenue, Weighted Pipeline, Sales Value, Sales
+  Count** (Sales / Revenue as in the analysis menus, Weighted as on the pipeline). Sales Value stays the
+  default. The filters read *Deal status* (Outcome: Won / Open / On hold / Lost),
+  *Funnel* (funnel code, shown with its meaning: L0 · Won, L0-X · Won, extension / later year, L1 ·
+  Commit, L2 · Best case, L3 · Pipeline, **Hold**, Lost), *Financial year*, *Manager*; months by name. The total tile says what
+  it counts ("Won · 12 deals"), the breakdown is "By <group>" with "Break down by", "Share of total" and "Gap to
+  target". **Filter values show no figures** beside them.
+- **Layout decisions (user, 2026-12-11)**:
+  - **What is applied shows at the top** (the "Showing" strip above Show): every applied selection, **defaults
+    included** (the current financial year, Deal status Won), all shown alike, each with ✕ to remove it (removing
+    every Deal status means all statuses, `outcome=any`). What is shown is in the page heading, not in the strip.
+  - **Financial year is mandatory and single** (user decision 2026-12-11): a radio list, always in the panel; no
+    "All years", no multi-year selection (`422` "Pick one financial year."). Its chip has no ✕; pick another year in
+    the filters. the user's own choices are removable chips.
+  - **Active values only, plus one "Inactive" option** (*user decision 2026-12-11*): values whose master record is
+    inactive (geography, region, user, lead source, business category, classification value) are not listed. Instead
+    the group ends with one **Inactive** option, like "Not set": ticking it selects every record whose value is
+    inactive (`<group>=inactive`, or `cls=<id>:inactive`), and it can be combined with active values. It shows only
+    when the group has inactive values. The financial year has no Inactive option (one year is always picked; an
+    inactive year is listed only while chosen). Periods, deal statuses and funnel codes are always active.
+  - **Every active filter value is always listed**, never hidden or cut behind "Show all" (long lists scroll; Account,
+    the one very long list, shows 60 and a search). A value with nothing under the other filters, or a filter that
+    doesn't apply to the chosen figure (Deal status for Weighted Pipeline), is **disabled**; a ticked one
+    stays clickable so it can be cleared.
+  - **Default filters** on first open: Financial year, Quarter, Deal status, Funnel, Region and the classifications
+    other than SBU and Vertical. Month, Geography, Salesperson, Manager, SBU, Vertical, Account, Lead source and
+    Business category are added from Choose filters when wanted.
+  - **KPI tiles**: the total (with the previous year's figure as plain text) and Q1–Q4; **no increase / decrease
+    indicators**.
+  - **Summary by** (the card is titled just "Summary by"; the chosen group shows in the switch, which sits beside
+    the title; as design-ideas/analysis-01.png; no dropdown):
+    Funnel, Region, Salesperson (not for someone who sees only their own deals, whose summary opens by Funnel) and
+    the classifications except SBU. Not by Financial year, Quarter, Month, Deal status, Geography, Manager, SBU,
+    Account, Lead source or Business category. Its table always shows **Q1, Q2, Q3, Q4, Total**
+    and Share, with a Total line (as the user's sample); a quarter the filters exclude shows "—". **No trend.**
+- **Visibility**: a salesperson sees only their own deals (and those they contribute to), a manager their
+  branch, a whole-organization viewer everything, exactly as the lists. Someone who sees only their own records gets
+  no Salesperson / Manager filters by default and the summary by Funnel instead of Salesperson. **Targets**: a
+  whole-organization viewer sees every target dimension; anyone else only salesperson targets, and only their own and
+  their reportees' (a geography, region or classification target covers the whole organization, so it isn't
+  compared with a partial view).
+
+- **Output** (one at a time): Sales Value, Sales Count, Revenue Value, Weighted Pipeline. **No Lead Count on this
+  page** (*user decision 2026-12-11*): leads have their own page, Lead Insights (below); `output=lead_count` is no
+  longer accepted. There is no
+  Revenue Count (a deal's revenue rows would count once per row).
+  - *Sales Value / Count*: whole deal value; a closed deal at its actual close date, an open or on-hold deal at its
+    expected close date.
+  - *Revenue Value*: a won deal's revenue rows at their revenue dates (L0 / L0-X per the L0-X setting; no rows: its
+    value at the close date), an open or on-hold deal's revenue rows (none: no date), a lost deal's value at its
+    actual close date.
+  - *Weighted Pipeline*: open deals only (Outcome is fixed to Open), value × probability at the expected close date.
+- **Filters** (left panel; values within a group are OR-ed, groups AND-ed): Financial year (one, mandatory; default the current year), Quarter, Month, Outcome (Won / Open / Hold / Lost, default **Won**), Funnel code (L0, L0-X, L1, L2,
+  L3, Lost), Geography, Region, Salesperson (owner), Reporting manager (the owner's direct manager), every active
+  classification, Account, Lead source, Business category (which show by default: see Layout decisions). The server
+  works out what each value would give under the *other* filters to enable or disable it (not displayed).
+  **Choose filters** picks the groups shown and their order, remembered per user on that browser; a group with an
+  active filter always shows.
+- **Line-level classifications** (SBU, Service Offering, Product, ...): a deal counts the share of its line value on
+  matching lines, and a revenue row on one line counts only when that line matches (as the dashboards). Grouped by
+  one, a deal's value is split over its lines' values; counted, the deal appears under each value (no share shown).
+- **KPIs**: the total and the number of deals; with one financial year, the same filters in the previous
+  year (plain figure) and the four quarters; a quarter tile includes / excludes that quarter.
+- **Summary** by the chosen breakdown: Q1–Q4 (of the selected years), total, share of the total; the first 50
+  values, the rest summed as Others; a Total line. Selecting a row filters the page to it.
+- **Target overlay**: for Sales or Revenue Value with Outcome exactly Won, grouped by Geography, Region, Salesperson
+  or a classification: each value's own target of the matching type (Sales / Revenue) for the selected years,
+  quarters and months, achievement % and variance. No roll-up (as the reports).
+- **Records**: the opportunities behind the figures, with what each adds under the filters;
+  search (code, name, account), sort, paging server-side (10 rows a page, user decision 2026-12-11); Export to Excel; a row opens the record.
+- **Saved views**: a user's named filter sets (`analysis_saved_views`), private to the person signed in (not the one
+  they work as); names unique per user (409 `VIEW_EXISTS`). The page URL holds every choice, so a view can also be
+  shared as a link.
+- **Speed: figures are cached** (*user decision 2026-12-11*: sales data changes rarely). The API keeps the loaded
+  deals in memory per visibility, shared by the summary, the deal list and every filter click; the first view after
+  a change takes longer while they are loaded again. Saving anything the figures come from (opportunities and their
+  lines or revenue, accounts, users and access, configuration, sales structure) clears it at once. Changes made
+  outside the app (import scripts, SQL) show after `ANALYSIS_CACHE_MINUTES` (default 240) or an API restart.
+  Deals and leads are cached apart: saving a lead leaves the deals cached, and the other way round.
+
+## Lead Insights (*decision 2026-12-11*)
+
+Sales Insights' sibling for leads (`/lead-insights`, menu group Insights; permission `lead_analysis.view`, seeded for
+every role, `db/add_lead_insights.sql`). Built by `services/lead_analysis.py` on the same code as Sales Insights
+(`services/analysis.py`: data set, filter arithmetic, facets, breakdown) and the same page kit; over the caller's
+visibility, exactly as the Leads list.
+
+- **The figure is always the number of leads**, so there is no "Show" choice. A lead falls in the financial year,
+  quarter and month of its **created date**. Leads created before the first financial year configured belong to no
+  year and so can't appear (the year is mandatory).
+- **Filters** (*user decision 2026-12-11*; the panel has exactly these, no "Choose filters"): **Financial year**
+  (one, mandatory; default the current year, as Sales Insights), **Quarter**, **Month** (both none selected by
+  default), **Lead status** (Open / Converted / Disqualified; **Open on launch**, removing it means every status,
+  `status=any`), **Lead type**, **Lead source**, **Salesperson** (the lead's owner). Values within a group are OR-ed,
+  groups AND-ed; every value is listed, one with nothing under the other filters is disabled; inactive lookup values
+  and users sit behind one "Inactive" option, as in Sales Insights.
+- **Summary by**: Lead status, Lead type, Lead source, Salesperson (not for someone who sees only their own leads,
+  whose summary opens by Lead source). Q1–Q4, Total and Share of total, a Total line; the first 50 values, the rest as
+  Others; selecting a row filters the page to it. No targets (none exist for leads).
+- **KPIs**: the total (what it counts in words: "Open leads", "All leads"), the previous year's figure as plain text,
+  and Q1–Q4 tiles that include / exclude a quarter. The "Showing" strip above them lists every applied filter,
+  defaults included, each removable except the year.
+- **Leads grid** (the leads behind the figures): code, name, account, owner, stage and status (a converted lead links
+  its opportunity), lead type and source, created date; search (code, name, account), sort (name, created; newest
+  first), paging server-side (10 a page), Export to Excel; a row opens the lead.
+- **Saved views**: as Sales Insights, but kept apart (`analysis_saved_views.page` = `leads`); the same name may exist
+  on both pages. The page URL holds every choice and can be shared.
+- **Speed**: leads are loaded once per visibility and cached like Sales Insights' deals (columns only; about 6 s the
+  first time on 53,000 leads, then under a second per click). Saving a lead, an account name, a user, access or
+  configuration clears them.
+
 ## Pipeline, forecast and performance (dashboards and reports)
 
 - **People filters on Pipeline & Forecast and Sales Performance** (*decision 2026-12-08*): a Sales User picks Owner from
   themself and their reportees, and Manager from those of them who have reportees. An Administrator (sees and edits all
-  opportunities) picks from everyone. Corporate Users don't get the two filters.
+  opportunities) picks from everyone. Corporate Users don't get the two filters. *Superseded 2026-12-11:* Sales /
+  Revenue Pipeline and Sales / Revenue Performance no longer have the Manager and Owner filters; they always cover
+  everyone in the caller's visibility, and an owner_id / manager_id in their address is ignored. The "by owner" chart
+  and the attainment-by-salesperson table still open a person's deals in the side panel. Home's people table links a
+  name to that branch's Opportunities list ("Reporting to" chip) instead of the Pipeline.
 
+- **Sales and Revenue measures** (*decision 2026-12-11*). The dashboards come in two menu groups, **Sales Analysis**
+  and **Revenue Analysis**: **Sales Pipeline** / **Revenue Pipeline** (`/sales/pipeline`, `/revenue/pipeline`) and
+  **Sales Performance** / **Revenue Performance** (`/sales/performance`, `/revenue/performance`; renamed from
+  Pipeline / Achievement, *decision 2026-12-11*). The Funnel Matrix (`/sales/funnel-matrix`, `/revenue/funnel-matrix`)
+  is hidden from both menus (*decision 2026-12-11*); its pages stay reachable by address. The route fixes the
+  measure; there is no switch on the page. Old `/dashboards/*` links redirect to the Sales pages, and the former
+  `/sales/achievement`, `/revenue/achievement` to their Performance pages.
+
+  | | Sales measure | Revenue measure |
+  |---|---|---|
+  | Value | Whole opportunity value (USD) | Revenue rows (USD), dropped lines excluded |
+  | Won (achievement) | Closed Won, whole value at the **actual close date** | Revenue rows of Closed Won deals, each at its **revenue date** (no rows: the value at the close date) |
+  | Open (pipeline, forecast) | Whole value at the **expected close date** | Open revenue rows at their revenue dates (rules below) |
+  | Targets | Sales targets | Revenue targets |
+
+  The bullets below describe the Revenue measure; under Sales, read "expected close date" for "revenue date" and
+  "no expected close date" for "Not scheduled". Drills to the opportunity list carry `measure`, so "Booked in" means
+  the same thing on the list. The L0 / L0-X year split of bookings (2026-12-03) is retired.
+- **L0-X** (*decision 2026-12-11*): the stage Closed Won – Extension (funnel code L0-X) stays and counts as won in
+  both measures. In Sales Analysis, L0-X = extension deals only. In Revenue Analysis it follows the system setting
+  **L0-X in Revenue Analysis** (Administration → Configuration → Application settings): *Later-year revenue +
+  extension deals* (default: won revenue dated after the close financial year also counts as L0-X) or *Extension deals
+  only*.
+- **Funnel levels shown by code** (*decision 2026-12-11*): the dashboards, Home, Sales Targets and Reports label the
+  levels L0, L0-X, L1, L2, L3 (no longer Closed won / Commit / Best case / Pipeline; those names were ours). Each code
+  has a hover hint; L0-X's hint follows the measure and the setting above. **L0 and L0-X are shown apart wherever won
+  value is shown**: Pipeline (forecast card bar and legend, quarter chart, quarter drill), Performance (attainment card,
+  quarter bars, salesperson table L0 / L0-X / Total columns, a funnel-code pill on won rows of the closed table), Home
+  (quarter card, people table), Sales Targets (row drawer and export; the grid cells keep the total) and Reports
+  (Closed Won Bookings funnel column and L0 / L0-X KPIs; the performance and Target vs Achievement reports add L0 and
+  L0-X columns). Forecast (L0 + L0-X + L1), attainment and target achievement still use L0 + L0-X. Stage names on the
+  opportunity (Closed Won, Closed Won – Extension) are unchanged.
 - **Pipeline** = Main Status Opportunity, open, not discontinued, not on hold. **Counted from revenue rows**
   (*decision 2026-12-02*; was the estimated value at the expected close date): a period holds the open revenue dated
   in it (USD, rows on dropped lines excluded; under a line-level classification filter a row on a line counts only
@@ -1097,20 +1302,18 @@ exportable (Excel: Summary + Detail sheets; CSV: detail).
     filtered person only when a salesperson is selected; the filtered manager's branch when a manager is); a row is
     on pace when its attainment ≥ the page's pace (expected by today ÷ target). Selecting a row opens its deals.
   - The closed-opportunity list (won and lost, newest first, paged server-side) narrows by outcome and loss reason.
-- **Bookings** = Closed Won value, **split by financial year** (*decision 2026-12-03 (user)*,
-  `services/bookings.py`); Customer Order values are never added.
-  - The **first year** is the financial year in which the opportunity was closed (its actual close date).
-  - **L0** = the revenue of the first year (and any earlier-dated revenue), booked at the **actual close date**.
-    It equals the value minus L0-X.
-  - **L0-X** = the revenue dated in each **later** financial year, booked in that year and quarter at its
-    **revenue date** (rows on dropped lines never count).
-  - A deal whose revenue all falls in the close year is all L0, as before.
-  - Applies everywhere won value is counted: Pipeline & Forecast (Closed Won, quarter forecasts), Sales Performance
-    (booking achievement, by quarter, last year, attainment rows), Home's quarter card and people table, Sales
-    Targets achievement, the Closed Won / performance reports, and the Funnel & Performance Matrix.
-  - **Won counts, win rate and average deal size stay on the actual close date**: an L0-X year adds value, not a win.
-  - Drills to the Opportunities list use `booked_period` ("Booked in …"): closed in the period, or Closed Won in an
-    earlier year with revenue dated in it.
+- **Bookings** = Closed Won value under the page's measure (*decision 2026-12-11 (user)*, replaces the 2026-12-03
+  year split; `services/bookings.py`); Customer Order values are never added.
+  - **Sales**: the whole value at the **actual close date**.
+  - **Revenue**: each revenue row of the won deal at its **revenue date** (rows on dropped lines never count); a won
+    deal without revenue rows books its value at the actual close date. Its L0 / L0-X tag follows the L0-X setting.
+  - Applies everywhere won value is counted: Pipeline (Closed Won, quarter forecasts), Achievement (booking
+    achievement, by quarter, last year, attainment rows), Home's quarter card and people table (Sales), Sales Targets
+    achievement (the target type's measure), the Closed Won / performance reports, and the Funnel Matrix.
+  - **Won counts, win rate and average deal size stay on the actual close date**: revenue in another period adds
+    value, not a win.
+  - Drills to the Opportunities list use `booked_period` with `measure` ("Sales booked in …": closed in the period;
+    "Revenue booked in …": won with revenue dated in it, or won in it without revenue rows).
 - **Performance KPIs**: booking achievement, Sales Target (Target roll-up above), achievement %, variance, won,
   lost, win rate (N/A without closures), average deal size (N/A without wins). Per-salesperson rows use the
   salesperson's own target; per-branch rows the branch roll-up. Reports keep the exact single-dimension targets.
@@ -1169,19 +1372,26 @@ exportable (Excel: Summary + Detail sheets; CSV: detail).
 | Quarter summary | Own | Their teams | Company |
 | Tasks | Mine: overdue and due today | Team overdue | Not shown |
 | Deals needing attention | Own | Their teams | Largest across the company |
-| Waiting on you | Own won deals with a Draft order | Accounts sent for approval | Accounts sent for approval; Draft orders |
-| Quiet accounts | Accounts they own | Accounts their team owns | Strategic accounts only |
-| Activity | By others on accounts they own | Per team member, this week | Not shown |
+| Orders awaiting confirmation | Own won deals with a Draft order | Not shown | Not shown |
+| Waiting on you | Not shown (*removed 2026-12-11*) | Not shown (*removed 2026-12-11*) | Not shown (*removed 2026-12-11*) |
+| Quiet accounts | Not shown (*removed 2026-12-11*) | Not shown (*removed 2026-12-11*) | Strategic accounts gone quiet |
+| Activity | By others on accounts they own | Not shown (Team activity this week *removed 2026-12-11*) | Not shown |
 | By salesperson | Not shown | Their teams | By team |
 | Quick actions | Yes | Yes | Not shown |
+
+*User decision 2026-12-11:* the Home page no longer shows **Waiting on you** (the manager's accounts-to-approve
+card and the Sales Head's header figures), **Team activity this week** or **Quiet accounts**. Account approvals
+stay on the Accounts list (Pending Approval) and Draft orders on Customer Orders. The rules below for those
+sections are kept for reference.
 
 ### Rules (no new business rules: every figure reuses an existing definition)
 
 - **Everything is calculated on the server** in one summary call (`GET /home`), over the caller's scope, and each
   row or count links to the existing filtered list. Each section shows at most 5 rows plus "View all".
 - **Quarter summary**: the current fiscal quarter's Closed Won, Commit, target, gap and coverage, exactly as the
-  Pipeline & Forecast forecast card (same Target roll-up). "No target set" when the roll-up finds none. Links to
-  Pipeline & Forecast.
+  Sales Analysis · Sales Pipeline forecast card (same Target roll-up). Home uses the **sales measure** and **Sales targets**
+  (*decision 2026-12-11*): whole deal values, won at the actual close date, open at the expected close date. "No
+  target set" when the roll-up finds none. Links to Sales Analysis · Sales Pipeline.
   - **Forecast = Closed Won + Commit.** Best case is shown beside it, labelled as upside, and is never added to
     the forecast.
   - **Coverage** = open value expected to close in the quarter (Commit + Best case + Pipeline) ÷ (target − Closed
@@ -1226,7 +1436,8 @@ exportable (Excel: Summary + Detail sheets; CSV: detail).
   salesperson in view with quarter target, Closed Won, Commit, coverage, open opportunities and needing
   attention. Since 2026-11-28 one row per direct reportee, rolling up their whole branch (targets included).
   Selecting a row opens Pipeline & Forecast filtered to that reporting manager.
-- **Quick actions**: Log activity (the shared drawer), New initiative, New contact, New task. They open the
+- **Quick actions**: New opportunity, New contact, New task (Log activity *removed 2026-12-11*, user decision:
+  activities are logged from the record). They open the
   existing forms; nothing new is saved from Home. Unavailable actions are disabled with the reason.
 - **Links** (*review 2026-11-16*): every task, initiative, account, order and activity name on the page opens
   that record.
@@ -1270,8 +1481,8 @@ weekly snapshot of the open pipeline (a new table and a scheduled job). Not part
 
 ## Administration
 
-Administrator-only: Sub-Stages (name, order, default probability, funnel code, mandatory-from flags, suggested
-activity purpose, active); lists (loss reasons, activity types with the interaction flag, activity purposes, lead
+Administrator-only: stage flows and their Sub-Stages (name, order, default probability, funnel code, mandatory-from flags, active;
+delete when unused); lists (loss reasons, activity types with the interaction flag, activity purposes, lead
 sources, lead types, business categories, contribution roles, contact roles, account types, hold reasons, sales
 item categories, revenue streams, task templates, contact departments; contact roles carry the key-role flag);
 financial years and the current one; currencies and rates to USD; settings (company name, inactivity threshold,
@@ -1317,8 +1528,8 @@ kept. Changing the owner on a record's own edit screen and the **Bulk Ownership 
   so credit stays with whoever closed them; same locks as the edit screens (`OPPORTUNITY_CLOSED`, `LEAD_CONVERTED`,
   `ACCOUNT_INACTIVE` ...). The bulk screen counts closed records but does not list them.
 - **Rights per record** as on its edit screen: lead / opportunity need `<entity>.reassign` and the right to edit it
-  (own branch, or `edit_all`); accounts need `account.approve` plus `account.edit` in the owner's branch or
-  `account.edit_all`. The new owner must be an active user.
+  (own branch, or `edit_all`); accounts need `account.edit` and the caller must be an account approver of the
+  account's region (*2026-12-11*; the fallback approvers for a region with none). The new owner must be an active user.
 - **Contributors**: a new owner who is a contributor on the opportunity is removed from the contributors (audited),
   instead of refusing the change.
 - **Notifications**: an edit-screen transfer notifies the new and previous owner per record; a bulk transfer sends

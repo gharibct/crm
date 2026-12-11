@@ -31,6 +31,7 @@ from app.models.sales_structure import (  # noqa: E402
     ClassificationValueLink,
     Geography,
     Region,
+    RegionAccountApprover,
 )
 from app.models.users import User  # noqa: E402
 from app.schemas.enums import RoleCode  # noqa: E402
@@ -126,6 +127,11 @@ async def seeded_db():
                             is_active=True, created_by=None, updated_by=None, created_at=now, updated_at=now)
             db.add(region)
             ids[key] = region.id
+        await db.flush()
+        # Account approvers by region (decision 2026-12-11): UAE has two (manager, head), Oman the manager, India
+        # South none (its accounts fall back to account.approve: Administrator).
+        for reg, approver in (("reg:UAE", "manager"), ("reg:UAE", "head"), ("reg:OMAN", "manager")):
+            db.add(RegionAccountApprover(id=uuid4(), region_id=ids[reg], user_id=ids[approver], created_at=now))
         org = SalesOrganization(id=uuid4(), code="GLOBAL", name="Global Sales", head_user_id=ids["head"],
                                 is_active=True, created_at=now, updated_at=now)
         db.add(org)

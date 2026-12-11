@@ -14,7 +14,7 @@ from app.models.opportunity import (
     OpportunityContributor,
     OpportunityLineItem,
 )
-from app.schemas.enums import LineDisposition, LineStatus, LookupCategory, OriginType, StageType
+from app.schemas.enums import LineDisposition, LineStatus, LookupCategory, MainStatus, OriginType, StageType
 from app.schemas.opportunity import TransitionRequest
 from app.services import opportunities as svc
 from app.services import opportunity_delivery as delivery
@@ -124,12 +124,15 @@ async def settle_lines_on_won(
 
     carry = payload.carry_over
     stage = svc.check_stage_choice(cfg, carry.sub_stage_id or opp.sub_stage_id, open_only=True)
+    # The carry-over keeps the source's stage flow (spawn_from copies it), so its stage must be one of that flow.
+    flow = cfg.flow_of(MainStatus.OPPORTUNITY, opp.flow_id)
+    common.require_in_flow(cfg, stage, flow)
     # Required on every open opportunity (decision 2026-12-02); a legacy source without one: the Closed Won date.
     expected = carry.expected_close_date or opp.expected_close_date or payload.effective_date
     svc.check_stage_requirements(cfg, stage.id, values={
         "bant_need": opp.bant_need, "estimated_value": sum(float(i.line_value) for i in hunt),
         "expected_close_date": expected, "business_category_id": opp.business_category_id,
-    }, line_item_count=len(hunt))
+    }, line_item_count=len(hunt), flow_id=flow)
     now = datetime.now(UTC)
     new = await spawn_from(
         db, cfg, opp, name=carry.name, move=hunt, user_id=scope.user_id, now=now, sub_stage_id=stage.id,

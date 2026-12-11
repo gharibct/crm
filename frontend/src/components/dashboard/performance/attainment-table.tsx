@@ -11,7 +11,9 @@ const EXPORT_COLUMNS: ExportColumn<AttainmentRow>[] = [
   { header: "Salesperson", value: (u) => u.label },
   { header: "Detail", value: (u) => u.sub },
   { header: "Target (USD)", value: (u) => u.target, money: true },
-  { header: "Booked (USD)", value: (u) => u.booked, money: true },
+  { header: "L0 (USD)", value: (u) => u.booked - u.booked_l0x, money: true },
+  { header: "L0-X (USD)", value: (u) => u.booked_l0x, money: true },
+  { header: "Total booked (USD)", value: (u) => u.booked, money: true },
   { header: "Attainment %", value: (u) => (u.target ? Math.round((u.booked / u.target) * 100) : null) },
   { header: "Won", value: (u) => u.won },
   { header: "Lost", value: (u) => u.lost },
@@ -59,22 +61,26 @@ export function AttainmentTable({
       {units.length ? (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] table-fixed border-collapse text-sm">
+            <table className="w-full min-w-[1000px] table-fixed border-collapse text-sm">
               <colgroup>
-                <col className="w-[24%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[24%]" />
-                <col className="w-[10%]" />
+                <col className="w-[20%]" />
+                <col className="w-[9%]" />
+                <col className="w-[9%]" />
+                <col className="w-[9%]" />
+                <col className="w-[9%]" />
+                <col className="w-[18%]" />
+                <col className="w-[9%]" />
+                <col className="w-[7%]" />
                 <col className="w-[8%]" />
-                <col className="w-[10%]" />
-                <col className="w-[4%]" />
+                <col className="w-[2%]" />
               </colgroup>
               <thead className="border-b border-line">
                 <tr>
                   <SortTh label="Salesperson" />
                   <SortTh label="Target" right />
-                  <SortTh label="Booked" right />
+                  <SortTh label="L0" right />
+                  <SortTh label="L0-X" right />
+                  <SortTh label="Total" right />
                   <SortTh label="Attainment" />
                   <SortTh label="Won / lost" right />
                   <SortTh label="Win rate" right />
@@ -99,6 +105,8 @@ export function AttainmentTable({
                         <Person name={u.label} sub={u.sub} />
                       </td>
                       <td className={cn(TD, "text-right tabular-nums")}>{formatMoney(u.target)}</td>
+                      <td className={cn(TD, "text-right tabular-nums")}>{formatMoney(u.booked - u.booked_l0x)}</td>
+                      <td className={cn(TD, "text-right tabular-nums")}>{formatMoney(u.booked_l0x)}</td>
                       <td className={cn(TD, "text-right font-semibold text-ink tabular-nums")}>{formatMoney(u.booked)}</td>
                       <td className={TD}>
                         <div className="flex items-center gap-3">

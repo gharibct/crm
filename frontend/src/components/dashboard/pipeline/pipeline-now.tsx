@@ -4,15 +4,16 @@ import type { Bucket, ForecastCategory } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useSalesStructure } from "@/lib/api/sales-structure";
+import { LEVEL_HINT } from "@/lib/funnel-levels";
 import { GEO_MAP_REGION } from "@/lib/geo-map";
 import { WORLD_DOT_MAP, type MapRegion } from "@/lib/world-dot-map";
 import { OwnerListDialog } from "./owner-list-dialog";
-import { AGE_SHORT, CATEGORY_SWATCH, Card, CodePill, SoWhat, Swatch, pct, plural } from "./ui";
+import { AGE_SHORT, CATEGORY_SWATCH, Card, Def, SoWhat, Swatch, pct, plural } from "./ui";
 
 const tipOf = (title: string, b: Bucket) =>
   `${title}\nGross ${formatMoney(b.value)}\nWeighted ${formatMoney(b.weighted)}\nDeals ${b.count}`;
 
-/** Pipeline mix: three chunky pills (share of open value per forecast category), then the values. */
+/** Pipeline mix: three chunky pills (share of open value per funnel level L1 / L2 / L3), then the values. */
 export function PipelineMix({
   buckets,
   selected,
@@ -28,16 +29,16 @@ export function PipelineMix({
   const top = [...buckets].sort((a, b) => b.value - a.value)[0];
   const anyOn = buckets.some((b) => b.key === selected);
   const where: Record<string, string> = {
-    Pipeline: "still early stage (L3)",
-    "Best case": "at proposal stage (L2)",
-    Commit: "in negotiation or contract (L1)",
+    Pipeline: "at L3 (early stage)",
+    "Best case": "at L2 (proposal)",
+    Commit: "at L1 (negotiation or contract)",
   };
   return (
     <Card
       aria-labelledby="mix-h"
       className="flex-1"
       title={<span id="mix-h">Pipeline mix</span>}
-      subtitle="Share of open value by forecast category · select one to see its deals"
+      subtitle="Share of open value by funnel level · select one to see its deals"
     >
       {tot ? (
         <>
@@ -52,7 +53,7 @@ export function PipelineMix({
                     type="button"
                     aria-pressed={on}
                     onClick={() => onPick(b)}
-                    title={tipOf(`${b.label} · ${b.funnel_code}`, b)}
+                    title={tipOf(b.funnel_code ?? b.label, b)}
                     style={{ flex: Math.max(b.value / tot, 0.1) }}
                     className={cn("flex min-w-0 flex-col gap-2 text-left transition-opacity", anyOn && !on && "opacity-35")}
                   >
@@ -82,8 +83,7 @@ export function PipelineMix({
               >
                 <span className="flex items-center gap-[7px] text-sm text-ink-muted">
                   <Swatch className={CATEGORY_SWATCH[b.key as ForecastCategory]} />
-                  {b.label}
-                  <CodePill code={b.funnel_code ?? null} />
+                  <Def tip={LEVEL_HINT[(b.funnel_code ?? "L3") as keyof typeof LEVEL_HINT]}>{b.funnel_code ?? b.label}</Def>
                 </span>
                 <span className="text-xl font-medium tracking-tight text-ink tabular-nums">{formatMoney(b.value)}</span>
                 <span className="text-xs text-ink-muted">

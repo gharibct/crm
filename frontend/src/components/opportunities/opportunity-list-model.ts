@@ -88,8 +88,8 @@ export function filterChips(f: UrlFilter, api: UrlFilter, ctx: ChipContext): { k
     loss_reason_id: (v) => `Loss reason: ${lookup(v)}`,
     account_id: () => (f.account_name ? `Account: ${f.account_name}` : "One account"),
     closed_period: (v) => `Closed: ${period(v)}`,
-    // Won value drills: closed in it (L0), or won earlier with revenue of later years in it (L0-X, 2026-12-03).
-    booked_period: (v) => `Booked in ${period(v)} (L0 + L0-X)`,
+    // Won value drills under a measure (decision 2026-12-11): sales = closed in it; revenue = won revenue dated in it.
+    booked_period: (v) => (f.measure === "sales" ? `Sales booked in ${period(v)}` : `Revenue booked in ${period(v)}`),
     ageing: (v) => `In stage ${AGEING_LABELS[v as keyof typeof AGEING_LABELS] ?? v}`,
     no_close_date: () => "No expected close date",
     // Dashboard drills: the pipeline counts revenue rows (decision 2026-12-02).

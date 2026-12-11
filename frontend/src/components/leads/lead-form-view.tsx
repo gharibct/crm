@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 
 import { AccountCombo } from "@/components/forms/account-combo";
+import { FlowSelect } from "@/components/sales/flow-select";
 import { EmptyState } from "@/components/forms/empty-state";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
 import { OwnerEffectiveDate } from "@/components/forms/owner-effective-date";
@@ -25,7 +26,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAccount } from "@/lib/api/accounts";
 import { ApiError } from "@/lib/api/client";
-import { lookupsOf, stageById, stagesOf, useConfig, type ConfigBundle } from "@/lib/api/config";
+import { defaultFlowId, flowOf, lookupsOf, stageById, stagesOf, useConfig, type ConfigBundle } from "@/lib/api/config";
 import { useCreateLead, useLead, useUpdateLead, type Lead, type LeadPayload } from "@/lib/api/leads";
 import { activeClassifications, selectableValues, useSalesStructure, type SalesStructure } from "@/lib/api/sales-structure";
 import { REPORTING_CURRENCY, atRate, formatMoney, formatRate } from "@/lib/money";
@@ -83,7 +84,7 @@ function initial(lead: Lead | null, cfg: ConfigBundle, userId: string | undefine
     name: lead?.name ?? "",
     account_id: lead?.account_id ?? preset.account_id ?? null,
     owner_id: lead?.owner_id ?? userId ?? null,
-    sub_stage_id: lead?.sub_stage_id ?? stagesOf(cfg, "Lead", { openOnly: true })[0]?.id ?? "",
+    sub_stage_id: lead?.sub_stage_id ?? stagesOf(cfg, "Lead", { openOnly: true, flowId: null })[0]?.id ?? "",
     currency: lead?.currency ?? "USD",
     provisional_value: s(lead?.provisional_value),
     indicative_value_usd: lead ? String(lead.indicative_value_usd) : null,
@@ -255,6 +256,8 @@ export function LeadForm({
   const update = useUpdateLead();
   const original = React.useMemo(() => initial(lead, cfg, user?.id, preset), [lead?.id, lead?.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps -- the saved record is the baseline for this visit
   const [d, setD] = React.useState<Draft>(original);
+  // New only: the stage flow, the default one unless picked (decision 2026-12-11); an edit shows the record's.
+  const [flowId, setFlowId] = React.useState<string | null>(() => (lead ? flowOf(cfg, "Lead", lead.flow_id) : defaultFlowId(cfg, "Lead")));
   const [ownerReason, setOwnerReason] = React.useState("");
   const [ownerFrom, setOwnerFrom] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
@@ -325,7 +328,7 @@ export function LeadForm({
         },
       );
     } else {
-      create.mutate(payload, {
+      create.mutate({ ...payload, flow_id: flowId }, {
         onSuccess: (saved) => {
           banner.showSuccess(`${saved.code} created.`);
           router.push(`/leads/${saved.id}`);
@@ -389,9 +392,24 @@ export function LeadForm({
       {ownerChanged ? (
         <OwnerEffectiveDate entityType="lead" entityId={lead.id} id="f-owner-from" className="sm:col-span-2" value={ownerFrom} onChange={setOwnerFrom} />
       ) : null}
+      {!editing ? (
+        <div className="sm:col-span-2 empty:hidden">
+          <FlowSelect
+            cfg={cfg}
+            status="Lead"
+            id="f-flow"
+            value={flowId}
+            hint="The stages this lead moves through; it can be switched later."
+            onChange={(f) => {
+              setFlowId(f);
+              set({ sub_stage_id: stagesOf(cfg, "Lead", { openOnly: true, flowId: f })[0]?.id ?? "" });
+            }}
+          />
+        </div>
+      ) : null}
       <Field label="Stage" htmlFor="f-stage" required error={err("sub_stage_id")} hint={editing ? "Use Change stage on the lead to move it (recorded in its history)." : undefined}>
         <NativeSelect id="f-stage" value={d.sub_stage_id} disabled={editing} onChange={(e) => set({ sub_stage_id: e.target.value })}>
-          {stagesOf(cfg, "Lead", { openOnly: true, includeInactive: editing }).map((s) => (
+          {stagesOf(cfg, "Lead", { openOnly: true, includeInactive: editing, flowId }).map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>

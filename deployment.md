@@ -152,6 +152,13 @@ Salesforce data is loaded as in `docs/SALESFORCE_IMPORT.md`.
 - Schema changes arrive as idempotent `db/add_<change>.sql` scripts. **Hand them to the database owner**; the app never
   applies them, and nobody applies them to a shared database without being asked.
 - Back up before any change (section 11).
+- Pending for databases created before 2026-12-11, in this order: `db/add_target_type.sql` (Sales / Revenue target
+  type, existing targets become Revenue; L0-X setting), then `db/add_analysis_explorer.sql` (saved views table and
+  the `analysis.view` permission for Administrator, Sales Head and Sales Manager), then `db/add_analysis_all_roles.sql` (Sales Insights for every role), then `db/add_lead_insights.sql` (Lead Insights: saved views get a `page` column, and the `lead_analysis.view` permission for every role; **run it before starting this release: Sales Insights' Saved views read the new column**), then `db/add_stage_flows.sql` (stage
+  flows; creates the "Standard" lead and opportunity flows as the defaults and puts every open sub-stage, lead and
+  opportunity on them), then `db/add_region_account_approvers.sql` (account approvers per region; takes
+  `account.approve` from every role but Administrator, so until approvers are named on the regions only an
+  Administrator approves accounts). Run them before starting the new release.
 
 ## 4. App user and code
 
@@ -202,6 +209,7 @@ DOCUMENT_STORAGE_DIR=/var/lib/crmpulse/documents  # persistent disk, outside the
 ATTACHMENT_MAX_MB=20
 ENABLE_SCHEDULER=true                             # on exactly ONE instance
 NOTIFICATION_SCAN_HOUR=7
+ANALYSIS_CACHE_MINUTES=240                        # Sales / Lead Insights cache; restart the API after an import or SQL change
 ```
 
 Special characters in the DB password must be URL-encoded (`#` is `%23`). If users reach the app on port 3100

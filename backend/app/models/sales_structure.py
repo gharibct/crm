@@ -2,8 +2,9 @@
 See db/tables/06_sales_structure.sql. (Sales teams and geography / region Heads were retired 2026-11-28.)"""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import ForeignKey, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -31,6 +32,17 @@ class Region(Base, UUIDPrimaryKey, TimestampColumns):
     is_active: Mapped[bool]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+
+class RegionAccountApprover(Base, UUIDPrimaryKey):
+    """A person who approves the accounts of a region (decision 2026-12-11; not a role)."""
+
+    __tablename__ = "region_account_approvers"
+    __table_args__ = (UniqueConstraint("region_id", "user_id"),)
+
+    region_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("regions.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Classification(Base, UUIDPrimaryKey):

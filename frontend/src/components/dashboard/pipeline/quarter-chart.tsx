@@ -1,9 +1,10 @@
 import type { Bucket, QuarterForecast } from "@/lib/api/analytics";
 import { formatMoney } from "@/lib/money";
+import { LEVEL_HINT, l0Of } from "@/lib/funnel-levels";
 import { cn } from "@/lib/utils";
-import { CATEGORY_CODE, Card, CodePill, Swatch, plural } from "./ui";
+import { Card, Def, Swatch, plural } from "./ui";
 
-/** Zone 1: closed won plus open pipeline by forecast category per quarter, against each quarter's target.
+/** Zone 1: L0 / L0-X bookings plus open L1 / L2 / L3 per quarter, against each quarter's target.
  *  Selecting a quarter opens its deals in the drill-down panel. */
 export function QuarterChart({
   quarters,
@@ -12,9 +13,11 @@ export function QuarterChart({
   noCloseDate,
   outsideFy,
   fyLabel,
+  l0xHint,
   className,
 }: {
   quarters: QuarterForecast[];
+  l0xHint: string;
   selected: number | null;
   onPick: (q: number) => void;
   noCloseDate: Bucket;
@@ -38,21 +41,21 @@ export function QuarterChart({
       aria-labelledby="q-h"
       className={className}
       title={<span id="q-h">Bookings vs target by quarter</span>}
-      subtitle="Closed won plus open revenue by forecast category · select a quarter to see its deals"
+      subtitle="L0 and L0-X bookings plus open L1 / L2 / L3 · select a quarter to see its deals"
     >
       <div className="mb-3 flex flex-wrap gap-3.5 text-xs text-ink-body">
         {(
           [
-            ["bg-forecast-won", "Closed won"],
-            ["bg-forecast-commit", "Commit"],
-            ["bg-forecast-best", "Best case"],
-            ["bg-forecast-pipeline", "Pipeline"],
+            ["bg-forecast-won", "L0", LEVEL_HINT.L0],
+            ["bg-forecast-won-x", "L0-X", l0xHint],
+            ["bg-forecast-commit", "L1", LEVEL_HINT.L1],
+            ["bg-forecast-best", "L2", LEVEL_HINT.L2],
+            ["bg-forecast-pipeline", "L3", LEVEL_HINT.L3],
           ] as const
-        ).map(([cls, n]) => (
+        ).map(([cls, n, tip]) => (
           <span key={n} className="inline-flex items-center gap-1.5">
             <Swatch className={cls} />
-            {n}
-            <CodePill code={CATEGORY_CODE[n]} />
+            <Def tip={tip}>{n}</Def>
           </span>
         ))}
         <span className="inline-flex items-center gap-1.5">
@@ -71,10 +74,11 @@ export function QuarterChart({
           const attTxt =
             att == null ? "No target" : x.is_past ? `${att}% attained` : x.won + x.commit ? `${att}% forecast` : "Not started";
           const segs: [number, string, string][] = [
-            [x.won, "bg-forecast-won", "Closed won"],
-            [x.commit, "bg-forecast-commit", "Commit"],
-            [x.best_case, "bg-forecast-best", "Best case"],
-            [x.pipeline, "bg-forecast-pipeline", "Pipeline"],
+            [l0Of(x.won, x.won_l0x), "bg-forecast-won", "L0"],
+            [x.won_l0x, "bg-forecast-won-x", "L0-X"],
+            [x.commit, "bg-forecast-commit", "L1"],
+            [x.best_case, "bg-forecast-best", "L2"],
+            [x.pipeline, "bg-forecast-pipeline", "L3"],
           ];
           const shown = segs.filter(([v]) => v > 0);
           return (

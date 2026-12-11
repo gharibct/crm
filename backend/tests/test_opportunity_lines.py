@@ -208,9 +208,9 @@ async def test_bookings_and_targets_split_over_lines(head, seller, seeded_db):
             "dimension": "classification", "classification_id": str(ids["cls:SBU"]), "value_id": str(ids[f"val:{value}"])})
         assert resp.status_code == 201, resp.text
 
-    async def bookings() -> dict[str, float]:
+    async def bookings(measure: str = "revenue") -> dict[str, float]:
         body = (await head.get(f"{API}/reports/classification-performance",
-                               params={"classification_id": str(ids["cls:SBU"])})).json()
+                               params={"classification_id": str(ids["cls:SBU"]), "measure": measure})).json()
         return {r["name"]: r["bookings"] for r in body["rows"]}
 
     async def achievement() -> dict[str, float]:
@@ -220,9 +220,13 @@ async def test_bookings_and_targets_split_over_lines(head, seller, seeded_db):
 
     assert await bookings() == {"Digital": 60_000, "Infrastructure": 40_000}
     assert await achievement() == {"Digital": 60_000, "Infrastructure": 40_000}
-    # A closed record that kept a booked value different from its lines (Salesforce Amount) is split pro rata.
+    assert await bookings("sales") == {"Digital": 60_000, "Infrastructure": 40_000}
+    # A closed record that kept a booked value different from its lines (Salesforce Amount): the Sales measure books
+    # that value, split pro rata over the lines; the Revenue measure books the revenue rows, which are unchanged
+    # (decision 2026-12-11).
     async with AsyncSessionLocal() as db:
         await db.execute(update(Opportunity).where(Opportunity.id == UUID(opp["id"])).values(estimated_value=200_000, estimated_value_usd=200_000))
         await db.commit()
-    assert await bookings() == {"Digital": 120_000, "Infrastructure": 80_000}
-    assert await achievement() == {"Digital": 120_000, "Infrastructure": 80_000}
+    assert await bookings("sales") == {"Digital": 120_000, "Infrastructure": 80_000}
+    assert await bookings() == {"Digital": 60_000, "Infrastructure": 40_000}
+    assert await achievement() == {"Digital": 60_000, "Infrastructure": 40_000}  # Revenue targets

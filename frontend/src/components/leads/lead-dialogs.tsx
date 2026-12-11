@@ -11,9 +11,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { FlowSelect } from "@/components/sales/flow-select";
 import { StagePicker } from "@/components/sales/stage-picker";
 import { ApiError } from "@/lib/api/client";
-import { requiredFields, stageById, stagesOf, todayIso, useConfig } from "@/lib/api/config";
+import { defaultFlowId, flowName, flowOf, requiredFields, stageById, stagesOf, todayIso, useConfig } from "@/lib/api/config";
 import { DISPOSITIONS, useConvertLead, useDisqualifyLead, useLeadTransition, type Disposition, type Lead } from "@/lib/api/leads";
 import { LINE_ITEM_TYPES, type LineItemType } from "@/lib/api/opportunities";
 import { byCode, useSalesStructure } from "@/lib/api/sales-structure";
@@ -57,6 +58,10 @@ function StageForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
   const banner = usePageBanner();
   const mutation = useLeadTransition();
   const [stageId, setStageId] = React.useState("");
+  // Its stage flow; picking another switches flow with the move (decision 2026-12-11).
+  const currentFlow = flowOf(cfg, "Lead", lead.flow_id);
+  const [flowId, setFlowId] = React.useState<string | null>(currentFlow);
+  const switching = !!flowId && flowId !== currentFlow;
   const [effective, setEffective] = React.useState(todayIso());
   const [remarks, setRemarks] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -65,7 +70,7 @@ function StageForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
     const target = stageById(cfg, stageId);
     if (!target) return setError("Choose the stage to move to.");
     mutation.mutate(
-      { id: lead.id, sub_stage_id: target.id, effective_date: effective, remarks: remarks.trim() || null },
+      { id: lead.id, sub_stage_id: target.id, ...(switching ? { flow_id: flowId } : {}), effective_date: effective, remarks: remarks.trim() || null },
       {
         onSuccess: () => {
           banner.showSuccess(`${lead.code} moved to ${target.name}.`);
@@ -82,8 +87,28 @@ function StageForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
         <DialogDescription>Now {lead.sub_stage_name}. Stages may be skipped or moved back; every change is recorded.</DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-2 gap-4 [&>*]:min-w-0">
+        <div className="col-span-2 empty:hidden">
+          <FlowSelect
+            cfg={cfg}
+            status="Lead"
+            id="ls-flow"
+            value={flowId}
+            keep={currentFlow}
+            hint={switching ? `Switches from ${flowName(cfg, currentFlow)}: pick a stage of the new flow.` : "Pick another flow to switch to it."}
+            onChange={(f) => {
+              setFlowId(f);
+              setStageId("");
+            }}
+          />
+        </div>
         <div className="col-span-2">
-          <StagePicker name="ls-stage" stages={stagesOf(cfg, "Lead")} currentId={lead.sub_stage_id} value={stageId} onChange={setStageId} />
+          <StagePicker
+            name="ls-stage"
+            stages={stagesOf(cfg, "Lead", { flowId })}
+            currentId={switching ? "" : lead.sub_stage_id}
+            value={stageId}
+            onChange={setStageId}
+          />
         </div>
         <Field label="Effective date" htmlFor="ls-date" hint="May be back-dated, not in the future.">
           <Input id="ls-date" type="date" className="h-11" max={todayIso()} value={effective} onChange={(e) => setEffective(e.target.value)} />
@@ -106,7 +131,9 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
   const router = useRouter();
   const banner = usePageBanner();
   const mutation = useConvertLead();
-  const stages = stagesOf(cfg, "Opportunity", { openOnly: true });
+  // The default opportunity flow, changeable (decision 2026-12-11).
+  const [flowId, setFlowId] = React.useState<string | null>(defaultFlowId(cfg, "Opportunity"));
+  const stages = stagesOf(cfg, "Opportunity", { openOnly: true, flowId });
   const [stageId, setStageId] = React.useState(stages[0]?.id ?? "");
   const [name, setName] = React.useState(lead.name);
   const structure = useSalesStructure().data;
@@ -126,7 +153,7 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
   const [remarks, setRemarks] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const target = stageById(cfg, stageId);
-  const required = stageId ? requiredFields(cfg, stageId) : new Set<string>();
+  const required = stageId ? requiredFields(cfg, stageId, flowId) : new Set<string>();
   const needMissing = !(lead.bant_need ?? "").trim();
 
   const submit = (e: React.FormEvent) => {
@@ -141,6 +168,7 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
       {
         id: lead.id,
         sub_stage_id: target.id,
+        flow_id: flowId,
         name: name.trim(),
         first_line: {
           sbu_value_id: sbuId || null,
@@ -184,6 +212,19 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
         <Field label="Opportunity name" htmlFor="cv-name" required className="col-span-2">
           <Input id="cv-name" className="h-11" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
+        <div className="col-span-2 empty:hidden">
+          <FlowSelect
+            cfg={cfg}
+            status="Opportunity"
+            id="cv-flow"
+            label="Opportunity stage flow"
+            value={flowId}
+            onChange={(f) => {
+              setFlowId(f);
+              setStageId(stagesOf(cfg, "Opportunity", { openOnly: true, flowId: f })[0]?.id ?? "");
+            }}
+          />
+        </div>
         <Field label="Opportunity stage" htmlFor="cv-stage" required>
           <NativeSelect id="cv-stage" value={stageId} onChange={(e) => setStageId(e.target.value)}>
             {stages.map((s) => (

@@ -78,7 +78,9 @@ export function DrillPanel({
   ) : quarter ? (
     <DrillKpis
       items={[
-        ["Closed won", formatMoney(quarter.won)],
+        ["L0", formatMoney(quarter.won - quarter.won_l0x)],
+        ["L0-X", formatMoney(quarter.won_l0x)],
+        ["L1", formatMoney(quarter.commit)],
         ["Target", quarter.target ? formatMoney(quarter.target) : "N/A"],
         ["Forecast", formatMoney(quarter.won + quarter.commit)],
       ]}

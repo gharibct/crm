@@ -30,6 +30,7 @@ from app.models.opportunity import Opportunity, OpportunityContact
 from app.models.order import CustomerOrder
 from app.models.users import User
 from app.schemas.accounts import (
+    AccountApprovalRegions,
     AccountCreate,
     AccountRead,
     AccountReview,
@@ -78,10 +79,10 @@ router = APIRouter(tags=["Accounts"])
 
 _account_view = [Depends(require_permission("account.view"))]
 _contact_view = [Depends(require_permission("contact.view"))]
-_approver = [Depends(require_permission("account.approve"))]
-# Fields only an assigning role (Sales Manager, Sales Head, Administrator) may change.
+# Approval and the fields below belong to the account approvers of the account's region (decision 2026-12-11;
+# services/accounts.Approvers), not to a role.
 _PRIVILEGED_FIELDS = {"owner_id", "is_strategic"}
-# Once approved (Approved / Inactive) these are what the approver checked, so only an assigning role changes them
+# Once approved (Approved / Inactive) these are what the approver checked, so only a region approver changes them
 # (decision 2026-11-24): identity (name, parent), visibility and reporting (geography, region, type, vertical).
 # Contact details, currency and description stay with the owner.
 _APPROVED_LOCKED_FIELDS = {"name", "parent_account_id", "geography_id", "region_id", "account_type_id", "vertical_value_id"}
@@ -118,26 +119,34 @@ attachment_svc.register_target("account", attachment_svc.AttachmentTarget(load=_
 attachment_svc.register_target("contact", attachment_svc.AttachmentTarget(load=_load_contact))
 
 
-def _owns(scope: Scope, account: Account) -> bool:
-    """Accounts are shared reference data: the owner's reporting branch edits them, plus whoever may edit any."""
-    return scope.can("account.edit_all") or scope.can_manage_owner(account.owner_id)
+def _owns(scope: Scope, account: Account, ap: account_svc.Approvers | None = None) -> bool:
+    """Accounts are shared reference data: the owner's reporting branch edits them, plus whoever may edit any, plus
+    (given `ap`) the approvers of the account's region, who manage their region's accounts. Contacts pass no `ap`."""
+    return (scope.can("account.edit_all") or scope.can_manage_owner(account.owner_id)
+            or (ap is not None and ap.may(scope, account.region_id)))
 
 
-def _can_edit(scope: Scope, account: Account) -> bool:
+def _can_edit(scope: Scope, account: Account, ap: account_svc.Approvers) -> bool:
     # While it waits for approval only an approver may touch it; the creator gets it back if it's sent back.
-    if _locked_for(scope, account):
+    if _locked_for(scope, account, ap):
         return False
-    return scope.can("account.edit") and _owns(scope, account)
+    return scope.can("account.edit") and _owns(scope, account, ap)
 
 
-def _locked_for(scope: Scope, account: Account) -> bool:
-    return account.account_status == AccountStatus.PENDING_APPROVAL.value and not scope.can("account.approve")
+def _locked_for(scope: Scope, account: Account, ap: account_svc.Approvers) -> bool:
+    return account.account_status == AccountStatus.PENDING_APPROVAL.value and not ap.may(scope, account.region_id)
+
+
+def _not_approver(account: Account) -> HTTPException:
+    return _forbidden("Only the account approvers of this account's region can do this." if account.region_id
+                      else "Set the account's region first: its approvers decide.")
 
 
 async def _serialize(
     db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, accounts: list[Account], *, detail: bool = False
 ) -> list[AccountRead]:
     figures = await account_svc.account_figures(db, cfg, accounts, by_fy=detail)
+    ap = await account_svc.load_approvers(db)
     attention = await account_svc.attention_details(db, cfg, accounts, (await get_settings(db)).account_stale_days)
     names = await user_names(db, [a.owner_id for a in accounts])
     parents = {a.parent_account_id for a in accounts if a.parent_account_id}
@@ -177,7 +186,9 @@ async def _serialize(
                     "attention_reasons": attention[a.id][0],
                     "days_since_interaction": account_svc.days_since_interaction(a),
                     "has_key_contact": attention[a.id][1],
-                    "can_edit": _can_edit(scope, a),
+                    "can_edit": _can_edit(scope, a, ap),
+                    "can_approve": ap.may(scope, a.region_id),
+                    "can_approve_directly": account_svc.may_approve_directly(ap, scope, a),
                 }
             )
         )
@@ -356,6 +367,15 @@ async def account_duplicates(
     ]
 
 
+@router.get("/accounts/approval-regions", response_model=AccountApprovalRegions, dependencies=_account_view)
+async def approval_regions(scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """The regions whose accounts the caller approves and manages (owner, Strategic flag): the form enables those
+    fields for an account in one of them. `without_region`: also accounts with no region (the fallback)."""
+    cfg = await load_config(db)
+    ap = await account_svc.load_approvers(db)
+    return AccountApprovalRegions(region_ids=ap.regions_for(scope, cfg.regions), without_region=ap.may(scope, None))
+
+
 @router.get("/accounts/{account_id}", response_model=AccountRead, dependencies=_account_view)
 async def get_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
@@ -369,8 +389,8 @@ async def create_account(payload: AccountCreate, scope: Scope = Depends(get_scop
     data = payload.model_dump(exclude={"ignore_duplicates"})
     owner_id = data.pop("owner_id") or scope.user_id
     privileged = (owner_id != scope.user_id) or data["is_strategic"]
-    if privileged and not scope.can("account.approve"):
-        raise _forbidden("Your role cannot assign owners or set the Strategic flag.")
+    if privileged and not (await account_svc.load_approvers(db)).may(scope, data.get("region_id")):
+        raise _forbidden("Only the account approvers of the region assign owners or set the Strategic flag.")
     await require_active_user(db, owner_id)
     await _validate_account(db, cfg, data)
     if not payload.ignore_duplicates:
@@ -400,11 +420,13 @@ async def update_account(
 ):
     cfg = await load_config(db)
     obj = await _get_account(db, account_id)
-    if _locked_for(scope, obj):
+    ap = await account_svc.load_approvers(db)
+    if _locked_for(scope, obj, ap):
         raise unprocessable("This account is waiting for approval: it can't be edited until it is approved or sent back.",
                             "ACCOUNT_LOCKED")
-    if not _can_edit(scope, obj):
+    if not _can_edit(scope, obj, ap):
         raise _forbidden()
+    approver = ap.may(scope, obj.region_id)  # of the region it is in now
     changes = payload.model_dump(exclude_unset=True)
     for required in ("name", "owner_id", "currency", "is_strategic"):
         if required in changes and changes[required] is None:
@@ -418,10 +440,10 @@ async def update_account(
         await ownership.transfer(db, cfg, scope, OwnedEntity.ACCOUNT, obj, owner_id, effective=owner_effective,
                                  reason=owner_reason)
     delta = diff(obj, changes)
-    if set(delta) & _PRIVILEGED_FIELDS and not scope.can("account.approve"):
-        raise _forbidden("Your role cannot transfer ownership or change the Strategic flag.")
-    if obj.account_status in _APPROVED_STATUSES and set(delta) & _APPROVED_LOCKED_FIELDS and not scope.can("account.approve"):
-        raise _forbidden("This account is approved: only an account approver changes its name, parent, "
+    if set(delta) & _PRIVILEGED_FIELDS and not approver:
+        raise _forbidden("Only the account approvers of the region transfer ownership or change the Strategic flag.")
+    if obj.account_status in _APPROVED_STATUSES and set(delta) & _APPROVED_LOCKED_FIELDS and not approver:
+        raise _forbidden("This account is approved: only an account approver of its region changes its name, parent, "
                          "geography, region, type or vertical.")
     await _validate_account(db, cfg, changes, obj)
     for name, value in changes.items():
@@ -434,7 +456,7 @@ async def update_account(
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
-@router.post("/accounts/{account_id}/status", response_model=AccountRead, dependencies=_approver)
+@router.post("/accounts/{account_id}/status", response_model=AccountRead, dependencies=[Depends(require_permission("account.view"))])
 async def change_account_status(
     account_id: UUID, payload: AccountStatusChange, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
@@ -442,6 +464,8 @@ async def change_account_status(
     (submit / approve / send-back), so a Fresh or pending account can't be approved from here."""
     cfg = await load_config(db)
     obj = await _get_account(db, account_id)
+    if not (await account_svc.load_approvers(db)).may(scope, obj.region_id):
+        raise _not_approver(obj)
     if payload.status.value == obj.account_status:
         raise unprocessable(f"The account is already {obj.account_status}.")
     switchable = {AccountStatus.APPROVED.value, AccountStatus.INACTIVE.value}
@@ -467,7 +491,7 @@ async def submit_account(account_id: UUID, scope: Scope = Depends(get_scope), db
     """The creator (anyone who can edit it) says the account is ready: Fresh / Sent Back -> Pending Approval."""
     cfg = await load_config(db)
     obj = await _get_account(db, account_id)
-    if not _owns(scope, obj):
+    if not _owns(scope, obj, await account_svc.load_approvers(db)):
         raise _forbidden()
     previous = obj.account_status
     await account_svc.submit_for_approval(db, obj, scope.user_id)
@@ -479,22 +503,26 @@ async def submit_account(account_id: UUID, scope: Scope = Depends(get_scope), db
 async def _review(db: AsyncSession, scope: Scope, account_id: UUID, payload: AccountReview, *, approve: bool) -> AccountRead:
     cfg = await load_config(db)
     obj = await _get_account(db, account_id)
+    ap = await account_svc.load_approvers(db)
+    if not ap.may(scope, obj.region_id):
+        raise _not_approver(obj)
     previous = obj.account_status
-    await account_svc.review(db, obj, scope.user_id, approve=approve, remarks=payload.remarks)
+    await account_svc.review(db, obj, scope.user_id, approve=approve, remarks=payload.remarks,
+                             direct=account_svc.may_approve_directly(ap, scope, obj))
     await record_audit(db, user_id=scope.user_id, action="account.approve" if approve else "account.send_back",
                        entity_type="account", entity_id=obj.id,
                        details={"changes": {"account_status": [previous, obj.account_status]}, "remarks": obj.review_remarks})
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
-@router.post("/accounts/{account_id}/approve", response_model=AccountRead, dependencies=_approver)
+@router.post("/accounts/{account_id}/approve", response_model=AccountRead, dependencies=_account_view)
 async def approve_account(
     account_id: UUID, payload: AccountReview, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
     return await _review(db, scope, account_id, payload, approve=True)
 
 
-@router.post("/accounts/{account_id}/send-back", response_model=AccountRead, dependencies=_approver)
+@router.post("/accounts/{account_id}/send-back", response_model=AccountRead, dependencies=_account_view)
 async def send_back_account(
     account_id: UUID, payload: AccountReview, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):

@@ -4,6 +4,11 @@ Reference for two dashboard cards. Formulas for the forecast card come from `bac
 
 All money figures are the USD values stored on the records (REQUIREMENTS.md, Currency); a rate change does not move them.
 
+Since 2026-12-11 every card exists in two measures (REQUIREMENTS.md, "Sales and Revenue measures"): **Sales Analysis**
+counts a deal's whole value at its close date (actual for won, expected for open) against Sales targets; **Revenue
+Analysis** counts revenue rows at their revenue dates against Revenue targets. "Booked" below means won in the chosen
+measure. The Home quarter card uses the Sales measure.
+
 ## 1. Quarter forecast card (example: Q3 FY26-27, current quarter)
 
 Sample: forecast $3.06M vs $3.60M target, 85% of target.
@@ -11,25 +16,26 @@ Sample: forecast $3.06M vs $3.60M target, 85% of target.
 | Figure | Sample | Meaning |
 |---|---|---|
 | Target | $3.60M | Sales target planned for the quarter. |
-| Closed won | $636.5K | Deals already won in the quarter. |
-| Commit | $2.42M | Open deals at funnel L1 (highest confidence) expected to close this quarter. |
-| Best case | $200.0K | Open deals at funnel L2. Possible, but not counted in the forecast. |
-| Pipeline (L3) | not shown | Open deals at funnel L3. Counts only toward coverage. |
-| Forecast | $3.06M | Closed won + Commit. Best case is excluded. |
+| L0 | $536.5K | Deals already won in the quarter (Closed Won). |
+| L0-X | $100.0K | Closed Won – Extension deals won in the quarter (Sales measure). Under Revenue, per the L0-X setting. |
+| L1 | $2.42M | Open deals at funnel L1 (highest confidence) expected to close this quarter. |
+| L2 | $200.0K | Open deals at funnel L2. Possible, but not counted in the forecast. |
+| L3 | not shown | Open deals at funnel L3. Counts only toward coverage. |
+| Forecast | $3.06M | L0 + L0-X + L1. L2 is excluded. |
 | % of target | 85% | Forecast / target. |
 | Gap to target | $543.9K short | Target - forecast. |
-| Weighted forecast | $2.09M | Open deals x stage probability. A separate, more conservative view; not the won + commit method. |
-| Pipeline coverage | 0.9x | (Commit + Best case + Pipeline) / (target - closed won). |
+| Weighted forecast | $2.09M | Open deals x stage probability. A separate, more conservative view; not the L0 + L0-X + L1 method. |
+| Pipeline coverage | 0.9x | (L1 + L2 + L3) / (target - (L0 + L0-X)). |
 
 Formulas:
 
 ```
-forecast = won + commit
+forecast = L0 + L0-X + L1
 gap      = target - forecast
-coverage = (commit + best_case + pipeline) / (target - won)     # blank when nothing is left to win
+coverage = (L1 + L2 + L3) / (target - (L0 + L0-X))     # blank when nothing is left to win
 ```
 
-Reading the sample: coverage of 0.9x means the open pipeline is smaller than what is still needed (about $2.96M), so the target is out of reach even if every open deal closed. The gap ($543.9K) is larger than Best case ($200K), so closing all of Best case would still miss. More pipeline is needed. A common rule of thumb is 3x or more coverage.
+Reading the sample: coverage of 0.9x means the open pipeline is smaller than what is still needed (about $2.96M), so the target is out of reach even if every open deal closed. The gap ($543.9K) is larger than L2 ($200K), so closing all of L2 would still miss. More pipeline is needed. A common rule of thumb is 3x or more coverage.
 
 ## 2. Annual target attainment card (example: FY26-27, all teams)
 

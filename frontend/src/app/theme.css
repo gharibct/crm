@@ -261,6 +261,7 @@
 
   /* ---- Pipeline & Forecast (forecast categories, gross / weighted bars) ---- */
   --color-forecast-won: #052870;
+  --color-forecast-won-x: #4a6aa8; /* L0-X: a lighter shade of L0, shown beside it */
   --color-forecast-commit: #0042b7;
   --color-forecast-best: #00a0e4;
   --color-forecast-pipeline: #b9cbe6;

@@ -20,9 +20,9 @@ import { cn } from "@/lib/utils";
 // cap = lost since the band before. Selecting a band lists what is in it now (paged, server-side).
 
 const BAND: Record<string, { name: string; sub?: string; fill: string }> = {
-  l3: { name: "Opportunity", sub: "L3 · Pipeline", fill: "bg-funnel-l3" },
-  l2: { name: "Opportunity", sub: "L2 · Best case", fill: "bg-funnel-l2" },
-  l1: { name: "Opportunity", sub: "L1 · Commit", fill: "bg-funnel-l1" },
+  l3: { name: "Opportunity", sub: "L3", fill: "bg-funnel-l3" },
+  l2: { name: "Opportunity", sub: "L2", fill: "bg-funnel-l2" },
+  l1: { name: "Opportunity", sub: "L1", fill: "bg-funnel-l1" },
   won: { name: "Closed won", fill: "bg-funnel-won" },
 };
 // The funnel spans every stage, so the list's stage / state filters don't narrow it.

@@ -63,6 +63,43 @@ class FunnelCode(StrEnum):
     LOST = "Lost"
 
 
+class AnalysisOutput(StrEnum):
+    """What the Analysis Explorer adds up (decision 2026-12-11). There is no revenue count: a deal's revenue rows
+    would count once per row."""
+
+    SALES_VALUE = "sales_value"
+    SALES_COUNT = "sales_count"
+    REVENUE_VALUE = "revenue_value"
+    WEIGHTED_PIPELINE = "weighted_pipeline"
+
+
+class AnalysisOutcome(StrEnum):
+    """Where a deal stands, for the Analysis Explorer's Outcome filter."""
+
+    WON = "won"
+    OPEN = "open"
+    HOLD = "hold"
+    LOST = "lost"
+
+
+class Measure(StrEnum):
+    """What a figure counts (decision 2026-12-11); also a Sales Target's type.
+
+    - sales: the whole opportunity value; won at the actual close date, open at the expected close date.
+    - revenue: the opportunity's revenue rows, each at its revenue date."""
+
+    SALES = "sales"
+    REVENUE = "revenue"
+
+
+class L0xMode(StrEnum):
+    """What L0-X means under the revenue measure (system setting, decision 2026-12-11). Under the sales measure
+    L0-X is always the Closed Won - Extension stage."""
+
+    LATER_YEAR_AND_EXTENSION = "later_year_and_extension"  # extension deals + won revenue in a FY after the close
+    EXTENSION_ONLY = "extension_only"
+
+
 class TargetDimension(StrEnum):
     """What a Sales Target is set for: exactly one value of one of these (no combinations, no teams)."""
 

@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS regions (
 
 CREATE INDEX IF NOT EXISTS ix_regions_geography ON regions (geography_id);
 
+-- Account approvers of a region (decision 2026-12-11): the people who approve, send back and manage the accounts
+-- of that region. Not a role: any active user may be named. A region without one falls back to account.approve.
+CREATE TABLE IF NOT EXISTS region_account_approvers (
+    id         UUID PRIMARY KEY,
+    region_id  UUID NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+    user_id    UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL,
+    UNIQUE (region_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS ix_region_account_approvers_user ON region_account_approvers (user_id);
+
 -- depends_on_id: a classification whose values filter this one's (optional; none seeded: Offering is
 -- independent of Practice).
 -- is_mandatory: required on every Sales Initiative (SBU).

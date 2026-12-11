@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDown, ArrowUp, Pencil, Plus, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from "lucide-react";
 
+import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { ExportButton } from "@/components/forms/export-button";
 import { FormDrawer, useDrawerSave, useRequired } from "@/components/forms/form-drawer";
 import { Field } from "@/components/forms/form-primitives";
@@ -19,30 +20,36 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError } from "@/lib/api/client";
 import {
+  L0X_MODE_LABELS,
   LOOKUP_CATEGORIES,
   LOOKUP_LABELS,
   MAIN_STATUSES,
-  lookupLabel,
   lookupsOf,
+  flowsOf,
   stagesOf,
   useConfig,
   useCreateCurrency,
   useCreateFinancialYear,
   useCreateLookup,
+  useCreateStageFlow,
   useCreateSubStage,
+  useDeleteSubStage,
   useReorderSubStages,
   useUpdateCurrency,
   useUpdateFinancialYear,
   useUpdateLookup,
   useUpdateSettings,
+  useUpdateStageFlow,
   useUpdateSubStage,
   type ConfigBundle,
   type Currency,
   type FinancialYear,
   type FunnelCode,
+  type L0xMode,
   type Lookup,
   type LookupCategory,
   type MainStatus,
+  type StageFlow,
   type SubStage,
 } from "@/lib/api/config";
 import { formatDayMonYear } from "@/lib/format-date";
@@ -57,6 +64,8 @@ type Tab = "stages" | "lists" | "years" | "settings";
 const OPEN_FUNNEL_CODES: FunnelCode[] = ["L3", "L2", "L1"];
 // The filter toolbar inside a card (search + status + add): 65px, passed to PagedGrid as `extra`.
 const TOOLBAR_PX = 65;
+// The Stage flow card above the sub-stages grid, also passed as `extra`.
+const STAGE_FLOW_CARD_PX = 170;
 
 export function AdminView() {
   const config = useConfig();
@@ -78,7 +87,7 @@ export function AdminView() {
     <PageShell
       crumbs={[{ label: "Setup" }, { label: "Administration" }]}
       title="Administration & Configuration"
-      subtitle="Changes apply immediately to forms, filters and reports. Values are deactivated, never deleted, so history is kept. Geographies, regions, teams and classifications live under Sales Structure."
+      subtitle="Changes apply immediately to forms, filters and reports. Values are deactivated rather than deleted, so history is kept (only an unused sub-stage can be deleted). Geographies, regions, teams and classifications live under Sales Structure."
     >
       <PillTabs<Tab>
         label="Configuration areas"
@@ -182,7 +191,7 @@ const MANDATORY_FLAGS = [
 const TERMINAL = new Set(["Closed Won", "Closed Lost"]);
 
 /** Sub-Stages of the Lead and Opportunity modules: name, sequence, default probability, funnel code
- *  (Opportunity), active, fields mandatory from that sub-stage on, and the suggested activity purpose. */
+ *  (Opportunity), active, and fields mandatory from that sub-stage on. */
 function Stages({ cfg }: { cfg: ConfigBundle }) {
   const [status, setStatus] = React.useState<MainStatus>("Lead");
   return (
@@ -202,9 +211,16 @@ function Stages({ cfg }: { cfg: ConfigBundle }) {
 
 function StageDetail({ cfg, status }: { cfg: ConfigBundle; status: MainStatus }) {
   const reorder = useReorderSubStages();
+  const remove = useDeleteSubStage();
+  const [deleting, setDeleting] = React.useState<SubStage | null>(null);
   const run = useRun();
   const [editing, setEditing] = React.useState<SubStage | "new" | null>(null);
-  const stages = stagesOf(cfg, status, { includeInactive: true });
+  // Stage flows (decision 2026-12-11): the grid shows one flow's open stages plus the shared closing ones.
+  const flows = flowsOf(cfg, status, { includeInactive: true });
+  const [flowId, setFlowId] = React.useState<string | null>(flows[0]?.id ?? null);
+  const flow = flows.find((f) => f.id === flowId) ?? flows[0];
+  const [editingFlow, setEditingFlow] = React.useState<StageFlow | "new" | null>(null);
+  const stages = stagesOf(cfg, status, { includeInactive: true, flowId: flow?.id ?? null });
   const openIds = stages.filter((s) => s.stage_type === "open").map((s) => s.id);
   const opp = status === "Opportunity";
   const move = (id: string, dir: -1 | 1) => {
@@ -217,93 +233,263 @@ function StageDetail({ cfg, status }: { cfg: ConfigBundle; status: MainStatus })
   };
 
   return (
-    <Card
-      title={`${status} sub-stages`}
-      subtitle={
-        opp
-          ? "Closed Won / Closed Lost are terminal. Funnel codes: L3 early, L2 proposal, L1 negotiation / contract; L0 / L0-X won, Lost."
-          : "Default probabilities apply on the next stage change."
-      }
-      actions={
-        <div className="flex gap-2">
-          <ExportButton
-            size="sm"
-            title={`${status} sub-stages`}
-            columns={[
-              { header: "Sub-Stage", value: (s: SubStage) => s.name },
-              { header: "Default probability %", value: (s) => s.probability },
-              { header: "Funnel code", value: (s) => s.funnel_code },
-              { header: "Mandatory from here", value: (s) => MANDATORY_FLAGS.filter(([k]) => s[k]).map(([, l]) => l).join(", ") },
-              { header: "Suggested activity purpose", value: (s) => (s.activity_purpose_id ? lookupLabel(cfg, s.activity_purpose_id) : "") },
-              { header: "Status", value: (s) => activeText(s.is_active) },
-            ]}
-            rows={() => stages}
-            disabled={!stages.length}
-          />
-          <Button size="sm" onClick={() => setEditing("new")}>
-            <Plus className="size-3.5" /> Add sub-stage
+    <div className="flex flex-col gap-4">
+      <Card title="Stage flow">
+        <div className="flex flex-wrap items-end gap-3">
+          <NativeSelect aria-label="Stage flow" wrapperClassName="w-72" value={flow?.id ?? ""} onChange={(e) => setFlowId(e.target.value)}>
+            {flows.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+                {f.is_default ? " (default)" : ""}
+                {f.is_active ? "" : " (inactive)"}
+              </option>
+            ))}
+          </NativeSelect>
+          {flow ? (
+            <Button size="sm" variant="outline" onClick={() => setEditingFlow(flow)}>
+              Edit flow
+            </Button>
+          ) : null}
+          <Button size="sm" variant="outline" onClick={() => setEditingFlow("new")}>
+            <Plus className="size-3.5" /> Add flow
           </Button>
+          <p className="basis-full text-xs text-ink-muted">
+            {opp
+              ? "Each flow has its own open sub-stages; Closed Won, Closed Won – Extension and Closed Lost are shared by every flow."
+              : "Each flow has its own sub-stages."}{" "}
+            New {status.toLowerCase()}s start on the default flow; the salesperson may pick another and switch while it is open.
+          </p>
         </div>
-      }
-      bodyClassName="p-0"
-    >
-      <PagedGrid
-        rows={stages}
-        rowKey={(s) => s.id}
-        empty="No sub-stages yet."
-        minWidth={opp ? "min-w-[920px]" : "min-w-[640px]"}
-        columns={[
-          {
-            key: "order",
-            header: "Order",
-            width: "w-20",
-            cell: (s) => {
-              if (s.stage_type !== "open") return <span className="text-xs text-ink-muted">terminal</span>;
-              const i = openIds.indexOf(s.id);
-              return (
-                <span className="flex items-center gap-0.5">
-                  <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${s.name} up`} disabled={i === 0 || reorder.isPending} onClick={() => move(s.id, -1)}>
-                    <ArrowUp className="size-3.5" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${s.name} down`} disabled={i === openIds.length - 1 || reorder.isPending} onClick={() => move(s.id, 1)}>
-                    <ArrowDown className="size-3.5" />
-                  </Button>
-                </span>
-              );
+      </Card>
+      <Card
+        title={flows.length > 1 && flow ? `${status} sub-stages · ${flow.name}` : `${status} sub-stages`}
+        subtitle={
+          opp
+            ? "Closed Won / Closed Lost are terminal. Funnel codes: L3 early, L2 proposal, L1 negotiation / contract; L0 / L0-X won, Lost."
+            : "Default probabilities apply on the next stage change."
+        }
+        actions={
+          <div className="flex gap-2">
+            <ExportButton
+              size="sm"
+              title={`${status} sub-stages${flow ? ` · ${flow.name}` : ""}`}
+              columns={[
+                { header: "Sub-Stage", value: (s: SubStage) => s.name },
+                { header: "Default probability %", value: (s) => s.probability },
+                { header: "Funnel code", value: (s) => s.funnel_code },
+                { header: "Mandatory from here", value: (s) => MANDATORY_FLAGS.filter(([k]) => s[k]).map(([, l]) => l).join(", ") },
+                { header: "Status", value: (s) => activeText(s.is_active) },
+              ]}
+              rows={() => stages}
+              disabled={!stages.length}
+            />
+            <Button size="sm" onClick={() => setEditing("new")}>
+              <Plus className="size-3.5" /> Add sub-stage
+            </Button>
+          </div>
+        }
+        bodyClassName="p-0"
+      >
+        <PagedGrid
+          rows={stages}
+          rowKey={(s) => s.id}
+          extra={STAGE_FLOW_CARD_PX}
+          empty="No sub-stages in this flow yet."
+          minWidth={opp ? "min-w-[990px]" : "min-w-[640px]"}
+          columns={[
+            {
+              key: "order",
+              header: "Order",
+              width: "w-20",
+              cell: (s) => {
+                if (s.stage_type !== "open") return <span className="text-xs text-ink-muted">terminal</span>;
+                const i = openIds.indexOf(s.id);
+                return (
+                  <span className="flex items-center gap-0.5">
+                    <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${s.name} up`} disabled={i === 0 || reorder.isPending} onClick={() => move(s.id, -1)}>
+                      <ArrowUp className="size-3.5" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="size-7" aria-label={`Move ${s.name} down`} disabled={i === openIds.length - 1 || reorder.isPending} onClick={() => move(s.id, 1)}>
+                      <ArrowDown className="size-3.5" />
+                    </Button>
+                  </span>
+                );
+              },
             },
-          },
-          { key: "name", header: "Sub-Stage", cell: (s) => nameCell(s.name, s.is_active, s.description) },
-          { key: "prob", header: "Default probability", width: "w-36", className: "tabular-nums", cell: (s) => `${s.probability}%` },
-          ...(opp
-            ? [
-                { key: "funnel", header: "Funnel code", width: "w-28", className: "font-semibold", cell: (s: SubStage) => s.funnel_code ?? "—" },
-                {
-                  key: "mandatory",
-                  header: "Mandatory from here",
-                  width: "w-56",
-                  cell: (s: SubStage) => {
-                    const on = MANDATORY_FLAGS.filter(([k]) => s[k]).map(([, l]) => l);
-                    return <span className="block truncate text-ink-muted" title={on.join(", ")}>{on.join(", ") || "—"}</span>;
+            { key: "name", header: "Sub-Stage", cell: (s) => nameCell(s.name, s.is_active, s.description) },
+            { key: "prob", header: "Default probability", width: "w-36", className: "tabular-nums", cell: (s) => `${s.probability}%` },
+            ...(opp
+              ? [
+                  { key: "funnel", header: "Funnel code", width: "w-28", className: "font-semibold", cell: (s: SubStage) => s.funnel_code ?? "—" },
+                  {
+                    key: "mandatory",
+                    header: "Mandatory from here",
+                    width: "w-56",
+                    cell: (s: SubStage) => {
+                      const on = MANDATORY_FLAGS.filter(([k]) => s[k]).map(([, l]) => l);
+                      return <span className="block truncate text-ink-muted" title={on.join(", ")}>{on.join(", ") || "—"}</span>;
+                    },
                   },
-                },
-              ]
-            : []),
-          {
-            key: "purpose",
-            header: "Suggested activity purpose",
-            width: "w-52",
-            cell: (s) => <span className="block truncate text-ink-muted">{s.activity_purpose_id ? lookupLabel(cfg, s.activity_purpose_id) : "—"}</span>,
-          },
-          { key: "status", header: "Status", width: "w-28", cell: (s) => statusCell(s.is_active) },
-          { key: "actions", header: "Actions", width: "w-20", align: "right", cell: (s) => <EditButton label={s.name} onClick={() => setEditing(s)} /> },
-        ]}
-      />
-      {editing ? <StageDrawer cfg={cfg} status={status} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
-    </Card>
+                ]
+              : []),
+            { key: "status", header: "Status", width: "w-28", cell: (s) => statusCell(s.is_active) },
+            {
+              key: "actions",
+              header: "Actions",
+              width: "w-28",
+              align: "right",
+              cell: (s) => (
+                <>
+                  <EditButton label={s.name} onClick={() => setEditing(s)} />
+                  {/* The title sits on a wrapper because a disabled button shows no tooltip. */}
+                  <span title={s.stage_type !== "open" ? "Closing sub-stages can't be deleted." : undefined}>
+                    <Button variant="ghost" size="icon" aria-label={`Delete ${s.name}`} disabled={s.stage_type !== "open" || remove.isPending} onClick={() => setDeleting(s)}>
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </span>
+                </>
+              ),
+            },
+          ]}
+        />
+        <ConfirmationDialog
+          open={deleting !== null}
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title={`Delete ${deleting?.name ?? "sub-stage"}?`}
+          message="This can't be undone. A sub-stage that any lead or opportunity has used can't be deleted; deactivate it instead."
+          onConfirm={() => {
+            if (deleting) run(remove.mutateAsync(deleting.id), "Sub-stage deleted.");
+            setDeleting(null);
+          }}
+        />
+        {editing ? (
+          <StageDrawer status={status} flow={flow} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
+        ) : null}
+        {editingFlow ? (
+          <FlowDrawer
+            status={status}
+            flows={flows}
+            row={editingFlow === "new" ? null : editingFlow}
+            onClose={(created) => {
+              if (created) setFlowId(created);
+              setEditingFlow(null);
+            }}
+          />
+        ) : null}
+      </Card>
+    </div>
   );
 }
 
-function StageDrawer({ cfg, status, row, onClose }: { cfg: ConfigBundle; status: MainStatus; row: SubStage | null; onClose: () => void }) {
+/** Add / edit a stage flow. The default can't be deactivated; making another the default moves the mark. */
+function FlowDrawer({
+  status,
+  flows,
+  row,
+  onClose,
+}: {
+  status: MainStatus;
+  flows: StageFlow[];
+  row: StageFlow | null;
+  onClose: (createdId?: string) => void;
+}) {
+  const create = useCreateStageFlow();
+  const update = useUpdateStageFlow();
+  const callbacks = useDrawerSave();
+  const { errors, check } = useRequired();
+  const [d, setD] = React.useState({
+    name: row?.name ?? "",
+    description: row?.description ?? "",
+    is_active: row?.is_active ?? true,
+    is_default: row?.is_default ?? false,
+    copy_from_flow_id: "",
+  });
+  const submit = () => {
+    if (!check({ "flow-name": d.name.trim() ? undefined : "Enter a name." })) return;
+    const base = { name: d.name.trim(), description: d.description.trim() || null };
+    if (row) {
+      update.mutate(
+        { id: row.id, ...base, is_active: d.is_active, ...(d.is_default && !row.is_default ? { is_default: true as const } : {}) },
+        callbacks(() => onClose(), "Stage flow saved."),
+      );
+    } else {
+      const done = callbacks(() => undefined, d.copy_from_flow_id ? "Stage flow added with the copied sub-stages." : "Stage flow added. Add its sub-stages next.");
+      create.mutate(
+        { main_status: status, ...base, copy_from_flow_id: d.copy_from_flow_id || null },
+        {
+          onError: done.onError,
+          onSuccess: (saved) => {
+            done.onSuccess();
+            onClose(saved.id); // show the new (empty) flow in the grid
+          },
+        },
+      );
+    }
+  };
+  return (
+    <FormDrawer
+      title={row ? `Edit ${row.name}` : `New ${status} stage flow`}
+      description={row ? undefined : "Start empty, or copy the sub-stages of an existing flow and adjust them."}
+      onClose={() => onClose()}
+      pending={create.isPending || update.isPending}
+      onSubmit={submit}
+    >
+      <Section title="Stage flow">
+        <Field label="Name" htmlFor="flow-name" required error={errors["flow-name"]}>
+          <Input id="flow-name" className="h-11" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
+        </Field>
+        {row ? (
+          <ActiveField
+            checked={d.is_active}
+            onChange={(v) => setD({ ...d, is_active: v })}
+            disabled={row.is_default}
+            hint={row.is_default ? "The default flow is always active: make another flow the default first." : "Records on an inactive flow keep it; new ones can't pick it."}
+          />
+        ) : null}
+        {!row ? (
+          <Field label="Copy sub-stages from" htmlFor="flow-copy" hint="Copies the active sub-stages with their order and settings.">
+            <NativeSelect id="flow-copy" value={d.copy_from_flow_id} onChange={(e) => setD({ ...d, copy_from_flow_id: e.target.value })}>
+              <option value="">None (start empty)</option>
+              {flows.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                  {f.is_active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
+        <Field label="Description" htmlFor="flow-desc" className="col-span-2">
+          <Input id="flow-desc" className="h-11" value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} />
+        </Field>
+        {row ? (
+          <Field label="Default" className="col-span-2" hint={row.is_default ? "This is the default flow." : "New records start on the default flow."}>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={d.is_default}
+                disabled={row.is_default || !d.is_active}
+                onCheckedChange={(v) => setD({ ...d, is_default: v === true })}
+              />{" "}
+              Make this the default {status.toLowerCase()} flow
+            </label>
+          </Field>
+        ) : null}
+      </Section>
+    </FormDrawer>
+  );
+}
+
+function StageDrawer({
+  status,
+  flow,
+  row,
+  onClose,
+}: {
+  status: MainStatus;
+  flow: StageFlow | undefined;
+  row: SubStage | null;
+  onClose: () => void;
+}) {
   const create = useCreateSubStage();
   const update = useUpdateSubStage();
   const callbacks = useDrawerSave();
@@ -318,10 +504,8 @@ function StageDrawer({ cfg, status, row, onClose }: { cfg: ConfigBundle; status:
     close_date_required: row?.close_date_required ?? false,
     business_category_required: row?.business_category_required ?? false,
     line_items_required: row?.line_items_required ?? false,
-    activity_purpose_id: row?.activity_purpose_id ?? "",
     is_active: row?.is_active ?? true,
   });
-  const purposes = lookupsOf(cfg, "ACTIVITY_PURPOSE", true).filter((l) => l.is_active || l.id === row?.activity_purpose_id);
   const submit = () => {
     const p = Number(d.probability);
     const ok = check({
@@ -334,17 +518,19 @@ function StageDrawer({ cfg, status, row, onClose }: { cfg: ConfigBundle; status:
     const funnel = opp && type === "open" ? { funnel_code: d.funnel_code } : {};
     if (row) {
       update.mutate(
-        { id: row.id, ...base, ...funnel, ...(type !== "lost" ? { activity_purpose_id: d.activity_purpose_id || null } : {}), ...(TERMINAL.has(row.name) ? {} : { is_active: d.is_active }) },
+        { id: row.id, ...base, ...funnel, ...(TERMINAL.has(row.name) ? {} : { is_active: d.is_active }) },
         callbacks(onClose, "Sub-stage saved. A new default probability applies on the next stage change."),
       );
     } else {
-      create.mutate({ main_status: status, ...base, funnel_code: opp ? d.funnel_code : null }, callbacks(onClose, "Sub-stage added."));
+      create.mutate({ main_status: status, flow_id: flow?.id ?? null, ...base, funnel_code: opp ? d.funnel_code : null }, callbacks(onClose, "Sub-stage added."));
     }
   };
   return (
     <FormDrawer
       title={row ? `Edit ${row.name}` : `New ${status} sub-stage`}
-      description={row ? undefined : "New sub-stages are open stages, added at the end of the sequence; reorder them from the grid."}
+      description={
+        row ? undefined : `New sub-stages are open stages of the ${flow?.name ?? "default"} flow, added at the end of its sequence; reorder them from the grid.`
+      }
       onClose={onClose}
       pending={create.isPending || update.isPending}
       onSubmit={submit}
@@ -374,18 +560,6 @@ function StageDrawer({ cfg, status, row, onClose }: { cfg: ConfigBundle; status:
             disabled={TERMINAL.has(row.name)}
             hint={TERMINAL.has(row.name) ? "Closed Won and Closed Lost are always active." : undefined}
           />
-        ) : null}
-        {row && type !== "lost" ? (
-          <Field label="Suggested activity purpose" htmlFor="stage-purpose" hint="Pre-selected when someone logs an activity on an opportunity in this sub-stage.">
-            <NativeSelect id="stage-purpose" value={d.activity_purpose_id} onChange={(e) => setD({ ...d, activity_purpose_id: e.target.value })}>
-              <option value="">None</option>
-              {purposes.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
         ) : null}
         <Field label="Description" htmlFor="stage-desc" className="col-span-2">
           <Input id="stage-desc" className="h-11" value={d.description} onChange={(e) => setD({ ...d, description: e.target.value })} />
@@ -651,6 +825,9 @@ function YearDrawer({ row, onClose }: { row: FinancialYear | null; onClose: () =
 
 // --- Currencies & settings ---------------------------------------------------------------
 
+const L0X_HINT =
+  "Which won value is L0-X in Revenue Analysis. Sales Analysis always shows only Closed Won – Extension deals as L0-X.";
+
 function Settings({ cfg }: { cfg: ConfigBundle }) {
   const [editingSettings, setEditingSettings] = React.useState(false);
   const [editing, setEditing] = React.useState<Currency | "new" | null>(null);
@@ -660,6 +837,7 @@ function Settings({ cfg }: { cfg: ConfigBundle }) {
     ["Reporting currency", s.reporting_currency],
     ["Inactivity threshold", `${s.engagement_inactivity_months} months`, "No qualifying interaction and no open order for this long makes an account Dormant."],
     ["Account stale after", `${s.account_stale_days} days`, "An Approved account with no customer interaction for longer than this needs attention."],
+    ["L0-X in Revenue Analysis", L0X_MODE_LABELS[s.l0x_mode], L0X_HINT],
   ];
   return (
     <div className="grid items-start gap-6 xl:grid-cols-2">
@@ -736,6 +914,7 @@ function SettingsDrawer({ cfg, onClose }: { cfg: ConfigBundle; onClose: () => vo
     company_name: s.company_name,
     months: String(s.engagement_inactivity_months),
     stale: String(s.account_stale_days),
+    l0x_mode: s.l0x_mode,
   });
   const inRange = (v: string, max: number) => (Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= max ? undefined : `Enter a whole number from 1 to ${max}.`);
   const submit = () => {
@@ -750,6 +929,7 @@ function SettingsDrawer({ cfg, onClose }: { cfg: ConfigBundle; onClose: () => vo
         company_name: d.company_name.trim(),
         engagement_inactivity_months: Number(d.months),
         account_stale_days: Number(d.stale),
+        l0x_mode: d.l0x_mode,
       },
       callbacks(onClose, "Settings saved."),
     );
@@ -765,6 +945,17 @@ function SettingsDrawer({ cfg, onClose }: { cfg: ConfigBundle; onClose: () => vo
         </Field>
         <Field label="Account stale after (days)" htmlFor="set-stale" required error={errors["set-stale"]} hint="An Approved account with no customer interaction for longer than this needs attention.">
           <Input id="set-stale" type="number" min={1} max={365} className="h-11" value={d.stale} onChange={(e) => setD({ ...d, stale: e.target.value })} />
+        </Field>
+      </Section>
+      <Section title="Analysis">
+        <Field label="L0-X in Revenue Analysis" htmlFor="set-l0x" hint={L0X_HINT} className="col-span-2">
+          <NativeSelect id="set-l0x" value={d.l0x_mode} onChange={(e) => setD({ ...d, l0x_mode: e.target.value as L0xMode })}>
+            {(Object.keys(L0X_MODE_LABELS) as L0xMode[]).map((m) => (
+              <option key={m} value={m}>
+                {L0X_MODE_LABELS[m]}
+              </option>
+            ))}
+          </NativeSelect>
         </Field>
       </Section>
     </FormDrawer>

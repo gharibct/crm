@@ -49,16 +49,26 @@ class GeographyUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class RegionApprover(BaseModel):
+    user_id: UUID
+    full_name: str
+    is_active: bool
+
+
 class RegionRead(GeographyRead):
     geography_id: UUID
+    # Account approvers (decision 2026-12-11): approve and manage the region's accounts.
+    approvers: list[RegionApprover] = []
 
 
 class RegionCreate(GeographyCreate):
     geography_id: UUID
+    approver_ids: list[UUID] = []
 
 
 class RegionUpdate(GeographyUpdate):
     geography_id: UUID | None = None
+    approver_ids: list[UUID] | None = None  # the full list; omit to keep
 
 
 class ClassificationValueRead(BaseModel):

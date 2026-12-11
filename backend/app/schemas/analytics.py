@@ -16,6 +16,7 @@ class Bucket(BaseModel):
     color: str | None = None
     probability: int | None = None  # stage buckets: the sub-stage default probability
     funnel_code: str | None = None  # stage buckets
+    value_l0x: float = 0  # won buckets: the L0-X part of value (L0 = value - value_l0x)
     drill: dict[str, str] = {}
 
 
@@ -60,7 +61,8 @@ class QuarterForecast(BaseModel):
     end: str
     is_past: bool
     is_current: bool
-    won: float = 0  # Closed Won, by actual close date
+    won: float = 0  # Closed Won (L0 + L0-X) booked in the quarter under the measure
+    won_l0x: float = 0  # its L0-X part; L0 = won - won_l0x
     commit: float = 0
     best_case: float = 0
     pipeline: float = 0
@@ -136,6 +138,7 @@ class AttainmentRow(BaseModel):
     sub: str = ""  # teams: "N salespeople"; salespeople: their team
     target: float | None = None
     booked: float = 0
+    booked_l0x: float = 0  # the L0-X part of booked
     won: int = 0
     lost: int = 0
     win_rate: float | None = None
@@ -153,6 +156,7 @@ class ClosedRow(BaseModel):
     outcome: str  # won | lost
     loss_reason: str | None = None
     value: float
+    funnel_code: str | None = None  # won rows: L0 or L0-X as booked in the period
     actual_close_date: str | None = None
 
 
@@ -163,6 +167,7 @@ class PerformanceDashboard(BaseModel):
     period_end: str
     target_note: str  # which targets make up the Sales Target (services/analytics.resolve_target)
     target_basis: str = "none"  # exact | company | salesperson | team | region | geography | classification | people | none
+    booked_l0x: float = 0  # the L0-X part of the booked KPI
     # Pace: each quarter's target x share of that quarter elapsed, summed over the period.
     elapsed_pct: float
     days_remaining: int

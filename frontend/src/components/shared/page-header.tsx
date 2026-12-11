@@ -21,6 +21,7 @@ export function DashboardHeader({
   greet = false,
   meta,
   updatedAt,
+  updating = false,
   kpisLabel,
   actions,
   children,
@@ -30,6 +31,8 @@ export function DashboardHeader({
   greet?: boolean;
   meta: string;
   updatedAt?: number;
+  /** The figures are being refreshed: the stamp says so until they arrive (a click must never look ignored). */
+  updating?: boolean;
   kpisLabel?: string;
   /** Buttons on the right (list pages: Export, New); shown instead of KPIs. */
   actions?: React.ReactNode;
@@ -41,9 +44,9 @@ export function DashboardHeader({
   const updated = updatedAt ? new Date(updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
   const heading = greet && part ? `Good ${part}${name ? `, ${name.split(" ")[0]}` : ""}` : (title ?? eyebrow ?? "");
   const stamp = updated ? (
-    <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-ink-muted">
-      <i aria-hidden className="size-1.5 rounded-full bg-success-strong" />
-      Updated {updated}
+    <span role="status" className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-ink-muted">
+      <i aria-hidden className={cn("size-1.5 rounded-full bg-success-strong", updating && "animate-pulse")} />
+      {updating ? "Updating…" : `Updated ${updated}`}
     </span>
   ) : null;
 

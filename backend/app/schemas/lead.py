@@ -29,6 +29,7 @@ class LeadCreate(_LeadFields):
     name: str = NAME
     account_id: UUID
     sub_stage_id: UUID
+    flow_id: UUID | None = None  # its stage flow (decision 2026-12-11); default: the default flow
     owner_id: UUID | None = None  # defaults to the caller
     currency: str = "USD"
     classifications: dict[UUID, UUID | None] = {}
@@ -51,6 +52,7 @@ class LeadUpdate(_LeadFields):
 
 class LeadTransitionRequest(BaseModel):
     sub_stage_id: UUID
+    flow_id: UUID | None = None  # switch to this flow while open; `sub_stage_id` must be one of its stages
     effective_date: date
     remarks: str | None = None
 
@@ -86,6 +88,7 @@ class ConvertRequest(BaseModel):
     header classifications (not SBU: it goes on the first line) and contacts."""
 
     sub_stage_id: UUID  # an open Opportunity sub-stage
+    flow_id: UUID | None = None  # the opportunity's stage flow; default: the default Opportunity flow
     name: str | None = Field(default=None, min_length=1, max_length=200)  # defaults to the lead's name
     first_line: ConvertLineIn
     expected_close_date: date  # required: it dates the opportunity's system revenue row (decision 2026-12-02)
@@ -104,6 +107,7 @@ class LeadRead(BaseModel):
     account_name: str = ""
     account_status: str = ""
     sub_stage_id: UUID
+    flow_id: UUID | None = None  # None: the default flow
     sub_stage_name: str = ""
     stage_color: str = ""
     stage_effective_date: date

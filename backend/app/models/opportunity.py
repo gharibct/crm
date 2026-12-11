@@ -24,6 +24,8 @@ class Opportunity(Base, UUIDPrimaryKey, TimestampColumns):
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
     lead_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("leads.id"), default=None)
     sub_stage_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sub_stages.id"))
+    # Its stage flow (decision 2026-12-11); None = the default flow of its Main Status.
+    flow_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stage_flows.id"), default=None)
     stage_effective_date: Mapped[date]
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     # Stored, never re-derived: later membership changes keep historical attribution.

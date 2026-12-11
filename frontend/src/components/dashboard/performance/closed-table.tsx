@@ -14,7 +14,7 @@ import type { ExportColumn } from "@/lib/export";
 import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { Empty, Pager, PillTabs, Person, ROW, SortTh, TD } from "@/components/shared/glass-kit";
+import { CodePill, Empty, Pager, PillTabs, Person, ROW, SortTh, TD } from "@/components/shared/glass-kit";
 
 const PER_PAGE = 8;
 export type ClosedTab = "all" | ClosedOutcome;
@@ -31,6 +31,7 @@ export function ResultCell({ r }: { r: ClosedRow }) {
     <span className="inline-flex items-center gap-[7px] text-sm font-medium text-ink-body">
       <i aria-hidden className="size-2 flex-none rounded-full bg-ink" />
       Won
+      <CodePill code={r.funnel_code} />
     </span>
   ) : (
     <>
@@ -51,6 +52,7 @@ const exportColumns = (quarters: PeriodBucket[]): ExportColumn<ClosedRow>[] => [
   { header: "Owner", value: (r) => r.owner_name },
   { header: "Reporting manager", value: (r) => r.manager_name },
   { header: "Result", value: (r) => (r.outcome === "won" ? "Won" : "Lost") },
+  { header: "Funnel code", value: (r) => r.funnel_code },
   { header: "Loss reason", value: (r) => r.loss_reason },
   { header: "Value (USD)", value: (r) => r.value, money: true },
   { header: "Closed", value: (r) => r.actual_close_date },

@@ -11,7 +11,8 @@ export type HomeView = "salesperson" | "manager" | "head";
 export type HomeQuarter = {
   label: string;
   scope_label: string;
-  won: number;
+  won: number; // L0 + L0-X
+  won_l0x: number;
   commit: number;
   best_case: number;
   pipeline: number;
@@ -94,7 +95,8 @@ export type HomePersonRow = {
   key: string;
   label: string;
   target: number | null;
-  won: number;
+  won: number; // L0 + L0-X
+  won_l0x: number;
   commit: number;
   attainment: number | null;
   coverage: number | null;

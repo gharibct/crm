@@ -133,10 +133,15 @@ async def test_detail_matches_pivot_and_closed_deals_use_actual_close(seller, se
     made = await _pipeline(seller, seeded_db)
     m = (await seller.get(URL, params={"period_by": "month"})).json()
     assert round(sum(d["value"] for d in m["detail"]), 2) == round(sum(r["total"]["value"] for r in m["pivot"] if r["kind"] == "row"), 2)
-    won = next(d for d in m["detail"] if d["code"] == made["won"]["code"])
-    assert won["date_basis"] == "Actual close" and won["period_date"] == _today().isoformat()
     open_deal = next(d for d in m["detail"] if d["code"] == made["l3"]["code"])
     assert open_deal["date_basis"] == "Revenue date" and open_deal["fy"] == "FY-current" and open_deal["month"]
+    # Revenue (the default) places a won deal at its revenue rows; Sales at its actual close date, whole (2026-12-11).
+    won_rows = [d for d in m["detail"] if d["code"] == made["won"]["code"]]
+    assert won_rows and all(d["date_basis"] in ("Revenue date", "Actual close") for d in won_rows)
+    s = (await seller.get(URL, params={"period_by": "month", "measure": "sales"})).json()
+    won = next(d for d in s["detail"] if d["code"] == made["won"]["code"])
+    assert won["date_basis"] == "Actual close" and won["period_date"] == _today().isoformat()
+    assert next(d for d in s["detail"] if d["code"] == made["l3"]["code"])["date_basis"] == "Expected close"
 
 
 async def test_export_has_summary_and_detail_sheets_and_permissions(seller, presales, seeded_db):

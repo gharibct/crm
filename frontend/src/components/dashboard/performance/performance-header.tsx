@@ -8,12 +8,15 @@ import { Def } from "@/components/shared/glass-kit";
 
 /** Header with the win / loss KPIs. Won and Lost are subsets of the closed deals, so they open the panel. */
 export function PerformanceHeader({
+  measure,
   d,
   meta,
   updatedAt,
   selected,
   onResult,
 }: {
+  /** "Sales" or "Revenue": the analysis group this page belongs to. */
+  measure: string;
   d: PerformanceDashboard | undefined;
   meta: string;
   updatedAt: number;
@@ -23,7 +26,7 @@ export function PerformanceHeader({
   const k = Object.fromEntries((d?.kpis ?? []).map((x) => [x.key, x.value])) as Record<string, number | null>;
   const lost = k.lost ?? 0;
   return (
-    <DashboardHeader eyebrow="Sales performance" title="Sales performance" meta={meta} updatedAt={updatedAt} kpisLabel="Win and loss KPIs">
+    <DashboardHeader eyebrow={`${measure} analysis · ${measure} performance`} title={`${measure} performance`} meta={meta} updatedAt={updatedAt} kpisLabel="Win and loss KPIs">
       {d ? (
         <>
           <HeaderKpi

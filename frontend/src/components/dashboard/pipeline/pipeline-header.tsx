@@ -9,12 +9,14 @@ import { Def, pct } from "@/components/shared/glass-kit";
 /** Greeting header with the four open-pipeline KPIs (spec 11.8). Only "Open over 90 days" is a subset of
  *  the list, so only it opens the drill-down. */
 export function PipelineHeader({
+  eyebrow,
   d,
   meta,
   updatedAt,
   over90On,
   onOver90,
 }: {
+  eyebrow: string;
   d: PipelineDashboard | undefined;
   meta: string;
   updatedAt: number;
@@ -27,7 +29,7 @@ export function PipelineHeader({
   const over90 = k.over90 ?? 0;
 
   return (
-    <DashboardHeader eyebrow="Pipeline & forecast" greet meta={meta} updatedAt={updatedAt} kpisLabel="Open pipeline KPIs">
+    <DashboardHeader eyebrow={eyebrow} greet meta={meta} updatedAt={updatedAt} kpisLabel="Open pipeline KPIs">
       {d ? (
         <>
           <HeaderKpi

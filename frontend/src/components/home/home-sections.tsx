@@ -3,7 +3,6 @@
 import * as React from "react";
 import { CalendarClock, Flag } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import type { AttentionFlag, DealRow } from "@/lib/api/analytics";
 import { useUpdateTask } from "@/lib/api/engagement";
 import type { HomeSummary, HomeTaskRow, HomeView } from "@/lib/api/home";
@@ -232,7 +231,7 @@ export function DealsSection({ data }: { data: HomeSummary }) {
 
 // --- Quiet accounts -----------------------------------------------------------------------------------------------
 
-export function QuietSection({ data, onLog }: { data: HomeSummary; onLog: (accountId: string, name: string) => void }) {
+export function QuietSection({ data }: { data: HomeSummary }) {
   const q = data.quiet;
   const n = q.stale_days;
   const copy = {
@@ -272,16 +271,7 @@ export function QuietSection({ data, onLog }: { data: HomeSummary; onLog: (accou
               </>
             )
           }
-          aside={
-            <>
-              {a.never_contacted ? <Pill tone="danger">Never contacted</Pill> : <Pill tone="warning">{a.days_quiet} days</Pill>}
-              {data.view === "salesperson" ? (
-                <Button variant="outline" onClick={() => onLog(a.id, a.name)}>
-                  Log activity
-                </Button>
-              ) : null}
-            </>
-          }
+          aside={a.never_contacted ? <Pill tone="danger">Never contacted</Pill> : <Pill tone="warning">{a.days_quiet} days</Pill>}
         />
       ))}
     </HomeCard>

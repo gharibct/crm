@@ -82,7 +82,8 @@ export function ClosedWonLines({
 }) {
   const cfg = useConfig().data;
   const reasons = lookupsOf(cfg, "LOSS_REASON");
-  const openStages = stagesOf(cfg, "Opportunity").filter((s) => s.stage_type === "open");
+  // The carry-over keeps this opportunity's stage flow.
+  const openStages = stagesOf(cfg, "Opportunity", { openOnly: true, flowId: si.flow_id });
   const of = (l: LineItem): LineDisposition => state.choice[l.id] ?? "won";
   const sum = (d: LineDisposition) => lines.filter((l) => of(l) === d).reduce((t, l) => t + l.line_value, 0);
   const count = (d: LineDisposition) => lines.filter((l) => of(l) === d).length;

@@ -15,7 +15,7 @@ import { formatDayMonYear } from "@/lib/format-date";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Pager, PillTabs, Person, ROW, SortTh, TD } from "@/components/shared/glass-kit";
-import { CATEGORY_SWATCH, CodePill, Empty, Swatch } from "./ui";
+import { CodePill, Empty } from "./ui";
 
 const PER_PAGE = 8;
 
@@ -44,7 +44,6 @@ const EXPORT_COLUMNS: ExportColumn<DealRow>[] = [
   { header: "Reporting manager", value: (r) => r.manager_name },
   { header: "Stage", value: (r) => r.sub_stage_name },
   { header: "Funnel code", value: (r) => r.funnel_code },
-  { header: "Forecast category", value: (r) => r.forecast_category },
   { header: "Value (USD)", value: (r) => r.value, money: true },
   { header: "Probability %", value: (r) => r.probability },
   { header: "Weighted (USD)", value: (r) => r.weighted, money: true },
@@ -179,7 +178,7 @@ export function OpportunityTable({
                   <SortTh label="Opportunity" active={sort === "name"} dir={DEFAULT_DIR.name} onSort={() => onSort("name")} />
                   {why ? <SortTh label="Why it needs attention" /> : null}
                   <SortTh label="Owner / team" />
-                  <SortTh label="Stage · forecast" tip="Forecast category comes from the stage's funnel code: L1 = Commit, L2 = Best case, L3 = Pipeline." />
+                  <SortTh label="Stage" tip="The pill is the stage's funnel level: L1 negotiation or contract, L2 proposal, L3 early stage." />
                   <SortTh label="Value" active={sort === "value"} dir={DEFAULT_DIR.value} onSort={() => onSort("value")} right />
                   <SortTh label="Prob." right />
                   <SortTh label="Weighted" active={sort === "weighted"} dir={DEFAULT_DIR.weighted} onSort={() => onSort("weighted")} right />
@@ -235,12 +234,6 @@ export function OpportunityTable({
                           <CodePill code={r.funnel_code} />
                           <span className="truncate text-ink-body">{r.sub_stage_name}</span>
                         </div>
-                        {r.forecast_category ? (
-                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted">
-                            <Swatch className={cn("size-2", CATEGORY_SWATCH[r.forecast_category])} />
-                            {r.forecast_category}
-                          </div>
-                        ) : null}
                       </td>
                       <td className={cn(td, "text-right font-semibold text-ink tabular-nums")}>{formatMoney(r.value)}</td>
                       <td

@@ -21,11 +21,13 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { todayIso, type Period } from "@/lib/api/config";
 import {
+  TARGET_TYPE_LABELS,
   useSaveTargetPlan,
   type PlanCellChange,
   type PlanMonth,
   type PlanRow,
   type TargetDimension,
+  type TargetType,
 } from "@/lib/api/targets";
 import { formatMoney, formatPct } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -52,6 +54,9 @@ export function splitEqually(annual: number): number[] {
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
+/** Achievement shown as L0 and L0-X (decision 2026-12-11); the grid cells keep the single total. */
+const wonSplit = (total: number, l0x: number) => `L0 ${formatMoney(total - l0x)} · L0-X ${formatMoney(l0x)}`;
+
 function monthState(m: PlanMonth, today = todayIso()) {
   return { started: m.start <= today, current: m.start <= today && today <= m.end };
 }
@@ -61,6 +66,7 @@ function monthState(m: PlanMonth, today = todayIso()) {
  *  that "Split equally" spreads over the twelve months (to save typing), then any month adjusted; everything is
  *  saved together (all or nothing), and clearing a month deletes its target after confirmation. */
 export function TargetRowDrawer({
+  targetType,
   row,
   editing,
   quarters,
@@ -72,6 +78,7 @@ export function TargetRowDrawer({
   onEdit,
   onClose,
 }: {
+  targetType: TargetType;
   row: PlanRow | null;
   editing: boolean;
   quarters: Period[];
@@ -88,7 +95,8 @@ export function TargetRowDrawer({
       <SheetContent className="lg:w-[44%]">
         {row ? (
           <RowForm
-            key={`${row.value_id}:${editing}`}
+            key={`${targetType}:${row.value_id}:${editing}`}
+            targetType={targetType}
             row={row}
             editing={editing}
             quarters={quarters}
@@ -107,6 +115,7 @@ export function TargetRowDrawer({
 }
 
 function RowForm({
+  targetType,
   row,
   editing,
   quarters,
@@ -118,6 +127,7 @@ function RowForm({
   onEdit,
   onClose,
 }: {
+  targetType: TargetType;
   row: PlanRow;
   editing: boolean;
   quarters: Period[];
@@ -183,7 +193,7 @@ function RowForm({
 
   const doSave = () =>
     save.mutate(
-      { fy_id: fyId, dimension, classification_id: classificationId, currency, cells: changes },
+      { target_type: targetType, fy_id: fyId, dimension, classification_id: classificationId, currency, cells: changes },
       {
         onSuccess: (r) => {
           banner.showSuccess(
@@ -208,13 +218,14 @@ function RowForm({
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
       <SheetHeader>
         <SheetTitle>
-          {editing ? "Edit targets · " : ""}
+          {editing ? `Edit ${TARGET_TYPE_LABELS[targetType].toLowerCase()} targets · ` : ""}
           {row.label}
         </SheetTitle>
         <SheetDescription>
-          {dimensionLabel} · {fyLabel}
-          {row.sub ? ` · ${row.sub}` : ""} · achieved {formatMoney(row.annual_achievement_usd)} of{" "}
-          {formatMoney(row.annual_target_usd)} ({formatPct(row.achievement_pct)})
+          {TARGET_TYPE_LABELS[targetType]} targets · {dimensionLabel} · {fyLabel}
+          {row.sub ? ` · ${row.sub}` : ""} · achieved {formatMoney(row.annual_achievement_usd)} (
+          {wonSplit(row.annual_achievement_usd, row.annual_achievement_l0x_usd)}) of {formatMoney(row.annual_target_usd)} (
+          {formatPct(row.achievement_pct)})
         </SheetDescription>
       </SheetHeader>
 
@@ -270,10 +281,10 @@ function RowForm({
                     : `Target ${sumQ.target_value === null ? "—" : formatMoney(sumQ.target_value, sumQ.currency ?? undefined)} · `}
                   {editing ? null : (
                     <Link
-                      href={achievementHref(fyId, `Q${q}`, dimension, row.value_id, classificationId)}
+                      href={achievementHref(targetType, fyId, `Q${q}`, dimension, row.value_id, classificationId)}
                       className="hover:underline"
                     >
-                      {formatMoney(sumQ.achievement_usd)} won
+                      {wonSplit(sumQ.achievement_usd, sumQ.achievement_l0x_usd)} won
                     </Link>
                   )}
                 </span>
@@ -284,10 +295,10 @@ function RowForm({
                   const { started, current: now } = monthState(m);
                   const won = (
                     <Link
-                      href={achievementHref(fyId, `M${m.month}`, dimension, row.value_id, classificationId)}
+                      href={achievementHref(targetType, fyId, `M${m.month}`, dimension, row.value_id, classificationId)}
                       className="hover:underline"
                     >
-                      {formatMoney(m.achievement_usd)} won
+                      {wonSplit(m.achievement_usd, m.achievement_l0x_usd)} won
                     </Link>
                   );
                   return (

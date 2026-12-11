@@ -1,6 +1,8 @@
 import {
   ArrowRightLeft,
   Building2,
+  ChartColumnBig,
+  ChartPie,
   CalendarCheck,
   ClipboardList,
   Contact,
@@ -49,30 +51,76 @@ export const MENU: readonly MenuEntry[] = [
     group: "Dashboards",
     permission: "home.view",
   },
+  // Two analysis groups (decision 2026-12-11): the same three pages, by whole deal value (Sales) or by revenue rows
+  // (Revenue). Labels carry the measure (Sales Pipeline, Revenue Performance, ...) so a page reads unambiguously out of
+  // its group too. The Funnel Matrix is hidden from both groups (user decision 2026-12-11); its routes stay reachable.
   {
-    id: "pipeline",
-    label: "Pipeline & Forecast",
-    href: "/dashboards/pipeline",
+    id: "sales-pipeline",
+    label: "Sales Pipeline",
+    href: "/sales/pipeline",
     icon: TrendingUp,
-    group: "Dashboards",
+    group: "Sales Analysis",
     permission: "pipeline.view",
   },
   {
-    id: "performance",
+    id: "sales-performance",
     label: "Sales Performance",
-    href: "/dashboards/performance",
+    href: "/sales/performance",
     icon: Gauge,
-    group: "Dashboards",
+    group: "Sales Analysis",
     permission: "performance.view",
   },
   {
-    id: "funnel-matrix",
-    label: "Funnel & Performance Matrix",
-    href: "/dashboards/funnel-matrix",
+    id: "sales-funnel-matrix",
+    label: "Funnel Matrix",
+    href: "/sales/funnel-matrix",
     icon: Grid3x3,
-    group: "Dashboards",
+    group: "Sales Analysis",
     permission: "performance.view",
-    hidden: true, // user decision 2026-12-08
+    hidden: true, // user decision 2026-12-11
+  },
+  {
+    id: "revenue-pipeline",
+    label: "Revenue Pipeline",
+    href: "/revenue/pipeline",
+    icon: TrendingUp,
+    group: "Revenue Analysis",
+    permission: "pipeline.view",
+  },
+  {
+    id: "revenue-performance",
+    label: "Revenue Performance",
+    href: "/revenue/performance",
+    icon: Gauge,
+    group: "Revenue Analysis",
+    permission: "performance.view",
+  },
+  {
+    id: "revenue-funnel-matrix",
+    label: "Funnel Matrix",
+    href: "/revenue/funnel-matrix",
+    icon: Grid3x3,
+    group: "Revenue Analysis",
+    permission: "performance.view",
+    hidden: true, // user decision 2026-12-11
+  },
+  {
+    // Slice and dice for every role, over their own visibility (decision 2026-12-11).
+    id: "analysis",
+    label: "Sales Insights",
+    href: "/analysis",
+    icon: ChartColumnBig,
+    group: "Insights",
+    permission: "analysis.view",
+  },
+  {
+    // Sales Insights' sibling for leads: the number of leads by created date (decision 2026-12-11).
+    id: "lead-insights",
+    label: "Lead Insights",
+    href: "/lead-insights",
+    icon: ChartPie,
+    group: "Insights",
+    permission: "lead_analysis.view",
   },
   {
     id: "leads",

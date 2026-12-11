@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.enums import FunnelCode, LookupCategory, MainStatus, StageType
+from app.schemas.enums import FunnelCode, L0xMode, LookupCategory, MainStatus, StageType
 
 _HEX = r"^#[0-9a-fA-F]{6}$"
 
@@ -58,10 +58,36 @@ class FinancialYearUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class StageFlowRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    code: str
+    name: str
+    description: str | None = None
+    main_status: MainStatus
+    is_default: bool
+    is_active: bool
+
+
+class StageFlowCreate(BaseModel):
+    main_status: MainStatus
+    name: str = Field(min_length=1, max_length=80)
+    description: str | None = None
+    copy_from_flow_id: UUID | None = None  # start with a copy of that flow's active open sub-stages
+
+
+class StageFlowUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = None
+    is_active: bool | None = None
+    is_default: bool | None = None  # only True: making another flow the default unsets the old one
+
+
 class SubStageRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     main_status: MainStatus
+    flow_id: UUID | None = None  # open stages: their flow; closing stages: None (shared by every flow)
     name: str
     description: str | None = None
     sort_order: int
@@ -80,6 +106,7 @@ class SubStageCreate(BaseModel):
     """New sub-stages are always open; the terminal ones are seeded."""
 
     main_status: MainStatus
+    flow_id: UUID | None = None  # default: the default flow of the Main Status
     name: str = Field(min_length=1, max_length=80)
     description: str | None = None
     probability: int = Field(ge=0, le=100)
@@ -143,6 +170,7 @@ class SettingsRead(BaseModel):
     current_fy_id: UUID | None = None
     engagement_inactivity_months: int
     account_stale_days: int
+    l0x_mode: L0xMode = L0xMode.LATER_YEAR_AND_EXTENSION
 
 
 class SettingsUpdate(BaseModel):
@@ -150,11 +178,13 @@ class SettingsUpdate(BaseModel):
     current_fy_id: UUID | None = None
     engagement_inactivity_months: int | None = Field(default=None, ge=1, le=60)
     account_stale_days: int | None = Field(default=None, ge=1, le=365)
+    l0x_mode: L0xMode | None = None
 
 
 class ConfigBundle(BaseModel):
     settings: SettingsRead
     currencies: list[CurrencyRead]
     financial_years: list[FinancialYearRead]
+    stage_flows: list[StageFlowRead] = []
     sub_stages: list[SubStageRead]
     lookups: list[LookupRead]

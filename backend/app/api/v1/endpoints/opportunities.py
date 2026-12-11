@@ -24,7 +24,7 @@ from app.models.opportunity import Opportunity, OpportunityLineItem
 from app.models.order import CustomerOrder
 from app.models.users import User
 from app.schemas.common import Page
-from app.schemas.enums import LineStatus, LookupCategory, OriginType, OwnedEntity, StageType
+from app.schemas.enums import LineStatus, LookupCategory, MainStatus, OriginType, OwnedEntity, StageType
 from app.schemas.opportunity import (
     CarriedOverRead,
     DropLineRequest,
@@ -238,6 +238,8 @@ async def create_opportunity(payload: OpportunityCreate, scope: Scope = Depends(
     owner_id = payload.owner_id or scope.user_id
     await common.check_owner(db, scope, "opportunity", owner_id)
     stage = svc.check_stage_choice(cfg, payload.sub_stage_id, open_only=True)
+    flow = common.resolve_flow(cfg, MainStatus.OPPORTUNITY, payload.flow_id)
+    common.require_in_flow(cfg, stage, flow)
     data = payload.model_dump()
     common.check_refs(cfg, data)
     check_geo(cfg, payload.geography_id, payload.region_id)
@@ -255,7 +257,8 @@ async def create_opportunity(payload: OpportunityCreate, scope: Scope = Depends(
     items = [lines.build_line_item(cfg, uuid4(), i, item, currency=payload.currency, rate=rate)
              for i, item in enumerate(payload.line_items, start=1)]
     estimated = sum(i.line_value for i in items)
-    svc.check_stage_requirements(cfg, stage.id, values={**data, "estimated_value": estimated}, line_item_count=len(items))
+    svc.check_stage_requirements(cfg, stage.id, values={**data, "estimated_value": estimated}, line_item_count=len(items),
+                                 flow_id=flow)
 
     now = datetime.now(UTC)
     fields = {k: data[k] for k in (
@@ -265,7 +268,7 @@ async def create_opportunity(payload: OpportunityCreate, scope: Scope = Depends(
     )}
     opp = Opportunity(
         id=uuid4(), code=await generate_code(db, "OPPORTUNITY"), name=payload.name.strip(), account_id=account.id,
-        sub_stage_id=stage.id, stage_effective_date=now.date(), owner_id=owner_id,
+        sub_stage_id=stage.id, flow_id=flow, stage_effective_date=now.date(), owner_id=owner_id,
         currency=payload.currency, provisional_value=None, estimated_value=estimated, exchange_rate=rate,
         estimated_value_usd=round(sum(i.line_value_usd for i in items), 2), probability=probability,
         probability_overridden=overridden,
@@ -393,7 +396,7 @@ async def update_opportunity(
         svc.check_stage_requirements(cfg, opp.sub_stage_id, values={
             "bant_need": opp.bant_need, "estimated_value": opp.estimated_value,
             "expected_close_date": opp.expected_close_date, "business_category_id": opp.business_category_id,
-        }, line_item_count=line_item_count)
+        }, line_item_count=line_item_count, flow_id=opp.flow_id)
     opp.updated_by = scope.user_id
     opp.updated_at = datetime.now(UTC)
     await db.flush()
@@ -420,7 +423,7 @@ async def replace_line_items(
     svc.check_stage_requirements(cfg, opp.sub_stage_id, values={
         "bant_need": opp.bant_need, "estimated_value": opp.estimated_value,
         "expected_close_date": opp.expected_close_date, "business_category_id": opp.business_category_id,
-    }, line_item_count=len(items))
+    }, line_item_count=len(items), flow_id=opp.flow_id)
     opp.updated_by = scope.user_id
     opp.updated_at = datetime.now(UTC)
     await db.flush()

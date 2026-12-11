@@ -14,6 +14,7 @@ import { UserCombo } from "@/components/forms/user-combo";
 import { useLeaveGuard } from "@/components/forms/leave-guard";
 import { InlineSectionForm } from "@/components/forms/section-edit";
 import { StickyActionBar } from "@/components/forms/sticky-action-bar";
+import { FlowSelect } from "@/components/sales/flow-select";
 import { StagePicker } from "@/components/sales/stage-picker";
 import { FormSection, RecordBackBar, TitleStatus, revealField } from "./record-parts";
 import { PageBanner } from "@/components/shell/page-banner";
@@ -25,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAccount } from "@/lib/api/accounts";
 import { ApiError } from "@/lib/api/client";
 import {
+  defaultFlowId,
   lookupsOf,
   quarterOf,
   requiredFields,
@@ -107,13 +109,15 @@ export function OpportunityPageForm({
   const create = useCreateOpportunity();
   const update = useUpdateOpportunity();
 
-  const firstOpen = (status: MainStatus) => stagesOf(cfg, status, { openOnly: true })[0];
+  const firstOpen = (status: MainStatus) => stagesOf(cfg, status, { openOnly: true, flowId: null })[0];
   const original = React.useMemo(() => {
     const s = firstOpen("Opportunity");
     return initialDraft(si, preset, user?.id, s?.id ?? "", s?.probability ?? 0, "Opportunity", savedLines);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the saved record is the baseline for this visit
   }, [si?.id, si?.updated_at]);
   const [d, setD] = React.useState<Draft>(original);
+  // New only: the stage flow, the default one unless picked (decision 2026-12-11); an edit keeps the record's.
+  const [flowId, setFlowId] = React.useState<string | null>(() => si?.flow_id ?? defaultFlowId(cfg, "Opportunity"));
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const [nameTouched, setNameTouched] = React.useState(editing || !!preset?.name);
   const [rawErrors, setErrors] = React.useState<Record<string, string>>({});
@@ -124,7 +128,7 @@ export function OpportunityPageForm({
   // SBU, Service Offering and Product are chosen per line (decision 2026-11-27): only header classifications here.
   const classes = headerClassifications(structure);
   const stage = stageById(cfg, d.sub_stage_id);
-  const atStage = requiredFields(cfg, d.sub_stage_id);
+  const atStage = requiredFields(cfg, d.sub_stage_id, flowId);
   const canOverride = useCan("opportunity.override_probability");
   const canAssign = useCan("opportunity.reassign");
   const overriding = isOverriding(cfg, d);
@@ -261,7 +265,7 @@ export function OpportunityPageForm({
       return;
     }
     create.mutate(
-      { ...toPayload(draft, cfg, classes), follow_on_of_id: preset?.follow_on_of_id ?? null },
+      { ...toPayload(draft, cfg, classes), flow_id: flowId, follow_on_of_id: preset?.follow_on_of_id ?? null },
       {
         onSuccess: (saved) => {
           banner.showSuccess(`${saved.code} created.`, { persistThroughNavigation: true });
@@ -772,10 +776,24 @@ export function OpportunityPageForm({
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
               <div className="flex min-w-0 flex-col gap-4">
                 <FormSection n={1} collapsible title="Where is it today?">
+                  <div className="mb-4 max-w-sm empty:hidden">
+                    <FlowSelect
+                      cfg={cfg}
+                      status="Opportunity"
+                      id="flow"
+                      value={flowId}
+                      hint="The stages this opportunity moves through; it can be switched later."
+                      onChange={(f) => {
+                        setFlowId(f);
+                        const first = stagesOf(cfg, "Opportunity", { openOnly: true, flowId: f })[0];
+                        if (first) setStage(first.id);
+                      }}
+                    />
+                  </div>
                   <StagePicker
                     name="sub-stage"
                     label="Stage"
-                    stages={stagesOf(cfg, "Opportunity", { openOnly: true })}
+                    stages={stagesOf(cfg, "Opportunity", { openOnly: true, flowId })}
                     currentId=""
                     value={d.sub_stage_id}
                     onChange={setStage}

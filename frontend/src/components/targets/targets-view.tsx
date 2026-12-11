@@ -17,9 +17,11 @@ import {
 import {
   DIMENSION_LABELS,
   fetchAllPlanRows,
+  TARGET_TYPE_LABELS,
   useTargetPlan,
   type PlanRow,
   type TargetDimension,
+  type TargetType,
 } from "@/lib/api/targets";
 import type { ExportColumn } from "@/lib/export";
 import { TargetPlanGrid } from "./target-plan-grid";
@@ -33,9 +35,13 @@ function exportColumns(valueHeader: string): ExportColumn<PlanRow>[] {
     { header: "Active", value: (r) => (r.is_active ? "Yes" : "No") },
     ...[0, 1, 2, 3].flatMap((i): ExportColumn<PlanRow>[] => [
       { header: `Q${i + 1} target (USD)`, value: (r) => r.quarters[i]?.target_usd, money: true },
+      { header: `Q${i + 1} L0 (USD)`, value: (r) => (r.quarters[i] ? r.quarters[i].achievement_usd - r.quarters[i].achievement_l0x_usd : null), money: true },
+      { header: `Q${i + 1} L0-X (USD)`, value: (r) => r.quarters[i]?.achievement_l0x_usd, money: true },
       { header: `Q${i + 1} won (USD)`, value: (r) => r.quarters[i]?.achievement_usd, money: true },
     ]),
     { header: "Annual target (USD)", value: (r) => r.annual_target_usd, money: true },
+    { header: "L0 (USD)", value: (r) => r.annual_achievement_usd - r.annual_achievement_l0x_usd, money: true },
+    { header: "L0-X (USD)", value: (r) => r.annual_achievement_l0x_usd, money: true },
     { header: "Achieved (USD)", value: (r) => r.annual_achievement_usd, money: true },
     { header: "Achieved %", value: (r) => r.achievement_pct },
   ];
@@ -43,12 +49,16 @@ function exportColumns(valueHeader: string): ExportColumn<PlanRow>[] {
 
 /** Sales Targets & Allocation (UX blue-glass redesign, targets.html): one tab per independent dimension (Geography, Region, Salesperson and each
  *  classification), each a read-only Q1–Q4 grid of that dimension's values; Edit opens the row drawer.
- *  `fy_id`, `tab`, `q` and `skip` live in the URL. */
+ *  A Sales | Revenue switch above the tabs (decision 2026-12-11) picks the target type: the grid, drawer, export and
+ *  "won" links show that type and its measure. `type`, `fy_id`, `tab`, `q` and `skip` live in the URL. Revenue is the
+ *  default: every target planned before 2026-12-11 is a Revenue target. */
 export function TargetsView() {
   const cfg = useConfig().data;
   const structure = useSalesStructure().data;
   const { filter, patch } = useUrlFilter();
   const classifications = activeClassifications(structure);
+  const targetType: TargetType = filter.type === "sales" ? "sales" : "revenue";
+  const typeLabel = TARGET_TYPE_LABELS[targetType];
 
   const tabs = [
     ...(["geography", "region", "salesperson"] as const).map((d) => ({
@@ -76,6 +86,7 @@ export function TargetsView() {
     edit: boolean;
   } | null>(null);
   const plan = useTargetPlan({
+    target_type: targetType,
     fy_id: fyId,
     dimension,
     classification_id: classificationId,
@@ -100,12 +111,16 @@ export function TargetsView() {
         <DashboardHeader
           eyebrow="Sales targets"
           title="Sales targets & allocation"
-          meta="Monthly booking targets, shown by quarter, vs closed won (USD). Each dimension is planned on its own; targets are never added across dimensions."
+          meta={
+            targetType === "sales"
+              ? "Monthly Sales targets, shown by quarter, vs closed won deal values at their actual close dates (USD). Each dimension is planned on its own; targets are never added across dimensions."
+              : "Monthly Revenue targets, shown by quarter, vs won revenue at its revenue dates (USD). Each dimension is planned on its own; targets are never added across dimensions."
+          }
           actions={
             <ExportButton
-              title={`Sales targets ${fy?.label ?? ""} by ${valueHeader}`}
+              title={`${typeLabel} targets ${fy?.label ?? ""} by ${valueHeader}`}
               columns={exportColumns(valueHeader)}
-              rows={() => fetchAllPlanRows({ fy_id: fyId, dimension, classification_id: classificationId, search: filter.q })}
+              rows={() => fetchAllPlanRows({ target_type: targetType, fy_id: fyId, dimension, classification_id: classificationId, search: filter.q })}
               disabled={!plan.data?.total}
             />
           }
@@ -132,6 +147,20 @@ export function TargetsView() {
           aria-label={`Targets by ${valueHeader.toLowerCase()}`}
           className="rounded-card border border-glass-line bg-glass-card pt-5 pb-4 shadow-card backdrop-blur-[var(--blur-card)] sm:pt-6"
         >
+          <div className="mb-3 px-5 sm:px-6">
+            <PillTabs<TargetType>
+              label="Target type"
+              value={targetType}
+              onChange={(t) => {
+                setOpen(null);
+                patch({ type: t === "revenue" ? "" : t, skip: "" });
+              }}
+              tabs={[
+                { key: "sales", label: "Sales targets" },
+                { key: "revenue", label: "Revenue targets" },
+              ]}
+            />
+          </div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6">
             <PillTabs
               label="Dimension"
@@ -144,9 +173,9 @@ export function TargetsView() {
             />
             <ExportButton
               size="sm"
-              title={`Sales targets ${fy?.label ?? ""} by ${valueHeader}`}
+              title={`${typeLabel} targets ${fy?.label ?? ""} by ${valueHeader}`}
               columns={exportColumns(valueHeader)}
-              rows={() => fetchAllPlanRows({ fy_id: fyId, dimension, classification_id: classificationId, search: filter.q })}
+              rows={() => fetchAllPlanRows({ target_type: targetType, fy_id: fyId, dimension, classification_id: classificationId, search: filter.q })}
               disabled={!plan.data?.total}
             />
           </div>
@@ -170,6 +199,7 @@ export function TargetsView() {
                 </p>
               ) : null}
               <TargetPlanGrid
+                targetType={targetType}
                 rows={rows}
                 quarters={quarters}
                 fyId={fyId}
@@ -185,6 +215,7 @@ export function TargetsView() {
       </div>
 
       <TargetRowDrawer
+        targetType={targetType}
         row={open?.row ?? null}
         editing={!!open?.edit}
         quarters={quarters}

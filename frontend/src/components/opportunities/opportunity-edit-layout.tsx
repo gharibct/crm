@@ -89,7 +89,7 @@ export function EditNextSteps({ nextStage, readiness }: { nextStage: SubStage | 
 /** The summary bar, as on the record: stage steps (display-only) and the same read-only facts as the View page
  *  (the saved values; value, probability and expected close are edited in the Value & forecast card). */
 function Summary({ cfg, si, dirty }: { cfg: ConfigBundle; si: Opportunity; dirty: boolean }) {
-  const steps = stageArrowsFor(cfg, stageById(cfg, si.sub_stage_id));
+  const steps = stageArrowsFor(cfg, stageById(cfg, si.sub_stage_id), si.flow_id);
   const stageReason = dirty ? "Save or discard your changes first." : si.on_hold ? "Resume the opportunity before changing its stage." : null;
   return (
     <section aria-label="Summary" className="rounded-card border border-glass-line bg-glass-card shadow-card backdrop-blur-[var(--blur-card)]">

@@ -13,7 +13,7 @@ from app.core.db import get_db
 from app.models.target import Target
 from app.models.users import User
 from app.schemas.common import Page
-from app.schemas.enums import TargetDimension
+from app.schemas.enums import Measure, TargetDimension
 from app.schemas.target import PlanRow, PlanSave, TargetCreate, TargetRead, TargetUpdate
 from app.services import attachments as attachment_svc
 from app.services import targets as svc
@@ -46,12 +46,15 @@ async def list_targets(
     dimension: TargetDimension | None = Query(default=None),
     value_id: UUID | None = Query(default=None, description="With `dimension`: that value's targets."),
     classification_id: UUID | None = Query(default=None),
+    target_type: Measure | None = Query(default=None, description="sales or revenue targets only."),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    """Every matching target with its own achievement. Targets of different dimensions are independent
+    """Every matching target with its own achievement. Targets of different dimensions or types are independent
     and never summed."""
     stmt = select(Target)
+    if target_type is not None:
+        stmt = stmt.where(Target.target_type == target_type.value)
     for column, value in ((Target.fy_id, fy_id), (Target.month, month), (Target.classification_id, classification_id)):
         if value is not None:
             stmt = stmt.where(column == value)
@@ -69,15 +72,16 @@ async def list_targets(
 async def target_plan(
     fy_id: UUID,
     dimension: TargetDimension,
+    target_type: Measure = Query(default=Measure.REVENUE, description="sales or revenue targets."),
     classification_id: UUID | None = Query(default=None, description="Required for classification targets."),
     search: str | None = Query(default=None, description="Matches the value's name (and its geography / team)."),
     pagination: PaginationParams = Depends(pagination_params),
     scope: Scope = Depends(get_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    """The plan grid: every value of one dimension with its twelve monthly targets, the quarters they sum to,
-    bookings and annual totals."""
-    return await svc.plan(db, await load_config(db), scope, fy_id=fy_id, dimension=dimension,
+    """The plan grid: every value of one dimension with its twelve monthly targets of one type, the quarters they
+    sum to, achievement under that type's measure and annual totals."""
+    return await svc.plan(db, await load_config(db), scope, target_type=target_type, fy_id=fy_id, dimension=dimension,
                           classification_id=classification_id, search=search, page=pagination)
 
 

@@ -17,7 +17,7 @@ from app.models.lead import Lead, LeadContact
 from app.models.opportunity import Opportunity, OpportunityContact, OpportunityContactRole
 from app.models.users import User
 from app.schemas.common import Page
-from app.schemas.enums import LeadStatus, OwnedEntity
+from app.schemas.enums import LeadStatus, MainStatus, OwnedEntity
 from app.schemas.lead import (
     ConvertRequest,
     DisqualifyRequest,
@@ -177,6 +177,8 @@ async def create_lead(payload: LeadCreate, scope: Scope = Depends(get_scope), db
     owner_id = payload.owner_id or scope.user_id
     await common.check_owner(db, scope, "lead", owner_id)
     stage = svc.check_stage_choice(cfg, payload.sub_stage_id)
+    flow = common.resolve_flow(cfg, MainStatus.LEAD, payload.flow_id)
+    common.require_in_flow(cfg, stage, flow)
     data = payload.model_dump()
     common.check_refs(cfg, data)
     check_geo(cfg, payload.geography_id, payload.region_id)
@@ -188,7 +190,7 @@ async def create_lead(payload: LeadCreate, scope: Scope = Depends(get_scope), db
     now = datetime.now(UTC)
     lead = Lead(
         id=uuid4(), code=await generate_code(db, "LEAD"), name=payload.name.strip(), account_id=account.id,
-        sub_stage_id=stage.id, stage_effective_date=now.date(), owner_id=owner_id,
+        sub_stage_id=stage.id, flow_id=flow, stage_effective_date=now.date(), owner_id=owner_id,
         currency=payload.currency, indicative_value=value, exchange_rate=rate,
         indicative_value_usd=usd.entered(payload.currency, value, rate, payload.indicative_value_usd),
         status=LeadStatus.OPEN.value, disposition=None,
@@ -327,6 +329,9 @@ async def convert(lead_id: UUID, payload: ConvertRequest, scope: Scope = Depends
     await svc.require_workable(db, lead)
     await common.require_approved_account(db, lead.account_id)
     stage = opp_svc.check_stage_choice(cfg, payload.sub_stage_id, open_only=True)
+    # The new opportunity's flow: the one chosen, else the default Opportunity flow (decision 2026-12-11).
+    flow = common.resolve_flow(cfg, MainStatus.OPPORTUNITY, payload.flow_id)
+    common.require_in_flow(cfg, stage, flow)
     lead_classes = (await common.classification_map(db, M, [lead.id]))[lead.id]
     sbu = cfg.classification_by_code("SBU")
     first = payload.first_line
@@ -346,14 +351,14 @@ async def convert(lead_id: UUID, payload: ConvertRequest, scope: Scope = Depends
     opp_svc.check_stage_requirements(cfg, stage.id, values={
         "bant_need": lead.bant_need, "estimated_value": estimated, "expected_close_date": payload.expected_close_date,
         "business_category_id": lead.business_category_id,
-    }, line_item_count=1, require_need=True)
+    }, line_item_count=1, require_need=True, flow_id=flow)
     probability = stage.probability if payload.probability is None else payload.probability
     overridden = opp_svc.check_probability(cfg, scope, stage.id, probability, payload.probability_justification)
 
     now = datetime.now(UTC)
     opp = Opportunity(
         id=uuid4(), code=await generate_code(db, "OPPORTUNITY"), name=(payload.name or lead.name).strip(),
-        account_id=lead.account_id, lead_id=lead.id, sub_stage_id=stage.id, stage_effective_date=now.date(),
+        account_id=lead.account_id, lead_id=lead.id, sub_stage_id=stage.id, flow_id=flow, stage_effective_date=now.date(),
         owner_id=lead.owner_id, geography_id=lead.geography_id,
         region_id=lead.region_id, lead_type_id=lead.lead_type_id, lead_source_id=lead.lead_source_id,
         business_category_id=lead.business_category_id, currency=lead.currency,

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.labels import ROLE_DESCRIPTIONS, ROLE_LABELS
 from app.core.permissions import DEFAULT_ROLE_PERMISSIONS
 from app.models.access import RolePermission
-from app.models.config import AppSettings, Currency, LookupValue, SubStage
+from app.models.config import AppSettings, Currency, LookupValue, StageFlow, SubStage
 from app.models.sales_structure import Classification
 from app.models.users import Role
 from app.schemas.enums import (
@@ -117,6 +117,7 @@ RETIRED_CLASSIFICATIONS: set[str] = set()
 class Baseline:
     roles: dict[RoleCode, UUID] = field(default_factory=dict)
     stages: dict[str, UUID] = field(default_factory=dict)
+    flows: dict[str, UUID] = field(default_factory=dict)  # main status -> its Standard (default) flow
     lookups: dict[tuple[LookupCategory, str], UUID] = field(default_factory=dict)
     classifications: dict[str, UUID] = field(default_factory=dict)
     settings_id: UUID | None = None
@@ -143,9 +144,18 @@ async def seed_baseline(db: AsyncSession, *, company_name: str = "My Company") -
             )
             db.add(row)
             out.lookups[(category, label)] = row.id
+    # One "Standard" flow per Main Status holds the open stages (decision 2026-12-11); closing stages are shared.
+    now = datetime.now(UTC)
+    for status in {s[0] for s in SUB_STAGES}:
+        flow = StageFlow(id=uuid4(), code="LEAD-STANDARD" if status.value == "Lead" else "OPP-STANDARD", name="Standard", description=None,
+                         main_status=status.value, is_default=True, is_active=True, created_at=now, updated_at=now)
+        db.add(flow)
+        out.flows[status.value] = flow.id
+    await db.flush()
     for order, (status, name, purpose, probability, kind, funnel, color, close_required) in enumerate(SUB_STAGES, start=1):
         stage = SubStage(
             id=uuid4(), main_status=status.value, name=name, description=purpose, sort_order=order,
+            flow_id=out.flows[status.value] if kind.value == "open" else None,
             probability=probability, stage_type=kind.value, funnel_code=funnel.value if funnel else None, color=color,
             close_date_required=close_required, business_category_required=False, line_items_required=False,
             activity_purpose_id=out.lookups.get((LookupCategory.ACTIVITY_PURPOSE, STAGE_PURPOSES.get(name, ""))),

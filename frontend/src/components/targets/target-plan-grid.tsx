@@ -7,14 +7,15 @@ import { GatedButton } from "@/components/forms/gated-button";
 import { SortTh, TD } from "@/components/shared/glass-kit";
 import type { Period } from "@/lib/api/config";
 import { opportunitiesHref } from "@/lib/api/opportunities";
-import type { PlanQuarter, PlanRow, TargetDimension } from "@/lib/api/targets";
+import type { PlanQuarter, PlanRow, TargetDimension, TargetType } from "@/lib/api/targets";
 import { formatMoney, formatPct } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 
-/** Opportunity list of the Closed Won bookings behind a value's achievement: one quarter ("Q2"), one FY
- *  month ("M5") or, with null, the whole FY. */
+/** Opportunity list of the Closed Won bookings behind a value's achievement under the target type's measure: one
+ *  quarter ("Q2"), one FY month ("M5") or, with null, the whole FY. */
 export function achievementHref(
+  targetType: TargetType,
   fyId: string,
   part: string | null,
   dimension: TargetDimension,
@@ -31,7 +32,8 @@ export function achievementHref(
           : { cls: `${classificationId}:${valueId}` };
   return opportunitiesHref({
     state: "won",
-    booked_period: part ? `${fyId}|${part}` : fyId, // L0 + L0-X booked in it (2026-12-03)
+    booked_period: part ? `${fyId}|${part}` : fyId,
+    measure: targetType,
     ...dim,
   });
 }
@@ -93,6 +95,7 @@ function Cell({ cell, href, started }: { cell: PlanQuarter; href: string; starte
  *  quarter shaded), the annual target, achieved, % and Edit.
  *  The value's name opens the row drawer read-only; Edit opens it to plan. */
 export function TargetPlanGrid({
+  targetType,
   rows,
   quarters,
   fyId,
@@ -101,6 +104,7 @@ export function TargetPlanGrid({
   valueHeader,
   onOpen,
 }: {
+  targetType: TargetType;
   rows: PlanRow[];
   quarters: Period[];
   fyId: string;
@@ -156,7 +160,7 @@ export function TargetPlanGrid({
                 <td key={c.quarter} className={cn(TD, "h-16 py-2.5 pr-1.5", c.quarter - 1 === current && "bg-surface-subtle")}>
                   <Cell
                     cell={c}
-                    href={achievementHref(fyId, `Q${c.quarter}`, dimension, r.value_id, classificationId)}
+                    href={achievementHref(targetType, fyId, `Q${c.quarter}`, dimension, r.value_id, classificationId)}
                     started={quarterState(quarters[c.quarter - 1]).started}
                   />
                 </td>
@@ -165,7 +169,7 @@ export function TargetPlanGrid({
                 {r.annual_target_usd === null ? <b className="font-medium text-ink-muted">No target</b> : <b className="font-medium text-ink">{formatMoney(r.annual_target_usd)}</b>}
               </td>
               <td className={cn(TD, "h-16 py-2.5 text-right tabular-nums text-ink-body")}>
-                <Link href={achievementHref(fyId, null, dimension, r.value_id, classificationId)} className="hover:underline">
+                <Link href={achievementHref(targetType, fyId, null, dimension, r.value_id, classificationId)} className="hover:underline">
                   {formatMoney(r.annual_achievement_usd)}
                 </Link>
               </td>

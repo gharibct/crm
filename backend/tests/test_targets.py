@@ -2,11 +2,24 @@
 classification value), one per value per FY month, quarters and the year as sums of months, planning
 permissions, Target vs Achievement, the per-dimension plan grid and its bulk save, and audited revisions."""
 
+from datetime import date
+from uuid import uuid4
+
 from sqlalchemy import select
 
 from app.core.db import AsyncSessionLocal
 from app.models.audit import UserActivityLog
-from tests.helpers import API, create_opportunity, current_month, current_quarter, first_month, lose, win
+from app.models.config import FinancialYear
+from tests.helpers import (
+    API,
+    create_opportunity,
+    current_fy_start,
+    current_month,
+    current_quarter,
+    first_month,
+    lose,
+    win,
+)
 
 
 def _target(ids, dimension="salesperson", value_key="seller", **overrides):
@@ -196,3 +209,57 @@ async def test_plan_save_is_all_or_nothing(manager, seeded_db):
     assert mine["months"][0]["target_id"] is None and mine["can_edit"]
     other = next(r for r in rows if r["value_id"] == str(seeded_db["seller2"]))
     assert not other["can_edit"]
+
+
+async def test_sales_and_revenue_targets_are_independent(head, seller, seeded_db):
+    """Decision 2026-12-11: each value has a Sales and a Revenue target per month. Sales achievement = the whole
+    won value at the actual close date; Revenue achievement = the won revenue dated in the month."""
+    sales = await head.post(f"{API}/targets", json=_target(seeded_db, target_type="sales", target_value=100_000))
+    revenue = await head.post(f"{API}/targets", json=_target(seeded_db, target_type="revenue", target_value=100_000))
+    assert sales.status_code == 201 and revenue.status_code == 201
+    assert sales.json()["target_type"] == "sales" and revenue.json()["target_type"] == "revenue"
+    dup = await head.post(f"{API}/targets", json=_target(seeded_db, target_type="sales", target_value=1))
+    assert dup.status_code == 422 and dup.json()["detail"]["code"] == "TARGET_EXISTS"
+
+    # Won today for 100,000; 40,000 of its revenue moves to next financial year.
+    start = current_fy_start()
+    next_fy = FinancialYear(id=uuid4(), label="FY-next", start_date=date(start.year + 1, 4, 1),
+                            end_date=date(start.year + 2, 3, 31), is_active=True)
+    async with AsyncSessionLocal() as db:
+        db.add(next_fy)
+        await db.commit()
+    opp = await create_opportunity(seller, seeded_db, provisional_value=100_000, expected_close_date=date.today().isoformat())
+    await win(seller, opp["id"], seeded_db)
+    later = {"description": "Year 2", "fy_id": str(next_fy.id), "revenue_type_id": str(seeded_db["REVENUE_STREAM:Hardware"]),
+             "period_type": "Quarter", "period": 1, "amount": 40_000}
+    assert (await seller.post(f"{API}/opportunities/{opp['id']}/revenue", json=later)).status_code == 201
+
+    rows = {r["id"]: r for r in (await head.get(f"{API}/targets", params={"fy_id": str(seeded_db["fy"])})).json()}
+    assert rows[sales.json()["id"]]["achievement_usd"] == 100_000
+    assert rows[revenue.json()["id"]]["achievement_usd"] == 60_000
+    only_sales = (await head.get(f"{API}/targets", params={"fy_id": str(seeded_db["fy"]), "target_type": "sales"})).json()
+    assert [r["id"] for r in only_sales] == [sales.json()["id"]]
+
+    # The plan grid shows one type at a time.
+    def mine(plan):
+        return next(r for r in plan["items"] if r["value_id"] == str(seeded_db["seller"]))
+
+    s_row = mine(await _plan(head, seeded_db, "salesperson", target_type="sales"))
+    r_row = mine(await _plan(head, seeded_db, "salesperson", target_type="revenue"))
+    assert s_row["annual_target_usd"] == 100_000 and s_row["annual_achievement_usd"] == 100_000
+    assert r_row["annual_target_usd"] == 100_000 and r_row["annual_achievement_usd"] == 60_000
+
+    # Dashboards read the target of their measure.
+    for measure, booked in (("sales", 100_000), ("revenue", 60_000)):
+        perf = (await head.get(f"{API}/dashboards/performance",
+                               params={"owner_id": str(seeded_db["seller"]), "measure": measure})).json()
+        kpis = {k["key"]: k["value"] for k in perf["kpis"]}
+        assert kpis["booked"] == booked and kpis["target"] == 100_000
+
+    # Saving the plan grid touches only its type.
+    month = {"value_id": str(seeded_db["seller"]), "month": current_month(), "target_value": None}
+    resp = await head.put(f"{API}/targets/plan", json={"target_type": "sales", "fy_id": str(seeded_db["fy"]),
+                                                       "dimension": "salesperson", "cells": [month]})
+    assert resp.status_code == 200 and resp.json()["changed"] == 1
+    left = (await head.get(f"{API}/targets", params={"fy_id": str(seeded_db["fy"])})).json()
+    assert [r["target_type"] for r in left] == ["revenue"]

@@ -221,6 +221,7 @@ async def serialize(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, items: 
         days = common.days_since(x.stage_effective_date, today)
         account = accounts.get(x.account_id)
         out.append(LeadRead.model_validate(x).model_copy(update={
+            "flow_id": cfg.flow_of(MainStatus.LEAD, x.flow_id),
             "account_name": account.name if account else "",
             "account_status": account.account_status if account else "",
             "sub_stage_name": stage.name, "stage_color": stage.color,
@@ -323,11 +324,16 @@ async def last_effective_date(db: AsyncSession, lead: Lead) -> date:
 
 
 async def apply_transition(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, lead: Lead, payload, today: date | None = None) -> UUID:
-    """Moves between Lead sub-stages (forward or back, skipping allowed). Returns the previous sub-stage."""
+    """Moves between Lead sub-stages (forward or back, skipping allowed). Returns the previous sub-stage. With
+    `flow_id` the lead switches to that stage flow at the same time (decision 2026-12-11); the target must be a stage
+    of the lead's (new) flow, and a flow change is never "backward"."""
     today = today or date.today()
     await require_workable(db, lead)
     target = check_stage_choice(cfg, payload.sub_stage_id)
-    if target.id == lead.sub_stage_id:
+    current_flow = cfg.flow_of(MainStatus.LEAD, lead.flow_id)
+    flow = common.resolve_flow(cfg, MainStatus.LEAD, getattr(payload, "flow_id", None), current_flow)
+    common.require_in_flow(cfg, target, flow)
+    if target.id == lead.sub_stage_id and flow == current_flow:
         raise unprocessable("The lead is already in that sub-stage.")
     if payload.effective_date > today:
         raise unprocessable("The effective date cannot be in the future.")
@@ -335,9 +341,10 @@ async def apply_transition(db: AsyncSession, cfg: ConfigSnapshot, scope: Scope, 
     if payload.effective_date < last:
         raise unprocessable(f"The effective date cannot be earlier than the previous stage change ({last.isoformat()}).")
     previous = lead.sub_stage_id
-    backward = target.sort_order < cfg.stage(previous).sort_order
-    lead.sub_stage_id, lead.stage_effective_date = target.id, payload.effective_date
+    backward = flow == current_flow and target.sort_order < cfg.stage(previous).sort_order
+    remarks = common.flow_change_remarks(cfg, current_flow, flow, payload.remarks)
+    lead.sub_stage_id, lead.stage_effective_date, lead.flow_id = target.id, payload.effective_date, flow
     lead.updated_by, lead.updated_at = scope.user_id, datetime.now(UTC)
-    db.add(history_row(lead, previous, payload.effective_date, payload.remarks, scope.user_id, backward=backward))
+    db.add(history_row(lead, previous, payload.effective_date, remarks, scope.user_id, backward=backward))
     await db.flush()
     return previous

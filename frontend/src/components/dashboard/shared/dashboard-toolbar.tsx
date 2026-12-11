@@ -4,7 +4,6 @@ import * as React from "react";
 import { ChevronDown, Download, SlidersHorizontal } from "lucide-react";
 
 import { BADGE_BELOW_1480, ICON_BELOW_1480, LABEL_BELOW_1480 } from "@/components/forms/filter-toolbar";
-import { ResourcePicker } from "@/components/forms/resource-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { UrlFilter } from "@/hooks/use-url-filter";
@@ -12,8 +11,8 @@ import { CATEGORY_KEY, type CloseScope, type ForecastCategory } from "@/lib/api/
 import { currentFy, useConfig } from "@/lib/api/config";
 import { activeClassifications, useSalesStructure } from "@/lib/api/sales-structure";
 import { cn } from "@/lib/utils";
-import { CATEGORY_CODE, CodePill, Swatch } from "@/components/shared/glass-kit";
-import { useSession } from "@/stores/session";
+import { CATEGORY_CODE, Swatch } from "@/components/shared/glass-kit";
+import { LEVEL_HINT } from "@/lib/funnel-levels";
 
 const CATEGORY_SWATCH: Record<ForecastCategory, string> = {
   Commit: "bg-forecast-commit",
@@ -60,7 +59,8 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 }
 
 /** The dashboards' one filter row (spec 11.1: both dashboards use common filters); the charts and tables below
- *  it respond (on Pipeline the header KPIs above it don't: a snapshot, decision 2026-11-24). Sticky under the app header, glass once stuck. Region and classifications live in More
+ *  it respond (on Pipeline the header KPIs above it don't: a snapshot, decision 2026-11-24). Sticky under the app header, glass once stuck. No Manager / Owner pickers (user decision
+ *  2026-12-11: the pages cover the caller's whole visibility). Region and classifications live in More
  *  filters beside the UX's geography; `categories` adds the forecast-category filter and `closeChoices` the
  *  Fiscal year list's Close: Older / Not set / All dates (Pipeline only, decision 2026-11-24, as on the Sales
  *  Opportunities list). Picking one of those or a quarter clears the other: they are one choice of close dates. */
@@ -81,7 +81,6 @@ export function DashboardToolbar({
   categories?: boolean;
   closeChoices?: boolean;
 }) {
-  const corporate = useSession((s) => s.user?.user_type === "CORPORATE");
   const cfg = useConfig().data;
   const structure = useSalesStructure().data;
   const classifications = activeClassifications(structure);
@@ -178,41 +177,6 @@ export function DashboardToolbar({
           })}
         </div>
 
-        {/* Corporate Users view across the organization and have no team to pick from (decision 2026-12-08). */}
-        {corporate ? null : (
-          <>
-            <div className={cn(PILL, "pl-3.5", filter.manager_id ? "border-forecast-commit bg-surface" : "border-surface")}>
-              <span className="text-sm text-ink-muted">Manager</span>
-              <div className="w-44">
-                {/* Owned by this person or anyone reporting to them (the reporting hierarchy replaced sales teams). */}
-                <ResourcePicker
-                  className="h-9 border-0 bg-transparent text-sm"
-                  value={filter.manager_id || null}
-                  onChange={(id) => set({ manager_id: id ?? "", skip: "" })}
-                  userType="SALES"
-                  team="managers"
-                  placeholder="All"
-                />
-              </div>
-            </div>
-
-            <div className={cn(PILL, "pl-3.5", filter.owner_id ? "border-forecast-commit bg-surface" : "border-surface")}>
-              <span className="text-sm text-ink-muted">Owner</span>
-              <div className="w-44">
-                <ResourcePicker
-                  className="h-[38px] border-0 bg-transparent pl-1.5 text-sm font-medium shadow-none hover:bg-transparent"
-                  value={filter.owner_id || null}
-                  onChange={(id) => set({ owner_id: id ?? "", skip: "" })}
-                  // Anyone who can create (so own) opportunities, not only Sales Users: a CRM Admin owns deals too.
-                  permission="opportunity.create"
-                  team="members"
-                  placeholder="All owners"
-                />
-              </div>
-            </div>
-          </>
-        )}
-
         <Popover>
           <PopoverTrigger asChild>
             <button
@@ -261,13 +225,12 @@ export function DashboardToolbar({
               </select>
             </Group>
             {categories ? (
-            <Group title="Forecast category">
+            <Group title="Funnel level">
               {CATEGORIES.map((c) => (
-                <label key={c} className="flex cursor-pointer items-center gap-2 text-sm text-ink-body">
+                <label key={c} title={LEVEL_HINT[CATEGORY_CODE[c]]} className="flex cursor-pointer items-center gap-2 text-sm text-ink-body">
                   <Checkbox checked={cats.includes(c)} onCheckedChange={(v) => toggleCat(c, v === true)} />
                   <Swatch className={CATEGORY_SWATCH[c]} />
-                  {c}
-                  <CodePill code={CATEGORY_CODE[c]} />
+                  {CATEGORY_CODE[c]}
                 </label>
               ))}
             </Group>

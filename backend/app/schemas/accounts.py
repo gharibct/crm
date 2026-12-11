@@ -119,6 +119,10 @@ class AccountRead(BaseModel):
     days_since_interaction: int = 0
     has_key_contact: bool = False
     can_edit: bool = False
+    # An account approver of its region (decision 2026-12-11): approves / sends back, owner, Strategic, status.
+    can_approve: bool = False
+    # That approver created it and it isn't approved yet: Approve without sending it first.
+    can_approve_directly: bool = False
     # Approval workflow (decision 2026-11-24).
     submitted_at: datetime | None = None
     review_remarks: str | None = None
@@ -224,3 +228,10 @@ class CoverageSummary(BaseModel):
     """Review A6: Approved accounts with no Active contact in a key role."""
 
     gap_accounts: int
+
+
+class AccountApprovalRegions(BaseModel):
+    """Where the caller is an account approver (decision 2026-12-11)."""
+
+    region_ids: list[UUID] = []
+    without_region: bool = False

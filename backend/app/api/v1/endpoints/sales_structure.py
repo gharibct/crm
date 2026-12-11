@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_permission
@@ -24,6 +24,7 @@ from app.models.sales_structure import (
     ClassificationValueLink,
     Geography,
     Region,
+    RegionAccountApprover,
 )
 from app.models.target import Target
 from app.models.users import User
@@ -38,6 +39,7 @@ from app.schemas.sales_structure import (
     GeographyRead,
     GeographyUpdate,
     RegionCreate,
+    RegionApprover,
     RegionRead,
     RegionUpdate,
     SalesStructureBundle,
@@ -94,7 +96,43 @@ def _now() -> datetime:
 
 
 async def _geo_reads(db: AsyncSession, rows, model_read) -> list:
-    return [model_read.model_validate(r) for r in rows]
+    if model_read is not RegionRead:
+        return [model_read.model_validate(r) for r in rows]
+    approvers: dict[UUID, list[RegionApprover]] = {r.id: [] for r in rows}
+    if approvers:
+        for region_id, user_id, name, active in (await db.execute(
+            select(RegionAccountApprover.region_id, User.id, User.full_name, User.is_active)
+            .join(User, User.id == RegionAccountApprover.user_id)
+            .where(RegionAccountApprover.region_id.in_(approvers)).order_by(User.full_name)
+        )).tuples():
+            approvers[region_id].append(RegionApprover(user_id=user_id, full_name=name, is_active=active))
+    return [RegionRead.model_validate(r).model_copy(update={"approvers": approvers[r.id]}) for r in rows]
+
+
+async def _set_approvers(db: AsyncSession, user: User, region: Region, user_ids: list[UUID]) -> None:
+    """Replace the region's account approvers; audited. New approvers must be active users."""
+    current = set((await db.execute(
+        select(RegionAccountApprover.user_id).where(RegionAccountApprover.region_id == region.id)
+    )).scalars())
+    wanted = set(user_ids)
+    added, removed = wanted - current, current - wanted
+    if added:
+        active = set((await db.execute(select(User.id).where(User.id.in_(added), User.is_active.is_(True)))).scalars())
+        if active != added:
+            raise unprocessable("Account approvers must be active users.")
+    for uid in removed:
+        await db.execute(delete(RegionAccountApprover).where(
+            RegionAccountApprover.region_id == region.id, RegionAccountApprover.user_id == uid))
+    now = _now()
+    for uid in sorted(added):
+        db.add(RegionAccountApprover(id=uuid4(), region_id=region.id, user_id=uid, created_at=now))
+    await db.flush()
+    if added or removed:  # shown in History as "Account approvers: before -> after", by name
+        names = dict((await db.execute(select(User.id, User.full_name).where(User.id.in_(current | wanted)))).tuples().all())
+        def listed(ids: set[UUID]) -> str:
+            return ", ".join(sorted(names.get(i, str(i)) for i in ids)) or "None"
+        await record_audit(db, user_id=user.id, action="region.approvers", entity_type="region", entity_id=region.id,
+                           details={"changes": {"account_approvers": [listed(current), listed(wanted)]}})
 
 
 async def _value_reads(db: AsyncSession, values: list[ClassificationValue]) -> list[ClassificationValueRead]:
@@ -178,11 +216,12 @@ async def create_region(
         raise unprocessable("Unknown geography.")
     now = _now()
     obj = Region(
-        id=uuid4(), **payload.model_dump(), created_by=current_user.id, updated_by=current_user.id, created_at=now,
-        updated_at=now,
+        id=uuid4(), **payload.model_dump(exclude={"approver_ids"}), created_by=current_user.id,
+        updated_by=current_user.id, created_at=now, updated_at=now,
     )
     db.add(obj)
     await db.flush()
+    await _set_approvers(db, current_user, obj, payload.approver_ids)
     await record_audit(db, user_id=current_user.id, action="region.create", entity_type="region", entity_id=obj.id,
                        details={"code": obj.code})
     return (await _geo_reads(db, [obj], RegionRead))[0]
@@ -196,11 +235,14 @@ async def update_region(
     if obj is None:
         raise _not_found("Region")
     changes = payload.model_dump(exclude_unset=True)
+    approver_ids = changes.pop("approver_ids", None)
     if changes.get("code") and await _code_taken(db, Region, changes["code"], obj.id):
         raise _conflict("That region code already exists.")
     if changes.get("geography_id") and await db.get(Geography, changes["geography_id"]) is None:
         raise unprocessable("Unknown geography.")
     await _patch(db, current_user, obj, changes, ("code", "name", "geography_id", "is_active"), "region")
+    if approver_ids is not None:
+        await _set_approvers(db, current_user, obj, approver_ids)
     return (await _geo_reads(db, [obj], RegionRead))[0]
 
 

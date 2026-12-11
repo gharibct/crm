@@ -51,9 +51,22 @@ export const LOOKUP_LABELS: Record<LookupCategory, string> = {
 
 export type Currency = { id: string; code: string; symbol: string; rate_to_usd: number; is_active: boolean };
 export type FinancialYear = { id: string; label: string; start_date: string; end_date: string; is_active: boolean };
+/** A named set of open sub-stages for leads or opportunities (decision 2026-12-11). One default per Main Status;
+ *  closing stages (won / lost) belong to no flow and are shared by every opportunity flow. */
+export type StageFlow = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  main_status: MainStatus;
+  is_default: boolean;
+  is_active: boolean;
+};
 export type SubStage = {
   id: string;
   main_status: MainStatus;
+  /** Open stages: their flow; closing stages: null (shared). */
+  flow_id: string | null;
   name: string;
   description: string | null;
   sort_order: number;
@@ -86,11 +99,21 @@ export type Settings = {
   engagement_inactivity_months: number;
   /** "Need attention": no interaction for more than this many days. */
   account_stale_days: number;
+  /** What L0-X means in Revenue Analysis (decision 2026-12-11). */
+  l0x_mode: L0xMode;
+};
+
+export type L0xMode = "later_year_and_extension" | "extension_only";
+
+export const L0X_MODE_LABELS: Record<L0xMode, string> = {
+  later_year_and_extension: "Later-year revenue + extension deals",
+  extension_only: "Extension deals only",
 };
 export type ConfigBundle = {
   settings: Settings;
   currencies: Currency[];
   financial_years: FinancialYear[];
+  stage_flows: StageFlow[];
   sub_stages: SubStage[];
   lookups: Lookup[];
 };
@@ -116,12 +139,21 @@ export const useCreateFinancialYear = () =>
   useConfigMutation((p: { label: string; start_date: string; end_date: string }) => api.post("/config/financial-years", p));
 export const useUpdateFinancialYear = () =>
   useConfigMutation(({ id, ...p }: { id: string } & Partial<FinancialYear>) => api.patch(`/config/financial-years/${id}`, p));
+export const useCreateStageFlow = () =>
+  useConfigMutation((p: { main_status: MainStatus; name: string; description?: string | null; copy_from_flow_id?: string | null }) =>
+    api.post<StageFlow>("/config/stage-flows", p)
+  );
+export const useUpdateStageFlow = () =>
+  useConfigMutation(({ id, ...p }: { id: string; name?: string; description?: string | null; is_active?: boolean; is_default?: true }) =>
+    api.patch<StageFlow>(`/config/stage-flows/${id}`, p)
+  );
 export const useCreateSubStage = () =>
-  useConfigMutation((p: { main_status: MainStatus; name: string; description?: string | null; probability: number; funnel_code?: FunnelCode | null; color?: string; close_date_required?: boolean; business_category_required?: boolean; line_items_required?: boolean }) =>
+  useConfigMutation((p: { main_status: MainStatus; flow_id?: string | null; name: string; description?: string | null; probability: number; funnel_code?: FunnelCode | null; color?: string; close_date_required?: boolean; business_category_required?: boolean; line_items_required?: boolean }) =>
     api.post("/config/sub-stages", p)
   );
 export const useUpdateSubStage = () =>
   useConfigMutation(({ id, ...p }: { id: string } & Partial<SubStage>) => api.patch(`/config/sub-stages/${id}`, p));
+export const useDeleteSubStage = () => useConfigMutation((id: string) => api.delete(`/config/sub-stages/${id}`));
 export const useReorderSubStages = () => useConfigMutation((ids: string[]) => api.put("/config/sub-stages/order", { ids }));
 export const useCreateLookup = () =>
   useConfigMutation((p: { category: LookupCategory; label: string; description?: string | null; is_interaction?: boolean; is_key_role?: boolean }) =>
@@ -145,19 +177,47 @@ export function lookupLabel(cfg: ConfigBundle | undefined, id: string | null | u
 export const stageById = (cfg: ConfigBundle | undefined, id: string | null | undefined) =>
   cfg?.sub_stages.find((s) => s.id === id);
 
-export const stagesOf = (cfg: ConfigBundle | undefined, status: MainStatus, { openOnly = false, includeInactive = false } = {}) =>
-  (cfg?.sub_stages ?? []).filter(
-    (s) => s.main_status === status && (includeInactive || s.is_active) && (!openOnly || s.stage_type === "open")
+/** Sub-stages of a Main Status. With `flowId` (a record's flow; null = the default flow) only that flow's open
+ *  stages plus the shared closing ones; without it, every flow's. */
+export const stagesOf = (
+  cfg: ConfigBundle | undefined,
+  status: MainStatus,
+  { openOnly = false, includeInactive = false, flowId }: { openOnly?: boolean; includeInactive?: boolean; flowId?: string | null } = {}
+) => {
+  const flow = flowId === undefined ? undefined : flowOf(cfg, status, flowId);
+  return (cfg?.sub_stages ?? []).filter(
+    (s) =>
+      s.main_status === status &&
+      (includeInactive || s.is_active) &&
+      (!openOnly || s.stage_type === "open") &&
+      (flow === undefined || s.stage_type !== "open" || s.flow_id === flow)
   );
+};
+
+/** The flows of a Main Status, the default first (active ones only unless asked). */
+export const flowsOf = (cfg: ConfigBundle | undefined, status: MainStatus, { includeInactive = false } = {}) =>
+  (cfg?.stage_flows ?? [])
+    .filter((f) => f.main_status === status && (includeInactive || f.is_active))
+    .sort((a, b) => Number(b.is_default) - Number(a.is_default) || a.name.localeCompare(b.name));
+
+export const defaultFlowId = (cfg: ConfigBundle | undefined, status: MainStatus) =>
+  cfg?.stage_flows.find((f) => f.main_status === status && f.is_default)?.id ?? null;
+
+/** A record's effective flow: its own, else the default of its Main Status. */
+export const flowOf = (cfg: ConfigBundle | undefined, status: MainStatus, flowId: string | null | undefined) =>
+  flowId || defaultFlowId(cfg, status);
+
+export const flowName = (cfg: ConfigBundle | undefined, flowId: string | null | undefined) =>
+  cfg?.stage_flows.find((f) => f.id === flowId)?.name ?? "Standard";
 
 /** Fields an Administrator made mandatory from an earlier-or-equal Opportunity sub-stage (mirrors services/opportunities.required_fields). */
-export function requiredFields(cfg: ConfigBundle | undefined, stageId: string): Set<string> {
+export function requiredFields(cfg: ConfigBundle | undefined, stageId: string, flowId: string | null = null): Set<string> {
   const out = new Set<string>();
   const target = stageById(cfg, stageId);
   if (!target || target.main_status !== "Opportunity" || target.stage_type === "lost") return out;
   // Required at every open stage (decision 2026-12-02): it dates the system revenue row the pipeline counts.
   if (target.stage_type === "open") out.add("expected_close_date");
-  for (const s of stagesOf(cfg, "Opportunity", { includeInactive: true })) {
+  for (const s of stagesOf(cfg, "Opportunity", { includeInactive: true, flowId })) {
     if (s.sort_order <= target.sort_order && s.stage_type !== "lost") {
       if (s.close_date_required) out.add("expected_close_date");
       if (s.business_category_required) out.add("business_category_id");

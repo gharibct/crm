@@ -37,6 +37,8 @@ PERMISSION_GROUPS: tuple[PermissionGroup, ...] = (
     PermissionGroup("home", "Home", (_p("home.view", "View"),)),
     PermissionGroup("pipeline", "Pipeline & Forecast", (_p("pipeline.view", "View"),)),
     PermissionGroup("performance", "Sales Performance", (_p("performance.view", "View"),)),
+    PermissionGroup("analysis", "Sales Insights", (_p("analysis.view", "View"),)),
+    PermissionGroup("lead_analysis", "Lead Insights", (_p("lead_analysis.view", "View"),)),
     PermissionGroup(
         "leads",
         "Leads",
@@ -86,7 +88,7 @@ PERMISSION_GROUPS: tuple[PermissionGroup, ...] = (
             _p("account.edit", "Edit accounts owned in own reporting branch"),
             _p("account.edit_all", "Edit any account"),
             _p("account.delete", "Delete"),
-            _p("account.approve", "Approve, send back and change status, owner or Strategic flag"),
+            _p("account.approve", "Approve accounts of a region with no account approver (fallback)"),
         ),
     ),
     PermissionGroup(
@@ -168,15 +170,18 @@ _SELLING_BASE = {
     "activity.view", "activity.create", "task.view", "task.create",
     "account.view", "account.create", "account.edit", "contact.view", "contact.create", "contact.edit",
     "home.view", "pipeline.view", "performance.view", "report.view", "report.export",
+    "analysis.view",  # Sales Insights for every role, over the user's own visibility (decision 2026-12-11)
+    "lead_analysis.view",  # Lead Insights, the same
     # The responsible salesperson maintains their own orders (today's behaviour).
     "order.view", "order.create", "order.edit",
 }  # fmt: skip
 _CONTRIBUTOR_BASE = {
     "lead.view", "opportunity.view", "activity.view", "activity.create", "task.view", "task.create",
-    "account.view", "contact.view", "contact.create", "contact.edit",
+    "account.view", "contact.view", "contact.create", "contact.edit", "analysis.view", "lead_analysis.view",
 }  # fmt: skip
 _MANAGING = _SELLING_BASE | {
-    "lead.reassign", "opportunity.reassign", "account.approve",
+    # account.approve is only the fallback for regions with no account approver (decision 2026-12-11): Administrator.
+    "lead.reassign", "opportunity.reassign",
     "order.view", "order.create", "order.edit", "target.view", "target.plan",
 }  # fmt: skip
 

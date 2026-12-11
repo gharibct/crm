@@ -12,6 +12,12 @@ import { fetchAll } from "./paging";
 // (a geography, region, salesperson or classification value); a quarter's target is the sum of its months
 // and the year the sum of all twelve (decision 2026-11-23). Dimensions are independent and never summed;
 // there are no sales team targets. Achievement figures are USD; achievement_pct null = N/A.
+// Each target has a type (decision 2026-12-11): Sales targets are measured on whole won deal values at the actual
+// close date, Revenue targets on won revenue rows at their revenue dates.
+
+export type TargetType = "sales" | "revenue";
+
+export const TARGET_TYPE_LABELS: Record<TargetType, string> = { sales: "Sales", revenue: "Revenue" };
 
 export type TargetDimension =
   "geography" | "region" | "salesperson" | "classification";
@@ -30,6 +36,7 @@ export type Target = {
   code: string;
   fy_id: string;
   fy_label: string;
+  target_type: TargetType;
   month: number; // 1..12, month of the FY
   quarter: number; // derived from month
   period_label: string;
@@ -43,6 +50,7 @@ export type Target = {
   remarks: string | null;
   target_usd: number;
   achievement_usd: number;
+  achievement_l0x_usd: number;
   achievement_pct: number | null;
   variance_usd: number;
   won_count: number;
@@ -61,7 +69,8 @@ export type PlanMonth = {
   currency: string | null;
   remarks: string | null;
   target_usd: number | null;
-  achievement_usd: number;
+  achievement_usd: number; // L0 + L0-X
+  achievement_l0x_usd: number;
   achievement_pct: number | null;
   won_count: number;
 };
@@ -73,6 +82,7 @@ export type PlanQuarter = {
   currency: string | null;
   target_usd: number | null;
   achievement_usd: number;
+  achievement_l0x_usd: number;
   achievement_pct: number | null;
   won_count: number;
 };
@@ -86,11 +96,13 @@ export type PlanRow = {
   quarters: PlanQuarter[];
   annual_target_usd: number | null;
   annual_achievement_usd: number;
+  annual_achievement_l0x_usd: number;
   achievement_pct: number | null;
   can_edit: boolean;
 };
 
 export type PlanQuery = {
+  target_type: TargetType;
   fy_id: string;
   dimension: TargetDimension;
   classification_id?: string;
@@ -107,6 +119,7 @@ export type PlanCellChange = {
 };
 
 export type PlanSave = {
+  target_type: TargetType;
   fy_id: string;
   dimension: TargetDimension;
   classification_id?: string;
@@ -119,6 +132,7 @@ const KEY = ["targets"] as const;
 /** One page of the plan grid: every value of a dimension with its monthly targets, quarter sums and bookings. */
 export function useTargetPlan(q: PlanQuery) {
   const p = new URLSearchParams({
+    target_type: q.target_type,
     fy_id: q.fy_id,
     dimension: q.dimension,
     skip: String(q.skip),
@@ -151,7 +165,7 @@ export const useSaveTargetPlan = () =>
   );
 
 export function fetchAllPlanRows(q: Omit<PlanQuery, "skip" | "limit">) {
-  const p = new URLSearchParams({ fy_id: q.fy_id, dimension: q.dimension });
+  const p = new URLSearchParams({ target_type: q.target_type, fy_id: q.fy_id, dimension: q.dimension });
   if (q.classification_id) p.set("classification_id", q.classification_id);
   if (q.search) p.set("search", q.search);
   return fetchAll<PlanRow>("/targets/plan", p);

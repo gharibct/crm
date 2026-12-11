@@ -9,7 +9,7 @@ from sqlalchemy import DateTime, ForeignKey, Numeric
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-from app.models.mixins import UUIDPrimaryKey
+from app.models.mixins import TimestampColumns, UUIDPrimaryKey
 
 
 class AppSettings(Base, UUIDPrimaryKey):
@@ -23,6 +23,8 @@ class AppSettings(Base, UUIDPrimaryKey):
     engagement_inactivity_months: Mapped[int]
     # "Need attention": an Approved account with no qualifying interaction for more than this (review A1).
     account_stale_days: Mapped[int]
+    # schemas.enums.L0xMode: what L0-X means under the revenue measure (decision 2026-12-11).
+    l0x_mode: Mapped[str] = mapped_column(default="later_year_and_extension")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -45,6 +47,20 @@ class FinancialYear(Base, UUIDPrimaryKey):
     is_active: Mapped[bool]
 
 
+class StageFlow(Base, UUIDPrimaryKey, TimestampColumns):
+    """A named set of open sub-stages of one Main Status (decision 2026-12-11). One default flow per Main Status; a
+    lead or opportunity follows one flow and may switch while open. Closing stages belong to no flow."""
+
+    __tablename__ = "stage_flows"
+
+    code: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
+    description: Mapped[str | None]
+    main_status: Mapped[str]  # schemas.enums.MainStatus
+    is_default: Mapped[bool]
+    is_active: Mapped[bool]
+
+
 class SubStage(Base, UUIDPrimaryKey):
     """A configurable Sub-Stage of one fixed Main Status. Closed Won / Closed Lost
     are terminal Opportunity sub-stages (stage_type won / lost)."""
@@ -52,6 +68,9 @@ class SubStage(Base, UUIDPrimaryKey):
     __tablename__ = "sub_stages"
 
     main_status: Mapped[str]  # schemas.enums.MainStatus
+    # The flow of an open stage; NULL for the shared closing stages (and, before flows existed, for every stage:
+    # services/reference.ConfigSnapshot.in_flow reads NULL on an open stage as the default flow).
+    flow_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stage_flows.id"), default=None, index=True)
     name: Mapped[str]
     description: Mapped[str | None]
     sort_order: Mapped[int]

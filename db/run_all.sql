@@ -13,4 +13,5 @@
 \ir tables/11_activities_tasks.sql
 \ir tables/12_access_control.sql
 \ir tables/13_ownership_periods.sql
+\ir tables/14_analysis_saved_views.sql
 \ir add_opportunities_vw.sql

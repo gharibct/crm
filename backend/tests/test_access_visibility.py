@@ -303,8 +303,13 @@ async def test_deactivated_user_and_inactive_profile_lose_access(admin, seller, 
     assert (await manager2.get(OPPS)).status_code == 401
 
 
-async def test_account_approval_request_goes_to_the_owners_managers(seller, manager, manager2, head, seeded_db):
+async def test_account_approval_request_goes_to_the_regions_approvers(seller, manager, manager2, head, seeded_db):
+    """Region approvers, not the owner's managers (decision 2026-12-11): UAE's are manager and head."""
     acc = (await seller.post(f"{API}/accounts", json={"name": "Vista Telecom", "currency": "USD"})).json()
+    resp = await seller.post(f"{API}/accounts/{acc['id']}/submit")
+    assert resp.status_code == 422 and resp.json()["detail"]["code"] == "REGION_REQUIRED"
+    await seller.patch(f"{API}/accounts/{acc['id']}", json={"geography_id": str(seeded_db["geo:ME"]),
+                                                             "region_id": str(seeded_db["reg:UAE"])})
     assert (await seller.post(f"{API}/accounts/{acc['id']}/submit")).status_code == 200
     for c, expected in ((manager, 1), (head, 1), (manager2, 0)):
         items = (await c.get(f"{API}/notifications")).json()["items"]

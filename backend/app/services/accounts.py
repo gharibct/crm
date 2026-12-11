@@ -3,6 +3,7 @@ status, Last Interaction Date, Customer Value and the other system-derived Accou
 figures, and duplicate detection (docs/REQUIREMENTS.md, Accounts)."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
@@ -10,12 +11,14 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import Scope
 from app.models.accounts import Account, Contact
 from app.models.config import LookupValue, SubStage
 from app.models.engagement import Activity
 from app.models.lead import Lead
 from app.models.opportunity import Opportunity
 from app.models.order import CustomerOrder
+from app.models.sales_structure import RegionAccountApprover
 from app.models.users import User
 from app.schemas.enums import (
     AccountStatus,
@@ -269,6 +272,45 @@ async def attention_details(
 
 SUBMITTABLE = (AccountStatus.FRESH.value, AccountStatus.SENT_BACK.value)
 
+# Who approves (decision 2026-12-11): the account approvers named on the account's region, not a role. They approve,
+# send back and manage (owner, Strategic flag, Approved / Inactive, the identity fields of an approved account) the
+# accounts of that region. A region with no approver, and an account with no region, fall back to the holders of
+# account.approve (Administrator), so no account gets stuck.
+FALLBACK_PERMISSION = "account.approve"
+
+
+@dataclass(frozen=True)
+class Approvers:
+    by_region: dict[UUID, frozenset[UUID]]
+
+    def of(self, region_id: UUID | None) -> frozenset[UUID]:
+        return self.by_region.get(region_id, frozenset()) if region_id else frozenset()
+
+    def may(self, scope: Scope, region_id: UUID | None) -> bool:
+        named = self.of(region_id)
+        return scope.user_id in named if named else scope.can(FALLBACK_PERMISSION)
+
+    def regions_for(self, scope: Scope, region_ids: Iterable[UUID]) -> list[UUID]:
+        return [r for r in region_ids if self.may(scope, r)]
+
+
+async def load_approvers(db: AsyncSession) -> Approvers:
+    """Every region's approvers (a small table, read once per request). Inactive users don't approve."""
+    rows = (await db.execute(
+        select(RegionAccountApprover.region_id, RegionAccountApprover.user_id)
+        .join(User, User.id == RegionAccountApprover.user_id).where(User.is_active.is_(True))
+    )).tuples().all()
+    out: dict[UUID, set[UUID]] = {}
+    for region_id, user_id in rows:
+        out.setdefault(region_id, set()).add(user_id)
+    return Approvers({k: frozenset(v) for k, v in out.items()})
+
+
+def may_approve_directly(approvers: Approvers, scope: Scope, account: Account) -> bool:
+    """An approver who created the account approves it without sending it first (decision 2026-12-11)."""
+    return (account.account_status in SUBMITTABLE and account.region_id is not None
+            and account.created_by == scope.user_id and approvers.may(scope, account.region_id))
+
 
 def _workflow_error(account: Account, action: str) -> Exception:
     return unprocessable(
@@ -280,13 +322,15 @@ def _workflow_error(account: Account, action: str) -> Exception:
 async def submit_for_approval(db: AsyncSession, account: Account, actor_id: UUID) -> None:
     if account.account_status not in SUBMITTABLE:
         raise _workflow_error(account, "sent for approval")
+    if account.region_id is None:  # the region decides who approves
+        raise unprocessable("Set the account's region before sending it for approval.", "REGION_REQUIRED")
     account.account_status = AccountStatus.PENDING_APPROVAL.value
     account.submitted_at = datetime.now(UTC)
     account.updated_at = account.submitted_at
     await db.flush()
-    # The approvers above the account owner in the reporting hierarchy; anyone who may approve when none.
-    approvers = set(await access_svc.users_with_permission(db, "account.approve"))
-    recipients = [uid for uid in await access_svc.managers_above(db, account.owner_id) if uid in approvers] or sorted(approvers)
+    # The region's approvers; the fallback approvers (account.approve) when it has none.
+    recipients = sorted((await load_approvers(db)).of(account.region_id)) or sorted(
+        await access_svc.users_with_permission(db, FALLBACK_PERMISSION))
     await notify_svc.notify_many(
         db, recipients, actor_id=actor_id, type="account_approval_requested",
         title=f"{account.code} is waiting for approval", body=account.name, link=f"/accounts/{account.id}",
@@ -296,8 +340,13 @@ async def submit_for_approval(db: AsyncSession, account: Account, actor_id: UUID
     )
 
 
-async def review(db: AsyncSession, account: Account, actor_id: UUID, *, approve: bool, remarks: str | None) -> None:
-    if account.account_status != AccountStatus.PENDING_APPROVAL.value:
+async def review(
+    db: AsyncSession, account: Account, actor_id: UUID, *, approve: bool, remarks: str | None, direct: bool = False
+) -> None:
+    """Approve or send back a pending account; `direct`: an approver approving the account they created (Fresh /
+    Sent Back), with no submission step."""
+    allowed = SUBMITTABLE if direct and approve else (AccountStatus.PENDING_APPROVAL.value,)
+    if account.account_status not in allowed:
         raise _workflow_error(account, "approved" if approve else "sent back")
     remarks = (remarks or "").strip() or None
     if not approve and not remarks:

@@ -287,7 +287,7 @@ function LockNotice({ si }: { si: Opportunity }) {
 /** Numbered Opportunity stage steps. */
 function StageBar({ si }: { si: Opportunity }) {
   const cfg = useConfig().data;
-  const arrows = stageArrowsFor(cfg, stageById(cfg, si.sub_stage_id));
+  const arrows = stageArrowsFor(cfg, stageById(cfg, si.sub_stage_id), si.flow_id);
   const steps = arrows;
   if (!steps.length) return <p className="border-b border-line px-6 py-4 text-sm text-ink-muted">{cfg ? si.sub_stage_name : "Loading…"}</p>;
   return (

@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     enable_scheduler: bool = True
     notification_scan_hour: int = 7  # local server hour for the daily run
 
+    # Sales Insights keeps the loaded deals in memory this long (0 = off). Changes saved in the app clear it at
+    # once; this only bounds how long changes made outside it (import scripts, SQL) take to show.
+    analysis_cache_minutes: int = 240
+
     # Only required when auth_type=entra.
     entra_tenant_id: str = ""
     entra_client_id: str = ""

@@ -18,10 +18,11 @@ import { usePageBanner } from "@/stores/page-banner";
 import { useCan } from "@/stores/session";
 
 // Bottom action bar of the read-only account record (user decision 2026-11-24): the approval workflow.
-// The creator prepares the account and sends it when done (Fresh / Sent Back -> Pending Approval); an approver
-// (any assigning role) approves it or sends it back with a remark. Buttons show by role and are disabled, with the
-// reason, when the status doesn't allow them. The API enforces the same rules (services/accounts).
-// Assigning roles also get Make inactive (Approved -> Inactive) here, or Reactivate on an Inactive account
+// The creator prepares the account and sends it when done (Fresh / Sent Back -> Pending Approval); an account
+// approver of its region (decision 2026-12-11: named on the region, not a role) approves it or sends it back with a
+// remark. An approver who created the account approves it directly, without sending it. Buttons are disabled, with
+// the reason, when the status doesn't allow them. The API enforces the same rules (services/accounts).
+// Approvers also get Make inactive (Approved -> Inactive) here, or Reactivate on an Inactive account
 // (user decision 2026-11-24: these replace Change status in the ⋯ menu).
 
 type Review = "approve" | "send-back" | "inactivate" | "reactivate";
@@ -31,6 +32,7 @@ export function submitReasonFor(a: Account): string | null {
   const status = a.account_status;
   if (status === "Pending Approval") return "Already sent: waiting for approval.";
   if (status !== "Fresh" && status !== "Sent Back") return `${status} accounts don't need approval.`;
+  if (!a.region_id) return "Set the account's region first: its account approvers review it.";
   return a.can_edit ? null : "Only the owner, their manager or sales leadership can send this account.";
 }
 
@@ -44,7 +46,7 @@ export function AccountApprovalBar({ account: a }: { account: Account }) {
   const [review, setReview] = React.useState<Review | null>(null);
 
   const canPrepare = useCan("account.edit");
-  const canReview = useCan("account.approve");
+  const canReview = a.can_approve;
   const status = a.account_status;
   const pending = status === "Pending Approval";
   const preparing = status === "Fresh" || status === "Sent Back";
@@ -54,6 +56,8 @@ export function AccountApprovalBar({ account: a }: { account: Account }) {
 
   const submitReason = submitReasonFor(a);
   const reviewReason = pending ? null : preparing ? "Its creator hasn't sent it for approval yet." : `${status} accounts aren't waiting for approval.`;
+  // The approver's own new account: approve it straight away (nothing to send back to).
+  const approveReason = a.can_approve_directly ? null : reviewReason;
 
   const failed = (fallback: string) => (err: Error) => banner.showError(err instanceof ApiError ? err.message : fallback);
 
@@ -74,12 +78,12 @@ export function AccountApprovalBar({ account: a }: { account: Account }) {
             <GatedButton type="button" variant="outline" reason={reviewReason} disabled={busy} onClick={() => setReview("send-back")}>
               <Undo2 className="size-4" /> Send back
             </GatedButton>
-            <GatedButton type="button" reason={reviewReason} disabled={busy} onClick={() => setReview("approve")}>
+            <GatedButton type="button" reason={approveReason} disabled={busy} onClick={() => setReview("approve")}>
               <CheckCircle2 className="size-4" /> Approve
             </GatedButton>
           </>
         ) : null}
-        {canPrepare ? (
+        {canPrepare && !a.can_approve_directly ? (
           <GatedButton
             type="button"
             variant={canReview ? "outline" : "default"}
@@ -90,14 +94,14 @@ export function AccountApprovalBar({ account: a }: { account: Account }) {
             {submit.isPending ? <ButtonSpinner /> : <Send className="size-4" />} Send for approval
           </GatedButton>
         ) : null}
-        {!canPrepare && !canReview ? <span className="text-sm text-ink-muted">Only sales roles take part in account approval.</span> : null}
+        {!canPrepare && !canReview ? <span className="text-sm text-ink-muted">Only sales roles and the region&apos;s account approvers take part in approval.</span> : null}
       </StickyActionBar>
 
       <ConfirmationDialog
         open={confirmSubmit}
         onOpenChange={setConfirmSubmit}
         title="Send for approval?"
-        message={`An account approver will review ${a.name}. You can't edit it while it waits; if it's sent back, you can change it and send it again.`}
+        message={`An account approver of its region will review ${a.name}. You can't edit it while it waits; if it's sent back, you can change it and send it again.`}
         confirmLabel="Send for approval"
         confirmVariant="default"
         confirmDisabled={submit.isPending}
