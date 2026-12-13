@@ -86,6 +86,7 @@ export const useLeadFacetSearch: typeof useFacetSearch = (f, key, search) => {
     queryFn: () => api.get<Facet>(`/lead-analysis/facet?${qs}`),
     enabled: search.trim().length > 0,
     placeholderData: keepPreviousData,
+    meta: { silent: true }, // typeahead: no centre-screen loader
   });
 };
 

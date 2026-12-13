@@ -45,6 +45,7 @@ match the table below.
 |---|---|---|---|---|---|---|
 | Sales Analysis (Sales Pipeline, Sales Performance), Revenue Analysis (Revenue Pipeline, Revenue Performance; *2026-12-11*), Reports | Yes | Yes | Yes | Yes | No | Yes |
 | Sales Insights (`analysis.view`) and Lead Insights (`lead_analysis.view`) (*2026-12-11*; every role, over its own visibility) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Ask CRMpulse (`assistant.ask`; *2026-12-12*; shown only while the assistant is switched on, see "Ask CRMpulse" below) | Yes | Yes | Yes | Yes | No | No |
 | Leads, Opportunities, Activities, Tasks | Yes | Yes | Yes | Yes | Yes | Yes |
 | Accounts, Contacts | Yes | Yes | Yes | Yes | Yes (read) | Yes (read) |
 | Customer Orders | Yes | Yes | Yes | Yes (their own) | No | Yes |
@@ -1144,7 +1145,8 @@ visibility, exactly as the Leads list.
 - **The figure is always the number of leads**, so there is no "Show" choice. A lead falls in the financial year,
   quarter and month of its **created date**. Leads created before the first financial year configured belong to no
   year and so can't appear (the year is mandatory).
-- **Filters** (*user decision 2026-12-11*; the panel has exactly these, no "Choose filters"): **Financial year**
+- **Filters** (*user decision 2026-12-11*; **Choose filters** as in Sales Insights since *2026-12-13*, remembered
+  separately from it: every filter shows by default except **Month**, which is added there): **Financial year**
   (one, mandatory; default the current year, as Sales Insights), **Quarter**, **Month** (both none selected by
   default), **Lead status** (Open / Converted / Disqualified; **Open on launch**, removing it means every status,
   `status=any`), **Lead type**, **Lead source**, **Salesperson** (the lead's owner). Values within a group are OR-ed,
@@ -1478,6 +1480,36 @@ sections are kept for reference.
 
 Forecast change since last week, deals that slipped a quarter or lost value, and new pipeline created need a
 weekly snapshot of the open pipeline (a new table and a scheduled job). Not part of this proposal.
+
+## Ask CRMpulse (AI assistant) (*decision 2026-12-11, Phase 1 built 2026-12-12*)
+
+Ask a question in plain words and get the figures the screens show. Spec: docs/AI_ASSISTANT.md; question catalogue
+and decisions: docs/AI_ASSISTANT_QUESTIONS.md.
+
+- **Four switches, all needed**: `ASSISTANT_UI_ENABLED` (frontend `lib/app-config.ts`), `AI_ENABLED` (server `.env`),
+  Administration → AI assistant "Allow users to use Ask CRMpulse" (`app_settings.assistant_enabled`, off by default,
+  audited) and the role permission **Ask CRMpulse › Use** (`assistant.ask`; seeded for Administrator, Sales Head,
+  Sales Manager, Salesperson). When any is off the menu entry, the sidebar quick ask (Ctrl+K) and the phone-bar icon
+  are hidden and `/assistant` says it is not switched on; the API answers 503 / 403.
+- **Routing only**: one model call per question chooses a question type and its parameters (strict schema, validated,
+  one retry). **No CRM data is sent to the model**, only the question, the catalogue and configuration names
+  (years, quarters, geographies, regions, classification values, lead sources and types). Figures come from the same
+  services as the screens: S1 Sales performance (Sales Insights), S2 Pipeline (Sales / Revenue Pipeline), S3 Target
+  vs achievement (the Target Achievement report), L1 Lead summary (Lead Insights), A1 Account snapshot (Account 360),
+  H1 My summary (Home). Anything else, and every change to data, is "not supported" with example questions.
+- **Visibility**: every answer uses the caller's scope (Work as included); a type needs its screen's permission too
+  ("You don't have access to ..."). A person or account name outside what the caller can see is "not found", never
+  someone else's figures; a choice sent back from a clarification is checked again. Accounts are shared reference
+  data (any non-hidden account can be named); the deals and leads in a snapshot are the caller's visible ones.
+- **Defaults**: sales value (revenue only when the question says revenue / billing), this quarter, the caller (a
+  salesperson) or their team (a manager or head). Ambiguous names or a missing year ask back with choices.
+- **Answer**: what it was understood as (chips), a one-line summary, tiles, up to two charts, at most 10 rows, and
+  "Open in ..." the matching screen with the same filters (the Pipeline pages have no owner filter, so the link
+  shows the caller's whole visible pipeline). Feedback (helpful / not, optional note) is stored on the question.
+- **Limits and log**: at most `AI_MAX_QUESTION_CHARS` characters and `AI_RATE_LIMIT_PER_MINUTE` questions a minute
+  per user; every question is logged in `assistant_queries` (text kept unless `AI_LOG_QUESTIONS=false`) and shown to
+  administrators in the question log with 7-day usage. The model server being down is an answer ("temporarily
+  unavailable"), not an error; the rest of CRM is unaffected.
 
 ## Administration
 

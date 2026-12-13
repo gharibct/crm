@@ -1,8 +1,10 @@
 "use client";
 
-import { LayoutGrid, Menu } from "lucide-react";
+import Link from "next/link";
+import { LayoutGrid, Menu, Sparkles } from "lucide-react";
 
 import { ProfileMenu } from "@/components/shell/profile-menu";
+import { useAssistantAvailable } from "@/hooks/use-assistant-available";
 import { APP_NAME } from "@/lib/app-config";
 import { useUi } from "@/stores/ui";
 
@@ -12,6 +14,7 @@ import { useUi } from "@/stores/ui";
 export function MobileBar() {
   const open = useUi((s) => s.mobileNavOpen);
   const setOpen = useUi((s) => s.setMobileNavOpen);
+  const assistant = useAssistantAvailable().available;
   return (
     <div className="sticky top-0 z-50 flex h-14 items-center gap-3 border-b border-line bg-glass-bar px-4 backdrop-blur-[var(--blur-bar)] md:hidden">
       <button
@@ -31,6 +34,11 @@ export function MobileBar() {
         <span className="text-lg font-bold tracking-tight text-brand">{APP_NAME}</span>
       </span>
       <span className="flex-1" />
+      {assistant ? (
+        <Link href="/assistant" aria-label="Ask CRMpulse" className="grid size-10 place-items-center rounded-control text-ink hover:bg-brand-wash">
+          <Sparkles className="size-5" />
+        </Link>
+      ) : null}
       <ProfileMenu trigger="avatar" />
     </div>
   );

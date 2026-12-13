@@ -12,6 +12,7 @@ import { PagedGrid } from "@/components/forms/paged-grid";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { ListDetail } from "@/components/shared/list-detail";
 import { PillTabs } from "@/components/shared/glass-kit";
+import { AssistantTab } from "./assistant-tab";
 import { Card, LoadingState, PageShell, ScreenState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,7 @@ import { usePageBanner } from "@/stores/page-banner";
  *  where there are several groups (sub-stages by Main Status, configurable lists by category), read-only
  *  paginated grids that never scroll, and every add / edit in a right drawer. Designed by dev
  *  (docs/UI_REDESIGN.md). */
-type Tab = "stages" | "lists" | "years" | "settings";
+type Tab = "stages" | "lists" | "years" | "settings" | "assistant";
 const OPEN_FUNNEL_CODES: FunnelCode[] = ["L3", "L2", "L1"];
 // The filter toolbar inside a card (search + status + add): 65px, passed to PagedGrid as `extra`.
 const TOOLBAR_PX = 65;
@@ -97,6 +98,7 @@ export function AdminView() {
           { key: "lists", label: "Configurable lists", count: LOOKUP_CATEGORIES.length },
           { key: "years", label: "Financial years", count: cfg.financial_years.length },
           { key: "settings", label: "Currencies & settings" },
+          { key: "assistant", label: "AI assistant" },
         ]}
         value={tab}
         onChange={setTab}
@@ -105,6 +107,7 @@ export function AdminView() {
       {tab === "lists" ? <Lists cfg={cfg} /> : null}
       {tab === "years" ? <Years cfg={cfg} /> : null}
       {tab === "settings" ? <Settings cfg={cfg} /> : null}
+      {tab === "assistant" ? <AssistantTab /> : null}
     </PageShell>
   );
 }

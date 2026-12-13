@@ -96,11 +96,14 @@ class DashFilters:
     # Sales (whole value at the close date) or Revenue (revenue rows at their dates), decision 2026-12-11. Fixed by
     # the page (Sales Analysis / Revenue Analysis); also picks the target type.
     measure: Measure = Measure.REVENUE
+    # Ask CRMpulse only ("pipeline for Acme", docs/AI_ASSISTANT.md S2): one account's deals. The dashboards and reports
+    # never set it.
+    account_id: UUID | None = None
 
     def opportunity_filters(self, **extra) -> si_svc.OpportunityFilters:
         return si_svc.OpportunityFilters(
             owner_id=self.owner_id, manager_id=self.manager_id, geography_id=self.geography_id,
-            region_id=self.region_id, classifications=dict(self.classifications), **extra,
+            region_id=self.region_id, classifications=dict(self.classifications), account_id=self.account_id, **extra,
         )
 
     def drill(self, **extra) -> dict[str, str]:

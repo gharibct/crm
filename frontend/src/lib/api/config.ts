@@ -101,6 +101,8 @@ export type Settings = {
   account_stale_days: number;
   /** What L0-X means in Revenue Analysis (decision 2026-12-11). */
   l0x_mode: L0xMode;
+  /** Ask CRMpulse switch (Administration → AI assistant; docs/AI_ASSISTANT.md). */
+  assistant_enabled: boolean;
 };
 
 export type L0xMode = "later_year_and_extension" | "extension_only";

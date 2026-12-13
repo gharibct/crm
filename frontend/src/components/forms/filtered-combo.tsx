@@ -122,6 +122,7 @@ export function FilteredCombo({
     queryKey: [...key, "options", debounced, appliedFacets],
     queryFn: () => fetchOptions({ search: debounced, filters: appliedFacets, limit: pageSize }),
     placeholderData: keepPreviousData,
+    meta: { silent: true }, // typeahead: no centre-screen loader
     staleTime: 30_000,
     enabled: !disabled,
   });
@@ -134,6 +135,7 @@ export function FilteredCombo({
     queryKey: [...key, "preview", debouncedDraftSearch, draftFacets],
     queryFn: () => fetchOptions({ search: debouncedDraftSearch, filters: draftFacets, limit: 1 }),
     placeholderData: keepPreviousData,
+    meta: { silent: true }, // typeahead: no centre-screen loader
     enabled: !disabled && filterOpen,
   });
 

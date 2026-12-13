@@ -151,6 +151,7 @@ export function useUserSearch(term: string, opts: UserSearchOpts = {}) {
     },
     select: (page) => page.items,
     placeholderData: keepPreviousData,
+    meta: { silent: true }, // typeahead: no centre-screen loader
     staleTime: 30_000,
   });
 }

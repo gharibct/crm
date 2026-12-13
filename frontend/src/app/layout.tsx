@@ -5,6 +5,7 @@ import "./globals.css";
 import { APP_NAME, APP_TAGLINE } from "@/lib/app-config";
 import { QueryProvider } from "@/lib/api/query-provider";
 import { AppToaster } from "@/components/shell/app-toaster";
+import { GlobalLoadingIndicator } from "@/components/shell/global-loading-indicator";
 import { GlobalMutationOverlay } from "@/components/shell/global-mutation-overlay";
 import { PageBannerNavigationListener } from "@/components/shell/page-banner-navigation-listener";
 
@@ -43,6 +44,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col bg-canvas bg-fixed">
         <QueryProvider>
           {children}
+          <GlobalLoadingIndicator />
           <GlobalMutationOverlay />
         </QueryProvider>
         <PageBannerNavigationListener />

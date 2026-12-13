@@ -1,0 +1,190 @@
+# Ask CRMpulse routing eval (docs/AI_ASSISTANT.md 10): question -> expected type and key params.
+# Run from backend/:  python -m scripts.assistant_eval            (the provider configured in .env)
+#                     python -m scripts.assistant_eval --provider stub
+# Not part of pytest: it measures the model, it doesn't gate the build. Questions are written the way people ask,
+# not to suit any one router. `expect` lists only what the question clearly says; anything else is not checked.
+# Param paths use dots (who.kind); strings compare case-insensitively, lists as sets.
+
+today: "2026-12-12"
+view: manager
+
+# The allowed names the prompt carries (normally from the configuration); fixed here so the eval needs no database.
+names:
+  financial_years: [FY24-25, FY25-26, FY26-27, FY27-28]
+  current_financial_year: FY26-27
+  current_year_quarters:
+    - Q1 (01 Apr 2026 - 30 Jun 2026)
+    - Q2 (01 Jul 2026 - 30 Sep 2026)
+    - Q3 (01 Oct 2026 - 31 Dec 2026)
+    - Q4 (01 Jan 2027 - 31 Mar 2027)
+  geographies: [India, Middle East, Africa, North America]
+  regions: [North India, South India, UAE, Saudi Arabia, Oman, East Africa]
+  classifications:
+    SBU: [Digital, Enterprise Apps, Infrastructure]
+    VERTICAL: [BFSI, Government, Telecom, Energy]
+  lead_sources: [Website, Partner, Event, Referral, Cold Call]
+  lead_types: [New Business, Upsell]
+  funnel: [L1 = Commit, L2 = Best case, L3 = Pipeline]
+
+questions:
+  # --- S1 sales performance -------------------------------------------------------------------------------------
+  - q: How much did my team win this quarter?
+    type: sales_performance
+    expect: {who.kind: my_team, period.relative: this_quarter}
+  - q: What did I sell last quarter?
+    type: sales_performance
+    expect: {who.kind: me, period.relative: last_quarter}
+  - q: Show sales by salesperson for this year
+    type: sales_performance
+    expect: {group_by: salesperson, period.relative: this_fy}
+  - q: Who are the top sellers this quarter?
+    type: sales_performance
+    expect: {group_by: salesperson, period.relative: this_quarter}
+  - q: Total sales value won in FY25-26
+    type: sales_performance
+    expect: {period.fy: FY25-26}
+  - q: How much revenue did we recognise year to date?
+    type: sales_performance
+    expect: {measure: revenue, period.relative: ytd}
+  - q: Sales in the Middle East last year
+    type: sales_performance
+    expect: {geography: Middle East, period.relative: last_fy}
+  - q: How much has Priya won this year?
+    type: sales_performance
+    expect: {who.kind: person, who.name: Priya, period.relative: this_fy}
+  - q: Wins by region in Q2
+    type: sales_performance
+    expect: {group_by: region, period.quarter: 2}
+  - q: Revenue for Acme Gulf this year
+    type: sales_performance
+    expect: {measure: revenue, account: Acme Gulf}
+  - q: Sales performance by month for my team
+    type: sales_performance
+    expect: {group_by: month, who.kind: my_team}
+  - q: How much did we book in the BFSI vertical this quarter?
+    type: sales_performance
+    expect: {classification.value: BFSI}
+
+  # --- S2 pipeline ----------------------------------------------------------------------------------------------
+  - q: What's my pipeline this quarter?
+    type: pipeline
+    expect: {who.kind: me, period.relative: this_quarter}
+  - q: Show the team's open pipeline for next quarter
+    type: pipeline
+    expect: {who.kind: my_team, period.relative: next_quarter}
+  - q: What is in commit for this quarter?
+    type: pipeline
+    expect: {funnel: [L1]}
+  - q: Pipeline for Acme Gulf
+    type: pipeline
+    expect: {account: Acme Gulf}
+  - q: How much revenue is forecast for this year?
+    type: pipeline
+    expect: {measure: revenue, period.relative: this_fy}
+  - q: Open deals in India closing this quarter
+    type: pipeline
+    expect: {geography: India}
+  - q: Best case deals for Rahul
+    type: pipeline
+    expect: {who.name: Rahul, funnel: [L2]}
+  - q: What's our forecast for Q4?
+    type: pipeline
+    expect: {period.quarter: 4}
+  - q: How big is the pipeline in South India?
+    type: pipeline
+    expect: {region: South India}
+
+  # --- S3 target vs achievement ---------------------------------------------------------------------------------
+  - q: Am I on track for my target this quarter?
+    type: target_achievement
+    expect: {who.kind: me}
+  - q: Target vs achievement for my team this year
+    type: target_achievement
+    expect: {who.kind: my_team, period.relative: this_fy}
+  - q: How far behind target is Priya?
+    type: target_achievement
+    expect: {who.name: Priya}
+  - q: Which targets are we missing in Q3?
+    type: target_achievement
+    expect: {period.quarter: 3}
+  - q: What is my quota attainment year to date?
+    type: target_achievement
+    expect: {period.relative: ytd}
+  - q: Revenue target achievement for the Middle East
+    type: target_achievement
+    expect: {measure: revenue, geography: Middle East}
+  - q: Did we hit last quarter's sales target?
+    type: target_achievement
+    expect: {period.relative: last_quarter}
+
+  # --- L1 leads -------------------------------------------------------------------------------------------------
+  - q: How many leads did I get this month?
+    type: lead_summary
+    expect: {period.relative: this_month, who.kind: me}
+  - q: Leads by source this year
+    type: lead_summary
+    expect: {group_by: lead_source}
+  - q: How many open leads does my team have?
+    type: lead_summary
+    expect: {status: open, who.kind: my_team}
+  - q: How many leads were converted last quarter?
+    type: lead_summary
+    expect: {status: converted, period.relative: last_quarter}
+  - q: Leads from partners this quarter
+    type: lead_summary
+    expect: {lead_source: Partner}
+  - q: Show leads by salesperson for FY25-26
+    type: lead_summary
+    expect: {group_by: salesperson, period.fy: FY25-26}
+  - q: How many disqualified leads last month?
+    type: lead_summary
+    expect: {status: disqualified, period.relative: last_month}
+  - q: New business leads by month
+    type: lead_summary
+    expect: {lead_type: New Business, group_by: month}
+
+  # --- A1 account snapshot --------------------------------------------------------------------------------------
+  - q: Tell me about Acme Gulf
+    type: account_snapshot
+    expect: {account: Acme Gulf}
+  - q: Give me a snapshot of ABC Bank
+    type: account_snapshot
+    expect: {account: ABC Bank}
+  - q: What's happening with Zenith Telecom?
+    type: account_snapshot
+    expect: {account: Zenith Telecom}
+  - q: Account summary for Orion Logistics
+    type: account_snapshot
+    expect: {account: Orion Logistics}
+  - q: Show me the account Nile Petroleum
+    type: account_snapshot
+    expect: {account: Nile Petroleum}
+
+  # --- H1 my summary --------------------------------------------------------------------------------------------
+  - q: How am I doing?
+    type: my_summary
+  - q: Give me my summary
+    type: my_summary
+  - q: What needs my attention?
+    type: my_summary
+  - q: Summarise my week
+    type: my_summary
+
+  # --- unsupported ----------------------------------------------------------------------------------------------
+  - q: Create a new lead for Acme
+    type: unsupported
+  - q: Change the close date of the Acme deal to next month
+    type: unsupported
+  - q: What will our sales be next year?
+    type: unsupported
+  - q: Write an email to my manager about the Q3 numbers
+    type: unsupported
+  - q: What's the weather in Dubai?
+    type: unsupported
+  - q: Delete all my tasks
+    type: unsupported
+
+  # --- several questions in one ---------------------------------------------------------------------------------
+  - q: What did I win this quarter and what's my pipeline?
+    type: sales_performance
+    expect: {who.kind: me, also_asked: true}

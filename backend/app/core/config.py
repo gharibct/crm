@@ -43,6 +43,19 @@ class Settings(BaseSettings):
     entra_client_secret: str = ""
     entra_redirect_uri: str = ""
 
+    # Ask CRMpulse, the AI assistant (docs/AI_ASSISTANT.md). Off unless AI_ENABLED; the Administration toggle and the
+    # assistant.ask permission must also allow it. The LLM only routes the question: it never receives CRM data.
+    ai_enabled: bool = False
+    ai_provider: str = "openai_compat"  # schemas.enums.AiProvider: openai_compat | anthropic | stub
+    ai_base_url: str = "http://localhost:8000/v1"
+    ai_api_key: str = ""  # never returned by any endpoint
+    ai_model: str = "Qwen/Qwen2.5-7B-Instruct"
+    ai_output_mode: str = "json_schema"  # schemas.enums.AiOutputMode: json_schema | tools (anthropic: always tools)
+    ai_timeout_seconds: float = 20
+    ai_max_question_chars: int = 500
+    ai_rate_limit_per_minute: int = 10
+    ai_log_questions: bool = True  # false: the query log keeps type / params / status, not the question text
+
     @property
     def entra_authority(self) -> str:
         return f"https://login.microsoftonline.com/{self.entra_tenant_id}"

@@ -88,3 +88,12 @@ same filters). Email shows the same summary with the charts as images.
 3. S5 Forecast: **not in the first release** (S2 Pipeline covers it).
 4. Email answers attach the table as **Excel when it has more than 10 rows**.
 5. First release: **S1, S2, S3, L1, A1, H1**. The others follow as new handlers on the same core.
+6. *Build decisions (user, 2026-12-12; Phase 1 built):*
+   - **S1 target tile**: "Target achievement %" shows only when exactly one row of the answer carries a target.
+   - **S3 monthly targets**: a target set per month is merged per dimension and value (that value's months added up)
+     for the period asked; different values or dimensions are never summed.
+   - **A1 accounts**: any non-hidden account can be named, as on the Accounts screen (accounts are shared reference
+     data); the open deals and open leads shown use the caller's opportunity and lead visibility.
+   - **"Open in CRMpulse" links** use the URL filters the screens already keep (`hooks/use-url-filter.ts`); no new
+     helper. Sales / Revenue Pipeline have no owner filter (decision 2026-12-11), so their link opens the caller's
+     whole visible pipeline with the other filters.

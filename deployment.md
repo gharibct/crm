@@ -159,6 +159,10 @@ Salesforce data is loaded as in `docs/SALESFORCE_IMPORT.md`.
   opportunity on them), then `db/add_region_account_approvers.sql` (account approvers per region; takes
   `account.approve` from every role but Administrator, so until approvers are named on the regions only an
   Administrator approves accounts). Run them before starting the new release.
+- Ask CRMpulse (2026-12-12), in this order: `db/tables/15_assistant.sql` (the `assistant_queries` question log), then
+  `db/add_assistant_settings.sql` (adds `app_settings.assistant_enabled`, off, and grants `assistant.ask` to
+  Administrator, Sales Head, Sales Manager and Salesperson). **Run both before starting this release**: the settings
+  row is read on every request that loads the configuration.
 
 ## 4. App user and code
 
@@ -210,6 +214,16 @@ ATTACHMENT_MAX_MB=20
 ENABLE_SCHEDULER=true                             # on exactly ONE instance
 NOTIFICATION_SCAN_HOUR=7
 ANALYSIS_CACHE_MINUTES=240                        # Sales / Lead Insights cache; restart the API after an import or SQL change
+AI_ENABLED=false                                  # Ask CRMpulse (section 5a); true once a model server answers
+AI_PROVIDER=openai_compat                         # openai_compat (vLLM, Ollama, OpenAI) | anthropic
+AI_BASE_URL=http://<model host>:8000/v1           # private network / SSH tunnel only
+AI_API_KEY=<the vLLM --api-key value, or the provider key>
+AI_MODEL=Qwen/Qwen2.5-7B-Instruct
+AI_OUTPUT_MODE=json_schema                        # tools for models served with tool calling
+AI_TIMEOUT_SECONDS=20
+AI_MAX_QUESTION_CHARS=500
+AI_RATE_LIMIT_PER_MINUTE=10
+AI_LOG_QUESTIONS=true                             # false keeps only the routed type and parameters
 ```
 
 Special characters in the DB password must be URL-encoded (`#` is `%23`). If users reach the app on port 3100
@@ -224,6 +238,26 @@ curl http://127.0.0.1:8100/health        # {"status":"ok"}
 ```
 
 **Use one worker.** The notification scan runs inside the process; more workers or instances would scan twice.
+
+### 5a. Ask CRMpulse model server (optional)
+
+The assistant sends the model **only the question and configuration names** (years, quarters, geographies, regions,
+classification values, lead sources / types), never CRM data; every figure is computed by the API. It stays hidden
+until all of these hold: `AI_ENABLED=true`, Administration → AI assistant switched on, and the role has
+"Ask CRMpulse › Use".
+
+- **vLLM** on a GPU host (any OpenAI-compatible server works the same way):
+  `vllm serve Qwen/Qwen2.5-7B-Instruct --port 8000 --api-key <key>`. Add
+  `--enable-auto-tool-choice --tool-call-parser <parser for the model>` only with `AI_OUTPUT_MODE=tools`.
+- **Network**: the API host must reach the model port; nothing else should. Use the private network / security group
+  (inbound 8000 from the API host only) or an SSH tunnel. **Never expose port 8000 publicly.** A cloud provider
+  (`AI_PROVIDER=anthropic`, or OpenAI with `AI_BASE_URL=https://api.openai.com/v1`) needs outbound HTTPS from the API
+  host instead.
+- Restart the API after changing any `AI_*` value. Administration → AI assistant shows the provider, model, server
+  host and health, and **Test connection** routes a fixed question; the API key is never shown.
+- Choosing or changing the model: run `python -m scripts.assistant_eval` from `backend/` with the new settings; it
+  prints routing accuracy per question type (tests/assistant_eval/questions.yaml) and needs no database.
+- If the model server stops, questions answer "temporarily unavailable"; the rest of CRM is unaffected.
 
 ## 6. Frontend (port 3100)
 

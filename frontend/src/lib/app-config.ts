@@ -13,3 +13,7 @@ export const SESSION_STORAGE_KEY = "nexus-crm-session";
 // Redesign: show feedback toasts as the prominent top-centre glass toast. Set false for compact
 // solid-colour toasts in the corner.
 export const PROMINENT_CENTER_TOAST = true;
+
+// Ask CRMpulse (docs/AI_ASSISTANT.md): false hides every assistant element and skips its status call. The server's
+// AI_ENABLED, the Administration switch and the assistant.ask permission must also allow it.
+export const ASSISTANT_UI_ENABLED = true;

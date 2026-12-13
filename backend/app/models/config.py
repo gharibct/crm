@@ -25,6 +25,8 @@ class AppSettings(Base, UUIDPrimaryKey):
     account_stale_days: Mapped[int]
     # schemas.enums.L0xMode: what L0-X means under the revenue measure (decision 2026-12-11).
     l0x_mode: Mapped[str] = mapped_column(default="later_year_and_extension")
+    # Ask CRMpulse on for users (Administration -> AI assistant, docs/AI_ASSISTANT.md switch 3). Off by default.
+    assistant_enabled: Mapped[bool] = mapped_column(default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

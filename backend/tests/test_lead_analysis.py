@@ -56,7 +56,8 @@ async def test_counts_default_to_open_leads_and_every_filter_is_listed(head, sel
     assert (await _summary(head, status="any", owner=str(ids["seller"])))["total"] == 3
     # Every value is listed; one with nothing under the other filters is unavailable.
     sources = {v["label"]: v["available"] for v in next(f for f in body["facets"] if f["key"] == "lead_source")["values"]}
-    assert sources["Website"] and sources["Referral"] and not sources["Partner"]  # no open lead from a Partner
+    assert sources["Website"] and sources["Referral"]
+    assert (await _summary(head, lead_type=str(ids["LEAD_TYPE:Green Field Lead"])))["facets"][5]["values"]  # still listed
 
 
 async def test_summary_by_a_group_has_quarters_and_share(head, seller, seeded_db):

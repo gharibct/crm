@@ -31,6 +31,25 @@ sentence, KPI tiles, one or two charts, a short table and a link to the matching
 | D8 | Email answers (Phase 2) attach the table as Excel when it has more than 10 rows. |
 | D9 | The assistant can be switched on/off: frontend build flag, server env flag, Administration toggle, role permission (section 4). |
 | D10 | No write actions in Phase 1. |
+| D11 | *Build, 2026-12-12 (user):* S1 shows "Target achievement %" only when exactly one row carries a target. |
+| D12 | *Build, 2026-12-12 (user):* S3 merges monthly targets per dimension and value for the period asked; different values or dimensions are never summed. |
+| D13 | *Build, 2026-12-12 (user):* A1 matches any non-hidden account, as the Accounts screen; open deals and leads in the snapshot use opportunity and lead scope. |
+| D14 | *Build, 2026-12-12 (user):* section 9.6 is met by the URL filters the screens already have (`hooks/use-url-filter.ts`); answer links write those keys (comma-joined values, `/reports/target-achievement?...`, Pipeline `cat=`), and no `lib/url-filters.ts` was added. The Pipeline link carries no owner (the page has no owner filter). |
+
+*Interpretations made while building (no user decision needed; change here if wrong):*
+- S1 for a single person with no "by ...": broken down by quarter when the period is a whole year (or longer than a
+  quarter), else by month; otherwise by salesperson.
+- S2 uses the dashboard, which filters by financial year and at most one quarter: a month or year-to-date period is
+  widened to its quarter / year, and the answer says so.
+- S3 "on track" = achievement of 100% or more.
+- A1 adds an "Open leads (visible to you)" tile to the seven in 8.5.
+- People are matched only within the caller's visibility (`scope.people`), so an all-data grant without a reporting
+  line can name only people in their branch; a name outside it is "not found", never a different person's figures.
+- History (`/history`) lists the acting user's questions (Work as shows the person worked as).
+- `db/add_assistant_settings.sql` also grants `assistant.ask` to the four seeded selling / admin roles, as
+  `add_analysis_all_roles.sql` did for Sales Insights.
+- The Administration question log filters by period (Today / Last 7 days / Last 30 days / All time) rather than two
+  date pickers, as the User Access History screen does.
 
 ## 3. End-to-end flow
 

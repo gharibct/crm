@@ -171,6 +171,7 @@ class SettingsRead(BaseModel):
     engagement_inactivity_months: int
     account_stale_days: int
     l0x_mode: L0xMode = L0xMode.LATER_YEAR_AND_EXTENSION
+    assistant_enabled: bool = False  # Ask CRMpulse on for users (docs/AI_ASSISTANT.md, switch 3)
 
 
 class SettingsUpdate(BaseModel):
@@ -179,6 +180,7 @@ class SettingsUpdate(BaseModel):
     engagement_inactivity_months: int | None = Field(default=None, ge=1, le=60)
     account_stale_days: int | None = Field(default=None, ge=1, le=365)
     l0x_mode: L0xMode | None = None
+    assistant_enabled: bool | None = None
 
 
 class ConfigBundle(BaseModel):

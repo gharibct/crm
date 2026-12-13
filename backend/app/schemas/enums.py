@@ -359,3 +359,50 @@ class AgeingBucket(StrEnum):
     D31_60 = "31-60"
     D61_90 = "61-90"
     D90_PLUS = "90+"
+
+
+# --- Ask CRMpulse, the AI assistant (docs/AI_ASSISTANT.md) -----------------------------------------------------------
+
+
+class AssistantChannel(StrEnum):
+    WEB = "web"
+    EMAIL = "email"  # Phase 2
+
+
+class AssistantStatus(StrEnum):
+    """How one question ended. Only `answered` carries figures; every status is a 200 answer."""
+
+    ANSWERED = "answered"
+    CLARIFY = "clarify"  # a name or period needs the user's choice
+    UNSUPPORTED = "unsupported"  # outside the catalog (changing data, advice, ...)
+    NO_ACCESS = "no_access"  # the caller lacks the screen permission the question type comes from
+    NO_DATA = "no_data"
+    FAILED = "failed"  # the LLM was unreachable or its answer could not be understood
+
+
+class AssistantQuestionType(StrEnum):
+    """The question catalog (docs/AI_ASSISTANT_QUESTIONS.md). Phase 1 types only; add one with its handler."""
+
+    SALES_PERFORMANCE = "sales_performance"  # S1
+    PIPELINE = "pipeline"  # S2
+    TARGET_ACHIEVEMENT = "target_achievement"  # S3
+    LEAD_SUMMARY = "lead_summary"  # L1
+    ACCOUNT_SNAPSHOT = "account_snapshot"  # A1
+    MY_SUMMARY = "my_summary"  # H1
+    UNSUPPORTED = "unsupported"
+
+
+class AssistantFeedback(StrEnum):
+    UP = "up"
+    DOWN = "down"
+
+
+class AiProvider(StrEnum):
+    OPENAI_COMPAT = "openai_compat"  # vLLM, Ollama, OpenAI, LM Studio
+    ANTHROPIC = "anthropic"
+    STUB = "stub"  # deterministic keyword router: tests and offline demos
+
+
+class AiOutputMode(StrEnum):
+    JSON_SCHEMA = "json_schema"
+    TOOLS = "tools"

@@ -226,6 +226,7 @@ export function useAccountDuplicates(name: string, excludeId?: string) {
     enabled: term.length >= 3,
     staleTime: 30_000,
     placeholderData: keepPreviousData,
+    meta: { silent: true }, // typeahead: no centre-screen loader
   });
 }
 

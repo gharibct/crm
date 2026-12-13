@@ -89,5 +89,6 @@ CREATE TABLE IF NOT EXISTS app_settings (
     engagement_inactivity_months INTEGER NOT NULL,
     account_stale_days          INTEGER NOT NULL,  -- "Need attention": no interaction for more than this
     l0x_mode                    TEXT NOT NULL DEFAULT 'later_year_and_extension',  -- L0xMode: L0-X under the revenue measure
+    assistant_enabled           BOOLEAN NOT NULL DEFAULT FALSE,  -- Ask CRMpulse on for users (Administration -> AI assistant)
     updated_at                  TIMESTAMPTZ NOT NULL
 );

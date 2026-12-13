@@ -5,9 +5,11 @@ import { usePathname } from "next/navigation";
 import { LayoutGrid, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect } from "react";
 
+import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { NotificationsBell } from "@/components/shell/notifications-bell";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { WorkAs } from "@/components/shell/work-as";
+import { useAssistantAvailable } from "@/hooks/use-assistant-available";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { APP_NAME } from "@/lib/app-config";
 
@@ -88,6 +90,11 @@ export function AppSidebar() {
   const toggle = useUi((s) => s.toggleSidebar);
   const mobileOpen = useUi((s) => s.mobileNavOpen);
   const setMobileOpen = useUi((s) => s.setMobileNavOpen);
+  // Ask CRMpulse shows only when every switch allows it (docs/AI_ASSISTANT.md 9.2); menu-config stays the source.
+  const assistant = useAssistantAvailable().available;
+  const groups = groupedMenuFor(permissions)
+    .map((g) => ({ ...g, entries: g.entries.filter((e) => e.id !== "assistant" || assistant) }))
+    .filter((g) => g.entries.length);
 
   // Esc closes the phone drawer.
   useEffect(() => {
@@ -152,7 +159,7 @@ export function AppSidebar() {
         <WorkAs rail={rail} />
 
         <nav aria-label="Main" className="flex flex-col gap-0.5">
-          {groupedMenuFor(permissions).map(({ group, entries }, i) => (
+          {groups.map(({ group, entries }, i) => (
             <div key={group} className={cn("flex flex-col gap-0.5", rail && i && "mt-2")}>
               {/* Sentence-case group label, as in the redesign ("Plan & report"). */}
               <div className={cn("px-2.5 pb-1 text-xs font-medium text-ink-muted", i ? "pt-3" : "pt-0", rail && "hidden")}>
@@ -173,6 +180,7 @@ export function AppSidebar() {
 
         {/* Foot: Notifications and the user, as in the redesign's sidebar. */}
         <div className="mt-auto flex flex-col gap-0.5 border-t border-line pt-2.5">
+          <AssistantLauncher rail={rail} />
           <NotificationsBell rail={rail} />
           <ProfileMenu trigger="row" rail={rail} />
         </div>

@@ -113,7 +113,8 @@ async def update_settings(
     if changes.get("current_fy_id") and await db.get(FinancialYear, changes["current_fy_id"]) is None:
         raise _unprocessable("Unknown financial year.")
     await _apply_audited(
-        db, current_user, row, changes, ("company_name", "engagement_inactivity_months", "account_stale_days", "l0x_mode"),
+        db, current_user, row, changes, ("company_name", "engagement_inactivity_months", "account_stale_days", "l0x_mode",
+                                 "assistant_enabled"),
         "settings.update", "settings"
     )
     row.updated_at = datetime.now(UTC)

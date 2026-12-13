@@ -148,6 +148,7 @@ export function useFacetSearch(f: UrlFilter, key: string, search: string) {
     queryFn: () => api.get<Facet>(`/analysis/facet?${qs}`),
     enabled: search.trim().length > 0,
     placeholderData: keepPreviousData,
+    meta: { silent: true }, // typeahead: no centre-screen loader
   });
 }
 

@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { Chips, KpiStrip } from "@/components/analysis/insight-parts";
+import { ChooseFiltersDialog } from "@/components/analysis/choose-filters-dialog";
 import { FilterPanel } from "@/components/analysis/filter-panel";
 import { SavedViewsMenu } from "@/components/analysis/saved-views-menu";
 import { SummaryTable } from "@/components/analysis/summary-table";
@@ -12,6 +13,7 @@ import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useUrlFilter } from "@/hooks/use-url-filter";
 import { selectedOf, withSelection, type SummaryRow } from "@/lib/api/analysis";
 import { BREAKDOWN_GROUPS, leadViewHooks, useLeadFacetSearch, useLeadSummary, type LeadSummary } from "@/lib/api/lead-insights";
+import { LEAD_OPTIONAL_GROUPS, leadLayoutKey, useAnalysisLayout, visibleGroups } from "@/stores/analysis-layout";
 import { useSession } from "@/stores/session";
 import { LeadRecordsGrid } from "./lead-records-grid";
 
@@ -23,12 +25,16 @@ const formatCount = (n: number) => n.toLocaleString();
  *  bookmarked or shared; Saved views keep them by name. */
 export function LeadInsightsView() {
   const { filter, setFilter, patch } = useUrlFilter();
+  const layoutKey = leadLayoutKey(useSession((s) => s.user?.signed_in_user?.id ?? s.user?.id ?? ""));
+  const layout = useAnalysisLayout();
+  const [choosing, setChoosing] = React.useState(false);
   // Someone who sees only their own leads gets the summary by Lead source instead of by salesperson.
   const ownOnly = useSession((s) => !s.user?.has_reportees && !s.user?.whole_org);
   const defaultGroup = ownOnly ? "lead_source" : "owner";
   const query = useLeadSummary(filter.group_by ? filter : { ...filter, group_by: defaultGroup });
   const s = query.data;
   const facets = s?.facets ?? [];
+  const groups = visibleGroups(facets, layout.layouts[layoutKey], LEAD_OPTIONAL_GROUPS);
   const groupBy = filter.group_by || defaultGroup;
   const breakdownGroups = facets.filter((f) => BREAKDOWN_GROUPS.includes(f.key) && !(ownOnly && f.key === "owner"));
 
@@ -58,12 +64,13 @@ export function LeadInsightsView() {
           <div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
             <FilterPanel
               facets={facets}
-              groups={facets.map((f) => f.key)}
+              groups={groups}
               filter={filter}
               patch={patch}
               // The facets still describe the previous choice until the answer arrives.
               stale={query.isPlaceholderData}
               updating={query.isFetching}
+              onChoose={() => setChoosing(true)}
               onReset={() => setFilter(Object.fromEntries(Object.entries(filter).filter(([k]) => k === "group_by")))}
               useSearch={useLeadFacetSearch}
             />
@@ -93,6 +100,21 @@ export function LeadInsightsView() {
           </div>
         )}
       </div>
+      {choosing && s ? (
+        <ChooseFiltersDialog
+          facets={facets}
+          groups={groups}
+          onClose={() => setChoosing(false)}
+          onDefault={() => {
+            layout.resetLayout(layoutKey);
+            setChoosing(false);
+          }}
+          onApply={(g) => {
+            layout.setLayout(layoutKey, g);
+            setChoosing(false);
+          }}
+        />
+      ) : null}
     </main>
   );
 }

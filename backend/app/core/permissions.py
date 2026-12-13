@@ -39,6 +39,8 @@ PERMISSION_GROUPS: tuple[PermissionGroup, ...] = (
     PermissionGroup("performance", "Sales Performance", (_p("performance.view", "View"),)),
     PermissionGroup("analysis", "Sales Insights", (_p("analysis.view", "View"),)),
     PermissionGroup("lead_analysis", "Lead Insights", (_p("lead_analysis.view", "View"),)),
+    # Ask CRMpulse (docs/AI_ASSISTANT.md): each answer also needs the permission of the screen it comes from.
+    PermissionGroup("assistant", "Ask CRMpulse (AI)", (_p("assistant.ask", "Use"),)),
     PermissionGroup(
         "leads",
         "Leads",
@@ -172,6 +174,7 @@ _SELLING_BASE = {
     "home.view", "pipeline.view", "performance.view", "report.view", "report.export",
     "analysis.view",  # Sales Insights for every role, over the user's own visibility (decision 2026-12-11)
     "lead_analysis.view",  # Lead Insights, the same
+    "assistant.ask",  # Ask CRMpulse for the seeded sales roles (docs/AI_ASSISTANT.md, section 5)
     # The responsible salesperson maintains their own orders (today's behaviour).
     "order.view", "order.create", "order.edit",
 }  # fmt: skip

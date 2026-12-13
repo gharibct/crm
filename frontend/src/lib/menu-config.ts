@@ -19,6 +19,7 @@ import {
   Receipt,
   Settings,
   ShieldCheck,
+  Sparkles,
   Target,
   TrendingUp,
   Users,
@@ -50,6 +51,16 @@ export const MENU: readonly MenuEntry[] = [
     icon: Home,
     group: "Dashboards",
     permission: "home.view",
+  },
+  {
+    // Ask CRMpulse (docs/AI_ASSISTANT.md): the sidebar also hides it unless useAssistantAvailable() (the server and
+    // Administration switches), see app-sidebar.tsx.
+    id: "assistant",
+    label: "Ask CRMpulse",
+    href: "/assistant",
+    icon: Sparkles,
+    group: "Dashboards",
+    permission: "assistant.ask",
   },
   // Two analysis groups (decision 2026-12-11): the same three pages, by whole deal value (Sales) or by revenue rows
   // (Revenue). Labels carry the measure (Sales Pipeline, Revenue Performance, ...) so a page reads unambiguously out of
