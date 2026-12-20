@@ -199,3 +199,20 @@ class OpportunityHistory(Base, UUIDPrimaryKey):
     remarks: Mapped[str | None]
     changed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OpportunityChange(Base, UUIDPrimaryKey):
+    """A change of the expected close date or of a saved line's value, with who, when and why (decision 2026-12-18).
+    Values are kept as text (an ISO date or an amount in the opportunity's currency); a line is named by its number
+    at the time, so the row stays readable after the line is renumbered or removed."""
+
+    __tablename__ = "opportunity_changes"
+
+    opportunity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("opportunities.id", ondelete="CASCADE"))
+    field: Mapped[str]  # expected_close_date | line_value
+    line_number: Mapped[int | None] = mapped_column(default=None)
+    old_value: Mapped[str | None] = mapped_column(default=None)
+    new_value: Mapped[str | None] = mapped_column(default=None)
+    reason: Mapped[str | None] = mapped_column(default=None)  # mandatory on screens; empty for automated paths
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), default=None)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

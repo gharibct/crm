@@ -2,7 +2,7 @@
 (what is sold), revenue projection and sale items, contributors, contacts with roles and history. Rules live in services/opportunities.py and services/sales_common.py."""
 
 from datetime import UTC, date, datetime
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import exists, func, select
@@ -17,19 +17,19 @@ from app.api.deps import (
     require_permission,
 )
 from app.core.db import get_db
-from app.crud.audit import diff, record_audit
 from app.models.config import SubStage
 from app.models.engagement import Activity, Task
 from app.models.opportunity import Opportunity, OpportunityLineItem
 from app.models.order import CustomerOrder
 from app.models.users import User
 from app.schemas.common import Page
-from app.schemas.enums import LineStatus, LookupCategory, MainStatus, OriginType, OwnedEntity, StageType
+from app.schemas.enums import LineStatus, LookupCategory, OwnedEntity, StageType
 from app.schemas.opportunity import (
     CarriedOverRead,
     DropLineRequest,
     HoldRequest,
     OpportunityCreate,
+    OpportunityChangeRead,
     OpportunityHistoryRead,
     OpportunityJourneyRead,
     OpportunityRead,
@@ -42,7 +42,10 @@ from app.schemas.sales import (
     LineItemIn,
     LineItemRead,
     ListSummary,
+    RevenueImpactRead,
+    RevenueImpactRequest,
     RevenueIn,
+    RevenuePlanIn,
     RevenueSummary,
     SaleItemIn,
     SaleItemsSummary,
@@ -50,25 +53,19 @@ from app.schemas.sales import (
     SalesContactRead,
     StageTotals,
 )
-from app.services import usd
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
-from app.services import notifications as notify_svc
 from app.services import opportunities as svc
+from app.services import opportunity_changes as change_log
 from app.services import opportunity_delivery as delivery
 from app.services import opportunity_lines as lines
 from app.services import opportunity_split as splitting
-from app.services import orders as order_svc
 from app.services import ownership
+from app.services import revenue_planning as planning
 from app.services import sales_common as common
-from app.services.code_generator import generate_code
 from app.services.excel import workbook_response
-from app.services.access import managers_above
 from app.services.reference import (
     REPORTING_CURRENCY,
-    check_classifications,
-    check_currency,
-    check_geo,
     load_config,
     require_lookup,
     unprocessable,
@@ -118,19 +115,6 @@ def _order(sort: str):
 
 async def _read(db: AsyncSession, scope: Scope, opp: Opportunity) -> OpportunityRead:
     return (await svc.serialize(db, await load_config(db), scope, [opp]))[0]
-
-
-async def _audit(db: AsyncSession, scope: Scope, opp: Opportunity, action: str, **details) -> None:
-    await record_audit(db, user_id=scope.user_id, action=f"opportunity.{action}", entity_type="opportunity",
-                       entity_id=opp.id, details=details or None)
-
-
-async def notify_assigned(db: AsyncSession, scope: Scope, opp: Opportunity) -> None:
-    await notify_svc.notify(
-        db, recipient_id=opp.owner_id, actor_id=scope.user_id, type="opportunity_assigned",
-        title=f"{opp.code} was assigned to you", body=opp.name, link=f"/opportunities/{opp.id}",
-        entity_type="opportunity", entity_id=opp.id,
-    )
 
 
 # --- Reads ---------------------------------------------------------------------------
@@ -208,6 +192,13 @@ async def opportunity_history(opp_id: UUID, scope: Scope = Depends(get_scope), d
     return await svc.history(db, await load_config(db), opp)
 
 
+@router.get("/{opp_id}/changes", response_model=list[OpportunityChangeRead])
+async def opportunity_changes(opp_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Changes of the expected close date and line values: what, when, by whom and why (Timeline tab)."""
+    await svc.get_scoped(db, scope, opp_id)
+    return await change_log.history(db, opp_id)
+
+
 @router.get("/{opp_id}/history/summary", response_model=OpportunityJourneyRead)
 async def opportunity_history_summary(opp_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     """Totals for the Stage history tab (total journey, time per funnel level, longest stage)."""
@@ -233,177 +224,15 @@ async def get_contacts(opp_id: UUID, scope: Scope = Depends(get_scope), db: Asyn
 
 @router.post("", response_model=OpportunityRead, status_code=status.HTTP_201_CREATED, dependencies=_can_create)
 async def create_opportunity(payload: OpportunityCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    cfg = await load_config(db)
-    account = await common.require_approved_account(db, payload.account_id)
-    owner_id = payload.owner_id or scope.user_id
-    await common.check_owner(db, scope, "opportunity", owner_id)
-    stage = svc.check_stage_choice(cfg, payload.sub_stage_id, open_only=True)
-    flow = common.resolve_flow(cfg, MainStatus.OPPORTUNITY, payload.flow_id)
-    common.require_in_flow(cfg, stage, flow)
-    data = payload.model_dump()
-    common.check_refs(cfg, data)
-    check_geo(cfg, payload.geography_id, payload.region_id)
-    await check_currency(db, payload.currency)
-    classes = check_classifications(cfg, common.default_classifications(cfg, payload.classifications, account), skip_codes=cfg.line_codes())
-    await svc.check_contributors(cfg, db, payload.contributors, owner_id)
-    origin = None
-    if payload.follow_on_of_id:
-        origin = await svc.get_scoped(db, scope, payload.follow_on_of_id)
-        if origin.account_id != payload.account_id or svc.is_open(cfg, origin):
-            raise unprocessable("A follow-on opportunity links to a closed opportunity of the same account.")
-    probability = stage.probability if payload.probability is None else payload.probability
-    overridden = svc.check_probability(cfg, scope, stage.id, probability, payload.probability_justification)
-    rate = usd.current_rate(cfg, payload.currency)
-    items = [lines.build_line_item(cfg, uuid4(), i, item, currency=payload.currency, rate=rate)
-             for i, item in enumerate(payload.line_items, start=1)]
-    estimated = sum(i.line_value for i in items)
-    svc.check_stage_requirements(cfg, stage.id, values={**data, "estimated_value": estimated}, line_item_count=len(items),
-                                 flow_id=flow)
-
-    now = datetime.now(UTC)
-    fields = {k: data[k] for k in (
-        "geography_id", "region_id", "lead_type_id", "lead_source_id", "business_category_id",
-        "expected_close_date", "next_step", "next_follow_up_date", "description", "bant_budget", "bant_authority",
-        "bant_need", "bant_timeline", "qualification_remarks",
-    )}
-    opp = Opportunity(
-        id=uuid4(), code=await generate_code(db, "OPPORTUNITY"), name=payload.name.strip(), account_id=account.id,
-        sub_stage_id=stage.id, flow_id=flow, stage_effective_date=now.date(), owner_id=owner_id,
-        currency=payload.currency, provisional_value=None, estimated_value=estimated, exchange_rate=rate,
-        estimated_value_usd=round(sum(i.line_value_usd for i in items), 2), probability=probability,
-        probability_overridden=overridden,
-        probability_justification=payload.probability_justification if overridden else None,
-        actual_close_date=None, loss_reason_id=None, closure_remarks=None, on_hold=False, hold_reason_id=None,
-        hold_remarks=None, hold_resume_date=None,
-        origin_opportunity_id=origin.id if origin else None, origin_type=OriginType.FOLLOW_ON.value if origin else None,
-        origin_at=now if origin else None, created_by=scope.user_id, updated_by=scope.user_id, created_at=now,
-        updated_at=now, **fields,
-    )
-    db.add(opp)
-    await db.flush()
-    for item in items:
-        item.opportunity_id = opp.id
-        db.add(item)
-    await db.flush()
-    await lines.store_extra(db, items)
-    # The system revenue row: the open pipeline is counted from revenue rows (decision 2026-12-02).
-    await delivery.add_system_revenue(db, cfg, opp)
-    await common.replace_classifications(db, M, opp.id, classes)
-    await svc.replace_contributors(db, opp.id, payload.contributors)
-    if payload.contacts:
-        await common.replace_contacts(db, cfg, M, opp, payload.contacts)
-    db.add(svc.history_row(opp, None, now.date(), "Opportunity created", scope.user_id))
-    await db.flush()
-    await account_svc.recalc_lifecycle(db, account.id)
-    await _audit(db, scope, opp, "create", code=opp.code, follow_on_of=str(origin.id) if origin else None)
-    await notify_assigned(db, scope, opp)
-    return await _read(db, scope, opp)
+    return await _read(db, scope, await svc.create(db, await load_config(db), scope, payload))
 
 
 @router.patch("/{opp_id}", response_model=OpportunityRead)
 async def update_opportunity(
     opp_id: UUID, payload: OpportunityUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
-    cfg = await load_config(db)
-    opp = await svc.get_scoped(db, scope, opp_id)
-    svc.require_editable(scope, opp)
-    changes = payload.model_dump(exclude_unset=True)
-    for required in ("name", "account_id", "owner_id", "currency", "classifications", "contributors", "line_items"):
-        if required in changes and changes[required] is None:
-            changes.pop(required)
-    # An owner change goes through the shared transfer (same as Bulk Ownership Transfer): its checks come first, so
-    # a role without the right gets 403, not a 422; it records the ownership period, audit and notifications.
-    owner_id = changes.pop("owner_id", opp.owner_id)
-    owner_reason = changes.pop("owner_change_reason", None)
-    owner_effective = changes.pop("owner_effective_date", None)
-    if owner_id != opp.owner_id:
-        await ownership.transfer(db, cfg, scope, OwnedEntity.OPPORTUNITY, opp, owner_id, effective=owner_effective,
-                                 reason=owner_reason)
-    line_item_count = await lines.line_item_count(db, opp.id)
-    svc.check_edit_locks(cfg, opp, changes, line_item_count)
-    lock = await svc.lock_reason(db, cfg, opp)
-    if lock and set(changes) - svc.LOCKED_EDITABLE_FIELDS:
-        raise unprocessable(lock[1] + " Only description, remarks and contributors can be edited.", lock[0])
-    changes.pop("account_id", None)  # unchanged (check_edit_locks refuses a change)
-    if "expected_close_date" in changes and changes["expected_close_date"] is None and svc.is_open(cfg, opp):
-        # Required on every open opportunity: it dates the system revenue row (decision 2026-12-02).
-        raise unprocessable("An open opportunity needs an expected close date.", "EXPECTED_CLOSE_REQUIRED")
-
-    common.check_refs(cfg, changes, opp)
-    if "geography_id" in changes or "region_id" in changes:
-        check_geo(cfg, changes.get("geography_id", opp.geography_id), changes.get("region_id", opp.region_id),
-                  existing=(opp.geography_id, opp.region_id))
-    if changes.get("currency"):
-        await check_currency(db, changes["currency"], existing=opp.currency)
-
-    audit_extra: dict = {}
-    if not lock and ("probability" in changes or "probability_justification" in changes):
-        probability = changes.get("probability", opp.probability)
-        if probability is None:
-            probability = cfg.stage(opp.sub_stage_id).probability
-        changes["probability"] = probability
-        justification = changes.get("probability_justification", opp.probability_justification)
-        overridden = svc.check_probability(cfg, scope, opp.sub_stage_id, probability, justification)
-        changes["probability_overridden"] = overridden
-        changes["probability_justification"] = justification if overridden else None
-    if "classifications" in changes:
-        existing = (await common.classification_map(db, M, [opp.id]))[opp.id]
-        chosen = check_classifications(cfg, payload.classifications or {}, existing, skip_codes=cfg.line_codes())
-        if chosen != existing:
-            audit_extra["classifications"] = [{str(k): str(v) for k, v in existing.items()}, {str(k): str(v) for k, v in chosen.items()}]
-        await common.replace_classifications(db, M, opp.id, chosen)
-        changes.pop("classifications")
-    if "contributors" in changes:
-        before = await svc.contributor_ids(db, opp.id)
-        await svc.check_contributors(cfg, db, payload.contributors or [], owner_id, before)
-        await svc.replace_contributors(db, opp.id, payload.contributors or [])
-        after = {c.user_id for c in payload.contributors or []}
-        if before != after:
-            audit_extra["contributors"] = [sorted(map(str, before)), sorted(map(str, after))]
-        changes.pop("contributors")
-    # A new currency takes today's rate and restates the lines (the form keeps it fixed after creation).
-    recurrency = bool(changes.get("currency")) and changes["currency"] != opp.currency
-    if recurrency:
-        audit_extra["currency"] = [opp.currency, changes["currency"]]
-        opp.currency = changes.pop("currency")
-        opp.exchange_rate = usd.current_rate(cfg, opp.currency)
-        await lines.restate_usd(db, opp)
-    replaced = None
-    if "line_items" in changes:
-        # Locked records never get here (the lock check above refuses line_items), same as PUT /line-items.
-        changes.pop("line_items")
-        items = payload.line_items or []
-        replaced = await lines.replace_lines(db, cfg, opp, items)
-        previous_value, previous_usd = opp.estimated_value, opp.estimated_value_usd
-        if replaced.values_changed or recurrency:  # else a migrated header that differs from its lines stays
-            await svc.recompute_value(db, opp)
-        line_item_count = len(items)
-        if replaced.before != replaced.after:
-            audit_extra["line_items"] = [replaced.before, replaced.after]
-        if replaced.usd_before != replaced.usd_after and replaced.usd_after != replaced.after:
-            audit_extra["line_items_usd"] = [replaced.usd_before, replaced.usd_after]
-        if previous_value != opp.estimated_value:
-            audit_extra["estimated_value"] = [previous_value, opp.estimated_value]
-        if previous_usd != opp.estimated_value_usd and opp.currency != REPORTING_CURRENCY:
-            audit_extra["estimated_value_usd"] = [previous_usd, opp.estimated_value_usd]
-    elif recurrency:
-        await svc.recompute_value(db, opp)
-
-    delta = diff(opp, changes)
-    for name, value in changes.items():
-        setattr(opp, name, value.strip() if name == "name" else value)
-    if not lock:
-        svc.check_stage_requirements(cfg, opp.sub_stage_id, values={
-            "bant_need": opp.bant_need, "estimated_value": opp.estimated_value,
-            "expected_close_date": opp.expected_close_date, "business_category_id": opp.business_category_id,
-        }, line_item_count=line_item_count, flow_id=opp.flow_id)
-    opp.updated_by = scope.user_id
-    opp.updated_at = datetime.now(UTC)
-    await db.flush()
-    await delivery.reconcile_revenue(db, cfg, opp)
-    if delta or audit_extra:
-        await _audit(db, scope, opp, "update", changes={**delta, **audit_extra})
-    return await _read(db, scope, opp)
+    # A screen: a change that moves revenue rows needs the rows the user confirmed (decision 2026-12-17).
+    return await _read(db, scope, await svc.update(db, await load_config(db), scope, opp_id, payload, confirm_revenue=True))
 
 
 @router.put("/{opp_id}/line-items", response_model=list[LineItemRead])
@@ -416,6 +245,8 @@ async def replace_line_items(
     opp = await svc.get_scoped(db, scope, opp_id)
     svc.require_editable(scope, opp)
     await svc.require_workable(db, cfg, opp)
+    # No screen uses this route: the revenue of a line whose value changes follows it as proposed (decision 2026-12-17).
+    impact = await planning.compute_impact(db, cfg, opp, new_close=None, line_values=planning.new_line_values(items))
     replaced = await lines.replace_lines(db, cfg, opp, items)
     previous_value = opp.estimated_value
     if replaced.values_changed:
@@ -427,8 +258,13 @@ async def replace_line_items(
     opp.updated_by = scope.user_id
     opp.updated_at = datetime.now(UTC)
     await db.flush()
+    moved = planning.apply_impact(impact, None, None, require=False)
+    await db.flush()
+    if replaced.value_changes:
+        await change_log.record(db, opp, scope.user_id, None, line_values=list(replaced.value_changes))
     await delivery.reconcile_revenue(db, cfg, opp)
-    await _audit(db, scope, opp, "line_items", changes={
+    await svc.audit(db, scope, opp, "line_items", changes={
+        **({"revenue": moved} if moved else {}),
         "line_items": [replaced.before, replaced.after],
         **({"line_items_usd": [replaced.usd_before, replaced.usd_after]}
            if replaced.usd_before != replaced.usd_after and replaced.usd_after != replaced.after else {}),
@@ -466,7 +302,7 @@ async def drop_line(
     await svc.recompute_value(db, opp)
     await delivery.reconcile_revenue(db, cfg, opp)
     _touch(scope, opp)
-    await _audit(db, scope, opp, "line_drop", line=line.line_number, description=line.description, value=line.line_value,
+    await svc.audit(db, scope, opp, "line_drop", line=line.line_number, description=line.description, value=line.line_value,
                  reason=cfg.lookup_label(payload.reason_id), remarks=payload.remarks, changes={"estimated_value": [previous, opp.estimated_value]})
     return await lines.line_item_reads(db, cfg, await lines.line_items(db, opp.id))
 
@@ -482,7 +318,7 @@ async def restore_line(opp_id: UUID, line_id: UUID, scope: Scope = Depends(get_s
     await svc.recompute_value(db, opp)
     await delivery.reconcile_revenue(db, cfg, opp)
     _touch(scope, opp)
-    await _audit(db, scope, opp, "line_restore", line=line.line_number, description=line.description,
+    await svc.audit(db, scope, opp, "line_restore", line=line.line_number, description=line.description,
                  changes={"estimated_value": [previous, opp.estimated_value]})
     return await lines.line_item_reads(db, cfg, await lines.line_items(db, opp.id))
 
@@ -516,9 +352,35 @@ async def add_revenue(opp_id: UUID, payload: RevenueIn, scope: Scope = Depends(g
     row = await delivery.add_revenue(db, cfg, opp, payload)
     await delivery.balance_revenue(db, cfg, opp, row)
     _touch(scope, opp)
-    await _audit(db, scope, opp, "revenue.add", revenue=row.description, amount=row.amount,
+    await svc.audit(db, scope, opp, "revenue.add", revenue=row.description, amount=row.amount,
                  period=row.revenue_date.isoformat())
     return await delivery.revenue_summary(db, cfg, opp)
+
+
+@router.post("/{opp_id}/revenue/plan", response_model=RevenueSummary)
+async def plan_revenue(opp_id: UUID, payload: RevenuePlanIn, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
+    """Split revenue (decision 2026-12-17; the screen sends one line): replaces the chosen lines' projected rows with the planned ones in one go
+    (Recognized rows stay); the hidden rows take up the rest."""
+    cfg, opp = await _delivery_target(db, scope, opp_id)
+    details = await planning.replace_schedule(db, cfg, opp, payload)
+    await delivery.balance_revenue(db, cfg, opp, None)
+    _touch(scope, opp)
+    await svc.audit(db, scope, opp, "revenue.plan", **details)
+    return await delivery.revenue_summary(db, cfg, opp)
+
+
+@router.post("/{opp_id}/revenue/impact", response_model=RevenueImpactRead)
+async def revenue_impact(
+    opp_id: UUID, payload: RevenueImpactRequest, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
+):
+    """What a new expected close date and / or new line values would do to the revenue rows (nothing is saved). The
+    Edit page and the Change stage dialog show it for confirmation; empty `rows`: nothing to confirm."""
+    cfg = await load_config(db)
+    opp = await svc.get_scoped(db, scope, opp_id)
+    svc.require_editable(scope, opp)
+    impact = await planning.compute_impact(
+        db, cfg, opp, new_close=payload.expected_close_date, line_values=planning.new_line_values(payload.line_items))
+    return await planning.impact_read(db, cfg, impact, opp)
 
 
 @router.put("/{opp_id}/revenue/{row_id}", response_model=RevenueSummary)
@@ -532,7 +394,7 @@ async def update_revenue(
     await delivery.balance_revenue(db, cfg, opp, row)
     if changes:
         _touch(scope, opp)
-        await _audit(db, scope, opp, "revenue.update", revenue=row.description, changes=changes)
+        await svc.audit(db, scope, opp, "revenue.update", revenue=row.description, changes=changes)
     return await delivery.revenue_summary(db, cfg, opp)
 
 
@@ -541,7 +403,7 @@ async def delete_revenue(opp_id: UUID, row_id: UUID, scope: Scope = Depends(get_
     cfg, opp = await _delivery_target(db, scope, opp_id)
     row = await delivery.get_revenue(db, opp, row_id)
     delivery.require_user_row(row)
-    await _audit(db, scope, opp, "revenue.delete", revenue=row.description, amount=row.amount,
+    await svc.audit(db, scope, opp, "revenue.delete", revenue=row.description, amount=row.amount,
                  period=row.revenue_date.isoformat())
     await db.delete(row)
     _touch(scope, opp)
@@ -563,7 +425,7 @@ async def add_sale_item(opp_id: UUID, payload: SaleItemIn, scope: Scope = Depend
     delivery.require_sale_items_editable(cfg, opp)
     row = await delivery.add_sale_item(db, cfg, opp, payload)
     _touch(scope, opp)
-    await _audit(db, scope, opp, "sale_item.add", item_type=cfg.lookup_label(row.item_type_id), value=row.value)
+    await svc.audit(db, scope, opp, "sale_item.add", item_type=cfg.lookup_label(row.item_type_id), value=row.value)
     return await delivery.sale_items_summary(db, cfg, opp)
 
 
@@ -577,7 +439,7 @@ async def update_sale_item(
     changes = await delivery.update_sale_item(db, cfg, opp, row, payload)
     if changes:
         _touch(scope, opp)
-        await _audit(db, scope, opp, "sale_item.update", sr_no=row.sr_no, changes=changes)
+        await svc.audit(db, scope, opp, "sale_item.update", sr_no=row.sr_no, changes=changes)
     return await delivery.sale_items_summary(db, cfg, opp)
 
 
@@ -586,7 +448,7 @@ async def delete_sale_item(opp_id: UUID, row_id: UUID, scope: Scope = Depends(ge
     cfg, opp = await _delivery_target(db, scope, opp_id)
     delivery.require_sale_items_editable(cfg, opp)
     row = await delivery.get_sale_item(db, opp, row_id)
-    await _audit(db, scope, opp, "sale_item.delete", item_type=cfg.lookup_label(row.item_type_id), value=row.value)
+    await svc.audit(db, scope, opp, "sale_item.delete", item_type=cfg.lookup_label(row.item_type_id), value=row.value)
     await db.delete(row)
     _touch(scope, opp)
     await db.flush()
@@ -605,7 +467,7 @@ async def replace_contacts(
     await common.replace_contacts(db, cfg, M, opp, contacts)
     after = await common.contact_snapshot(db, M, opp.id)
     if before != after:
-        await _audit(db, scope, opp, "contacts", changes={"contact_roles": [before, after]})
+        await svc.audit(db, scope, opp, "contacts", changes={"contact_roles": [before, after]})
     return await common.contact_reads(db, cfg, M, opp.id)
 
 
@@ -616,47 +478,11 @@ async def replace_contacts(
 async def transition(
     opp_id: UUID, payload: TransitionRequest, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
-    cfg = await load_config(db)
-    opp = await svc.get_scoped(db, scope, opp_id)
-    svc.require_editable(scope, opp)
-    won_target = svc.check_stage_choice(cfg, payload.sub_stage_id, open_only=False).stage_type == StageType.WON.value
-    carried, settled = None, {}
-    if won_target:
-        await svc.require_workable(db, cfg, opp)
-        carried, settled = await splitting.settle_lines_on_won(db, cfg, scope, opp, payload)
-    elif payload.line_dispositions or payload.carry_over:
-        raise unprocessable("Line dispositions apply only to Closed Won.", "LINE_DISPOSITION_INVALID")
-    outcome = await svc.apply_transition(db, cfg, scope, opp, payload)
-    # Closed Won may have dropped or moved lines; a new expected close moves the untouched system rows.
-    await delivery.reconcile_revenue(db, cfg, opp)
-    await account_svc.recalc_lifecycle(db, opp.account_id)
-    await _audit(db, scope, opp, "transition", changes={
-        "sub_stage_id": [str(outcome.from_stage), str(opp.sub_stage_id)], "probability": opp.probability,
-    }, effective_date=payload.effective_date.isoformat(), backward=outcome.backward, remarks=payload.remarks,
-        **({"po_number": opp.po_number, "po_attachment_id": str(opp.po_attachment_id)} if outcome.won else {}),
-        **({"line_dispositions": settled} if settled.get("dropped") or carried else {}))
-    if carried:
-        await _audit(db, scope, carried, "create", code=carried.code, split_from=opp.code, carried_over_on_won=True)
-    if outcome.won:
-        order = await order_svc.create_draft_for_won(db, opp, scope.user_id)
-        await record_audit(db, user_id=scope.user_id, action="order.create", entity_type="order", entity_id=order.id,
-                           details={"code": order.code, "auto_draft_for": opp.code})
-        await _notify_won(db, cfg, scope, opp)
+    opp, carried = await svc.transition(db, await load_config(db), scope, opp_id, payload, confirm_revenue=True)
     read = await _read(db, scope, opp)
     if carried:
         read.carried_over = CarriedOverRead(id=carried.id, code=carried.code, name=carried.name)
     return read
-
-
-async def _notify_won(db: AsyncSession, cfg, scope: Scope, opp: Opportunity) -> None:
-    """Closed Won updates bookings: tell the owner and every reporting manager above them (up to the Sales Head)."""
-    recipients = [opp.owner_id, *await managers_above(db, opp.owner_id)]
-    value = opp.estimated_value_usd
-    await notify_svc.notify_many(
-        db, recipients, actor_id=scope.user_id, type="opportunity_won",
-        title=f"{opp.code} Closed Won", body=f"{opp.name} (USD {value:,.0f}). A Draft order was created.",
-        link=f"/opportunities/{opp.id}", entity_type="opportunity", entity_id=opp.id,
-    )
 
 
 @router.post("/{opp_id}/hold", response_model=OpportunityRead)
@@ -673,7 +499,7 @@ async def hold(opp_id: UUID, payload: HoldRequest, scope: Scope = Depends(get_sc
     opp.on_hold, opp.hold_reason_id, opp.hold_remarks, opp.hold_resume_date = True, payload.reason_id, payload.remarks.strip(), payload.resume_date
     opp.updated_by, opp.updated_at = scope.user_id, datetime.now(UTC)
     await db.flush()
-    await _audit(db, scope, opp, "hold", changes={"on_hold": [False, True]}, reason=cfg.lookup_label(payload.reason_id),
+    await svc.audit(db, scope, opp, "hold", changes={"on_hold": [False, True]}, reason=cfg.lookup_label(payload.reason_id),
                  remarks=payload.remarks, resume_date=payload.resume_date.isoformat() if payload.resume_date else None)
     await account_svc.recalc_lifecycle(db, opp.account_id)
     return await _read(db, scope, opp)
@@ -690,7 +516,7 @@ async def resume(opp_id: UUID, payload: ResumeRequest, scope: Scope = Depends(ge
     opp.on_hold, opp.hold_reason_id, opp.hold_remarks, opp.hold_resume_date = False, None, None, None
     opp.updated_by, opp.updated_at = scope.user_id, datetime.now(UTC)
     await db.flush()
-    await _audit(db, scope, opp, "resume", changes={"on_hold": [True, False]}, remarks=payload.remarks)
+    await svc.audit(db, scope, opp, "resume", changes={"on_hold": [True, False]}, remarks=payload.remarks)
     await account_svc.recalc_lifecycle(db, opp.account_id)
     return await _read(db, scope, opp)
 
@@ -712,8 +538,8 @@ async def split(opp_id: UUID, payload: SplitRequest, scope: Scope = Depends(get_
     if not active & set(move) or active <= set(move):
         raise unprocessable("Leave at least one active line on this opportunity and move at least one: both need a line.")
     new = await splitting.spawn_from(db, cfg, source, name=payload.name, move=list(move.values()), user_id=scope.user_id)
-    await _audit(db, scope, source, "split", new_opportunity=new.code, moved_line_items=len(move), remarks=payload.remarks)
-    await _audit(db, scope, new, "create", code=new.code, split_from=source.code, remarks=payload.remarks)
+    await svc.audit(db, scope, source, "split", new_opportunity=new.code, moved_line_items=len(move), remarks=payload.remarks)
+    await svc.audit(db, scope, new, "create", code=new.code, split_from=source.code, remarks=payload.remarks)
     return await _read(db, scope, new)
 
 
@@ -729,7 +555,7 @@ async def delete_opportunity(opp_id: UUID, scope: Scope = Depends(get_scope), db
             raise HTTPException(status.HTTP_409_CONFLICT, {"code": "OPPORTUNITY_IN_USE", "message": "This opportunity has related records and cannot be deleted."})
     if opp.lead_id:
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "OPPORTUNITY_IN_USE", "message": "This opportunity was converted from a lead and cannot be deleted."})
-    await _audit(db, scope, opp, "delete", code=opp.code, name=opp.name)
+    await svc.audit(db, scope, opp, "delete", code=opp.code, name=opp.name)
     await attachment_svc.delete_for_entity(db, "opportunity", opp.id)
     await ownership.delete_history(db, OwnedEntity.OPPORTUNITY, opp.id)
     account_id = opp.account_id

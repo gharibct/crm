@@ -5,7 +5,7 @@ transfer and the Strategic / verified-customer flags need an assigning role."""
 
 from datetime import UTC, datetime
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import exists, func, or_, select
@@ -62,14 +62,10 @@ from app.services import attachments as attachment_svc
 from app.services import leads as lead_svc
 from app.services import opportunities as opportunity_svc
 from app.services import ownership
-from app.services.code_generator import generate_code
 from app.services.reference import (
     ConfigSnapshot,
-    check_currency,
-    check_geo,
     get_settings,
     load_config,
-    require_active_user,
     require_lookup,
     unprocessable,
     user_names,
@@ -89,17 +85,6 @@ _APPROVED_LOCKED_FIELDS = {"name", "parent_account_id", "geography_id", "region_
 _APPROVED_STATUSES = {AccountStatus.APPROVED.value, AccountStatus.INACTIVE.value}
 
 
-def _forbidden(message: str = "Only the owner, their manager or sales leadership can change this account.") -> HTTPException:
-    return HTTPException(status.HTTP_403_FORBIDDEN, message)
-
-
-async def _get_account(db: AsyncSession, account_id: UUID) -> Account:
-    obj = await db.get(Account, account_id)
-    if obj is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
-    return obj
-
-
 async def _get_contact(db: AsyncSession, contact_id: UUID) -> Contact:
     obj = await db.get(Contact, contact_id)
     if obj is None:
@@ -108,7 +93,7 @@ async def _get_contact(db: AsyncSession, contact_id: UUID) -> Contact:
 
 
 async def _load_account(db: AsyncSession, _user: User, account_id: UUID) -> Account:
-    return await _get_account(db, account_id)
+    return await account_svc.get_account(db, account_id)
 
 
 async def _load_contact(db: AsyncSession, _user: User, contact_id: UUID) -> Contact:
@@ -119,27 +104,15 @@ attachment_svc.register_target("account", attachment_svc.AttachmentTarget(load=_
 attachment_svc.register_target("contact", attachment_svc.AttachmentTarget(load=_load_contact))
 
 
-def _owns(scope: Scope, account: Account, ap: account_svc.Approvers | None = None) -> bool:
-    """Accounts are shared reference data: the owner's reporting branch edits them, plus whoever may edit any, plus
-    (given `ap`) the approvers of the account's region, who manage their region's accounts. Contacts pass no `ap`."""
-    return (scope.can("account.edit_all") or scope.can_manage_owner(account.owner_id)
-            or (ap is not None and ap.may(scope, account.region_id)))
-
-
 def _can_edit(scope: Scope, account: Account, ap: account_svc.Approvers) -> bool:
     # While it waits for approval only an approver may touch it; the creator gets it back if it's sent back.
     if _locked_for(scope, account, ap):
         return False
-    return scope.can("account.edit") and _owns(scope, account, ap)
+    return scope.can("account.edit") and account_svc.owns(scope, account, ap)
 
 
 def _locked_for(scope: Scope, account: Account, ap: account_svc.Approvers) -> bool:
     return account.account_status == AccountStatus.PENDING_APPROVAL.value and not ap.may(scope, account.region_id)
-
-
-def _not_approver(account: Account) -> HTTPException:
-    return _forbidden("Only the account approvers of this account's region can do this." if account.region_id
-                      else "Set the account's region first: its approvers decide.")
 
 
 async def _serialize(
@@ -193,61 +166,6 @@ async def _serialize(
             )
         )
     return out
-
-
-def _check_vertical(cfg: ConfigSnapshot, value_id: UUID | None, existing: UUID | None = None) -> None:
-    if value_id is None:
-        return
-    vertical = cfg.classification_by_code("VERTICAL")
-    value = cfg.values.get(value_id)
-    if vertical is None or value is None or value.classification_id != vertical.id or (
-        not value.is_active and value_id != existing
-    ):
-        raise unprocessable("Unknown or inactive vertical.")
-
-
-async def _check_parent(db: AsyncSession, account_id: UUID | None, parent_id: UUID | None) -> None:
-    """Parent-subsidiary links may not form a cycle."""
-    seen = {account_id}
-    current = parent_id
-    while current is not None:
-        if current in seen:
-            raise unprocessable("An account cannot be its own parent (directly or through subsidiaries).")
-        seen.add(current)
-        parent = await db.get(Account, current)
-        if parent is None:
-            raise unprocessable("Unknown parent account.")
-        current = parent.parent_account_id
-
-
-async def _validate_account(db: AsyncSession, cfg: ConfigSnapshot, data: dict, existing: Account | None = None) -> None:
-    old = existing or Account()
-    geo = data.get("geography_id", old.geography_id)
-    region = data.get("region_id", old.region_id)
-    if "geography_id" in data or "region_id" in data:
-        check_geo(cfg, geo, region, existing=(old.geography_id, old.region_id))
-    if "account_type_id" in data:
-        require_lookup(cfg, data["account_type_id"], LookupCategory.ACCOUNT_TYPE, "account type", allow=old.account_type_id)
-    if "vertical_value_id" in data:
-        _check_vertical(cfg, data["vertical_value_id"], old.vertical_value_id)
-    if data.get("currency"):
-        await check_currency(db, data["currency"], existing=old.currency)
-    if "parent_account_id" in data:
-        await _check_parent(db, existing.id if existing else None, data["parent_account_id"])
-
-
-def _duplicate_conflict(rows: list[tuple[Account, str]], what: str = "account") -> HTTPException:
-    return HTTPException(
-        status.HTTP_409_CONFLICT,
-        {
-            "code": "POSSIBLE_DUPLICATE",
-            "message": f"Potential duplicate {what}s exist. Review them, then save again to create anyway.",
-            "duplicates": [
-                {"id": str(a.id), "code": a.code, "name": a.name, "reason": reason, "status": a.account_status}
-                for a, reason in rows
-            ],
-        },
-    )
 
 
 # --- Accounts ------------------------------------------------------------------
@@ -379,38 +297,14 @@ async def approval_regions(scope: Scope = Depends(get_scope), db: AsyncSession =
 @router.get("/accounts/{account_id}", response_model=AccountRead, dependencies=_account_view)
 async def get_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
-    return (await _serialize(db, cfg, scope, [await _get_account(db, account_id)], detail=True))[0]
+    return (await _serialize(db, cfg, scope, [await account_svc.get_account(db, account_id)], detail=True))[0]
 
 
 @router.post("/accounts", response_model=AccountRead, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(require_permission("account.create"))])
 async def create_account(payload: AccountCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
-    data = payload.model_dump(exclude={"ignore_duplicates"})
-    owner_id = data.pop("owner_id") or scope.user_id
-    privileged = (owner_id != scope.user_id) or data["is_strategic"]
-    if privileged and not (await account_svc.load_approvers(db)).may(scope, data.get("region_id")):
-        raise _forbidden("Only the account approvers of the region assign owners or set the Strategic flag.")
-    await require_active_user(db, owner_id)
-    await _validate_account(db, cfg, data)
-    if not payload.ignore_duplicates:
-        dupes = await account_svc.find_duplicates(db, name=payload.name, website=payload.website, phone=payload.phone)
-        if dupes:
-            raise _duplicate_conflict(dupes)
-    now = datetime.now(UTC)
-    data["name"] = data["name"].strip()
-    obj = Account(
-        id=uuid4(), code=await generate_code(db, "ACCOUNT"), owner_id=owner_id, **data,
-        account_status=AccountStatus.FRESH.value, lifecycle_status=LifecycleStatus.PROSPECT.value,
-        engagement_status=EngagementStatus.ACTIVE.value, last_interaction_date=None, created_by=scope.user_id,
-        created_at=now, updated_at=now,
-    )
-    db.add(obj)
-    await db.flush()
-    await account_svc.recalc_lifecycle(db, obj.id)
-    await account_svc.recalc_engagement(db, obj)
-    await record_audit(db, user_id=scope.user_id, action="account.create", entity_type="account", entity_id=obj.id,
-                       details={"code": obj.code, "name": obj.name, "duplicates_ignored": payload.ignore_duplicates})
+    obj = await account_svc.create(db, cfg, scope, payload)
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
@@ -419,13 +313,13 @@ async def update_account(
     account_id: UUID, payload: AccountUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)
 ):
     cfg = await load_config(db)
-    obj = await _get_account(db, account_id)
+    obj = await account_svc.get_account(db, account_id)
     ap = await account_svc.load_approvers(db)
     if _locked_for(scope, obj, ap):
         raise unprocessable("This account is waiting for approval: it can't be edited until it is approved or sent back.",
                             "ACCOUNT_LOCKED")
     if not _can_edit(scope, obj, ap):
-        raise _forbidden()
+        raise account_svc.forbidden()
     approver = ap.may(scope, obj.region_id)  # of the region it is in now
     changes = payload.model_dump(exclude_unset=True)
     for required in ("name", "owner_id", "currency", "is_strategic"):
@@ -441,11 +335,11 @@ async def update_account(
                                  reason=owner_reason)
     delta = diff(obj, changes)
     if set(delta) & _PRIVILEGED_FIELDS and not approver:
-        raise _forbidden("Only the account approvers of the region transfer ownership or change the Strategic flag.")
+        raise account_svc.forbidden("Only the account approvers of the region transfer ownership or change the Strategic flag.")
     if obj.account_status in _APPROVED_STATUSES and set(delta) & _APPROVED_LOCKED_FIELDS and not approver:
-        raise _forbidden("This account is approved: only an account approver of its region changes its name, parent, "
+        raise account_svc.forbidden("This account is approved: only an account approver of its region changes its name, parent, "
                          "geography, region, type or vertical.")
-    await _validate_account(db, cfg, changes, obj)
+    await account_svc.validate(db, cfg, changes, obj)
     for name, value in changes.items():
         setattr(obj, name, value.strip() if name == "name" else value)
     obj.updated_at = datetime.now(UTC)
@@ -463,9 +357,9 @@ async def change_account_status(
     """Deactivate an Approved account or reactivate an Inactive one. Approval itself goes through the workflow
     (submit / approve / send-back), so a Fresh or pending account can't be approved from here."""
     cfg = await load_config(db)
-    obj = await _get_account(db, account_id)
+    obj = await account_svc.get_account(db, account_id)
     if not (await account_svc.load_approvers(db)).may(scope, obj.region_id):
-        raise _not_approver(obj)
+        raise account_svc.not_approver(obj)
     if payload.status.value == obj.account_status:
         raise unprocessable(f"The account is already {obj.account_status}.")
     switchable = {AccountStatus.APPROVED.value, AccountStatus.INACTIVE.value}
@@ -490,28 +384,13 @@ async def change_account_status(
 async def submit_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     """The creator (anyone who can edit it) says the account is ready: Fresh / Sent Back -> Pending Approval."""
     cfg = await load_config(db)
-    obj = await _get_account(db, account_id)
-    if not _owns(scope, obj, await account_svc.load_approvers(db)):
-        raise _forbidden()
-    previous = obj.account_status
-    await account_svc.submit_for_approval(db, obj, scope.user_id)
-    await record_audit(db, user_id=scope.user_id, action="account.submit", entity_type="account", entity_id=obj.id,
-                       details={"changes": {"account_status": [previous, obj.account_status]}})
+    obj = await account_svc.submit(db, scope, account_id)
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
 async def _review(db: AsyncSession, scope: Scope, account_id: UUID, payload: AccountReview, *, approve: bool) -> AccountRead:
     cfg = await load_config(db)
-    obj = await _get_account(db, account_id)
-    ap = await account_svc.load_approvers(db)
-    if not ap.may(scope, obj.region_id):
-        raise _not_approver(obj)
-    previous = obj.account_status
-    await account_svc.review(db, obj, scope.user_id, approve=approve, remarks=payload.remarks,
-                             direct=account_svc.may_approve_directly(ap, scope, obj))
-    await record_audit(db, user_id=scope.user_id, action="account.approve" if approve else "account.send_back",
-                       entity_type="account", entity_id=obj.id,
-                       details={"changes": {"account_status": [previous, obj.account_status]}, "remarks": obj.review_remarks})
+    obj = await account_svc.decide(db, scope, account_id, approve=approve, remarks=payload.remarks)
     return (await _serialize(db, cfg, scope, [obj], detail=True))[0]
 
 
@@ -534,7 +413,7 @@ async def send_back_account(
 async def delete_account(account_id: UUID, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)) -> None:
     """Accounts with leads, opportunities, activities, orders, contacts, tasks or subsidiaries
     cannot be physically deleted: set them Inactive instead."""
-    obj = await _get_account(db, account_id)
+    obj = await account_svc.get_account(db, account_id)
     for model, column in (
         (Lead, Lead.account_id), (Opportunity, Opportunity.account_id), (Activity, Activity.account_id),
         (CustomerOrder, CustomerOrder.account_id), (Contact, Contact.account_id), (Task, Task.account_id),
@@ -592,26 +471,11 @@ async def _contact_reads(
                     "department": cfg.lookup_label(c.department_id) if c.department_id else "",
                     "selectable": c.status == ContactStatus.ACTIVE.value and acc is not None
                     and acc.account_status == AccountStatus.APPROVED.value,
-                    "can_edit": bool(scope and acc and _can_manage_contacts(scope, acc)),
+                    "can_edit": bool(scope and acc and account_svc.can_manage_contacts(scope, acc)),
                 }
             )
         )
     return out
-
-
-def _can_manage_contacts(scope: Scope, account: Account) -> bool:
-    """Contacts follow their account's owner rule (decision 2026-11-24): the owner's reporting branch, or whoever
-    may edit any account. Unlike the account itself they stay editable while it waits for approval."""
-    return scope.can("contact.edit") and _owns(scope, account)
-
-
-async def _contact_account_guard(db: AsyncSession, scope: Scope, account_id: UUID) -> Account:
-    account = await db.get(Account, account_id)
-    if account is None:
-        raise unprocessable("Unknown account.")
-    if not _can_manage_contacts(scope, account):
-        raise _forbidden("Only the account's owner, their manager or sales leadership can change its contacts.")
-    return account
 
 
 def selectable_contact_conditions() -> list:
@@ -620,31 +484,6 @@ def selectable_contact_conditions() -> list:
         Contact.status == ContactStatus.ACTIVE.value,
         Contact.account_id.in_(select(Account.id).where(Account.account_status == AccountStatus.APPROVED.value)),
     ]
-
-
-async def _contact_duplicates(
-    db: AsyncSession, *, account_id: UUID, first_name: str, last_name: str, mobile: str | None, exclude_id: UUID | None = None
-) -> list[Contact]:
-    conditions = [
-        (func.lower(Contact.first_name) == first_name.strip().lower())
-        & (func.lower(Contact.last_name) == last_name.strip().lower())
-        & (Contact.account_id == account_id)
-    ]
-    if mobile and mobile.strip():
-        conditions.append(Contact.mobile == mobile.strip())
-    stmt = select(Contact).where(or_(*conditions))
-    if exclude_id:
-        stmt = stmt.where(Contact.id != exclude_id)
-    return list((await db.execute(stmt.limit(10))).scalars())
-
-
-async def _email_taken(db: AsyncSession, email: str | None, exclude_id: UUID | None = None) -> bool:
-    if not email:
-        return False
-    stmt = select(Contact.id).where(func.lower(Contact.email) == email.lower())
-    if exclude_id:
-        stmt = stmt.where(Contact.id != exclude_id)
-    return await db.scalar(stmt) is not None
 
 
 class ContactFilters:
@@ -781,7 +620,7 @@ async def contact_duplicates(
     exclude_id: UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = await _contact_duplicates(db, account_id=account_id, first_name=first_name, last_name=last_name, mobile=mobile, exclude_id=exclude_id)
+    rows = await account_svc.find_contact_duplicates(db, account_id=account_id, first_name=first_name, last_name=last_name, mobile=mobile, exclude_id=exclude_id)
     out = [DuplicateRead(id=c.id, code=c.code, name=c.full_name, reason="Same name or mobile", status=c.status, detail=c.email or "") for c in rows]
     if email:
         clash = (await db.execute(select(Contact).where(func.lower(Contact.email) == email.lower(),
@@ -825,30 +664,7 @@ async def contact_opportunities(contact_id: UUID, scope: Scope = Depends(get_sco
              dependencies=[Depends(require_permission("contact.create"))])
 async def create_contact(payload: ContactCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
     cfg = await load_config(db)
-    account = await _contact_account_guard(db, scope, payload.account_id)
-    if account.account_status == AccountStatus.INACTIVE.value:
-        raise unprocessable("Contacts cannot be added to an Inactive account.", "ACCOUNT_INACTIVE")
-    require_lookup(cfg, payload.account_role_id, LookupCategory.CONTACT_ROLE, "contact role")
-    require_lookup(cfg, payload.department_id, LookupCategory.DEPARTMENT, "department")
-    if await _email_taken(db, payload.email):
-        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "EMAIL_TAKEN", "message": "Another contact already uses that business email."})
-    if not payload.ignore_duplicates:
-        dupes = await _contact_duplicates(db, account_id=payload.account_id, first_name=payload.first_name, last_name=payload.last_name, mobile=payload.mobile)
-        if dupes:
-            raise HTTPException(status.HTTP_409_CONFLICT, {
-                "code": "POSSIBLE_DUPLICATE",
-                "message": "Potential duplicate contacts exist. Review them, then save again to create anyway.",
-                "duplicates": [{"id": str(c.id), "code": c.code, "name": c.full_name, "reason": "Same name or mobile", "status": c.status} for c in dupes],
-            })
-    now = datetime.now(UTC)
-    data = payload.model_dump(exclude={"ignore_duplicates"})
-    data["first_name"], data["last_name"] = data["first_name"].strip(), data["last_name"].strip()
-    obj = Contact(id=uuid4(), code=await generate_code(db, "CONTACT"), **data, status=ContactStatus.ACTIVE.value,
-                  created_by=scope.user_id, created_at=now, updated_at=now)
-    db.add(obj)
-    await db.flush()
-    await record_audit(db, user_id=scope.user_id, action="contact.create", entity_type="contact", entity_id=obj.id,
-                       details={"code": obj.code, "account_id": str(obj.account_id)})
+    obj = await account_svc.create_contact(db, cfg, scope, payload)
     return (await _contact_reads(db, cfg, [obj], scope))[0]
 
 
@@ -859,7 +675,7 @@ async def update_contact(
     """The account cannot change: a person who moves gets a new contact under the new account."""
     cfg = await load_config(db)
     obj = await _get_contact(db, contact_id)
-    await _contact_account_guard(db, scope, obj.account_id)
+    await account_svc.contact_account_guard(db, scope, obj.account_id)
     changes = payload.model_dump(exclude_unset=True)
     for required in ("first_name", "last_name"):
         if required in changes and changes[required] is None:
@@ -868,7 +684,7 @@ async def update_contact(
         require_lookup(cfg, changes["account_role_id"], LookupCategory.CONTACT_ROLE, "contact role", allow=obj.account_role_id)
     if "department_id" in changes:
         require_lookup(cfg, changes["department_id"], LookupCategory.DEPARTMENT, "department", allow=obj.department_id)
-    if changes.get("email") and await _email_taken(db, changes["email"], obj.id):
+    if changes.get("email") and await account_svc.email_taken(db, changes["email"], obj.id):
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "EMAIL_TAKEN", "message": "Another contact already uses that business email."})
     delta = diff(obj, changes)
     for name, value in changes.items():
@@ -888,7 +704,7 @@ async def change_contact_status(
     """Mark inactive (they left) or reactivate, with an optional reason (the record's button bar). History stays."""
     cfg = await load_config(db)
     obj = await _get_contact(db, contact_id)
-    await _contact_account_guard(db, scope, obj.account_id)
+    await account_svc.contact_account_guard(db, scope, obj.account_id)
     if obj.status == payload.status.value:
         raise unprocessable(f"The contact is already {obj.status}.")
     previous = obj.status

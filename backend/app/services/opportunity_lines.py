@@ -56,6 +56,13 @@ def _check_extra(cfg: ConfigSnapshot, item: LineItemIn, existing: dict[UUID, UUI
     return check_classifications(cfg, item.classifications, existing, skip_codes=skip)
 
 
+def line_value_of(item: LineItemIn) -> float:
+    """Quantity x unit price when both are given, else the line value entered."""
+    if item.quantity is not None and item.unit_price is not None:
+        return round(item.quantity * item.unit_price, 2)
+    return float(item.line_value or 0)
+
+
 def build_line_item(cfg: ConfigSnapshot, opp_id: UUID, number: int, item: LineItemIn, existing: OpportunityLineItem | None = None,
                     existing_extra: dict[UUID, UUID] | None = None, *, currency: str, rate: float) -> OpportunityLineItem:
     """Validates one line (SBU; Services -> Service Offering, Product -> Product; lookups) and builds the row. An
@@ -72,7 +79,7 @@ def build_line_item(cfg: ConfigSnapshot, opp_id: UUID, number: int, item: LineIt
     if item.revenue_stream_id is not None and cfg.lookup_label(item.revenue_stream_id).lower() == SYSTEM_REVENUE_TYPE.lower():
         raise unprocessable(f"{SYSTEM_REVENUE_TYPE} is used only by the system revenue row. Choose another revenue stream.",
                             "REVENUE_TYPE_RESERVED")
-    value = round(item.quantity * item.unit_price, 2) if item.quantity is not None and item.unit_price is not None else item.line_value
+    value = line_value_of(item)
     extra = _check_extra(cfg, item, existing_extra or {})
     row = OpportunityLineItem(
         id=existing.id if existing else uuid4(), opportunity_id=opp_id, line_number=number,
@@ -150,6 +157,7 @@ class Replaced(NamedTuple):
     usd_before: list  # [[description, USD]]
     usd_after: list
     values_changed: bool  # a line was added or removed, or a value or USD value changed
+    value_changes: tuple = ()  # (line number, old value, new value) of each kept line whose value changed
 
 
 async def replace_lines(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, items: list[LineItemIn]) -> Replaced:
@@ -204,6 +212,8 @@ async def replace_lines(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity,
         before, [[line.description, line.line_value] for line in built],
         usd_before, [[line.description, line.line_value_usd] for line in built],
         money_before != {line.id: (float(line.line_value), float(line.line_value_usd)) for line in built},
+        tuple((line.line_number, money_before[line.id][0], float(line.line_value)) for line in built
+              if line.id in money_before and money_before[line.id][0] != float(line.line_value)),
     )
 
 
@@ -237,12 +247,19 @@ async def renumber(db: AsyncSession, opp_id: UUID) -> None:
 async def line_item_reads(db: AsyncSession, cfg: ConfigSnapshot, items: list[OpportunityLineItem]) -> list[LineItemRead]:
     ids = [i.id for i in items]
     totals: dict[UUID, tuple[float, int]] = {}
+    system: dict[UUID, float] = {}  # what the hidden system rows hold: 0 = people scheduled the whole line
     if ids:
         rows = await db.execute(
-            select(OpportunityRevenueTerm.line_item_id, func.coalesce(func.sum(OpportunityRevenueTerm.amount), 0), func.count())
-            .where(OpportunityRevenueTerm.line_item_id.in_(ids)).group_by(OpportunityRevenueTerm.line_item_id)
+            select(OpportunityRevenueTerm.line_item_id, OpportunityRevenueTerm.system_generated,
+                   func.coalesce(func.sum(OpportunityRevenueTerm.amount), 0), func.count())
+            .where(OpportunityRevenueTerm.line_item_id.in_(ids))
+            .group_by(OpportunityRevenueTerm.line_item_id, OpportunityRevenueTerm.system_generated)
         )
-        totals = {line_id: (float(total), int(n)) for line_id, total, n in rows.tuples()}
+        for line_id, generated, total, n in rows.tuples():
+            if generated:
+                system[line_id] = round(float(total), 2)
+            else:
+                totals[line_id] = (float(total), int(n))
 
     extra = await extra_values(db, ids)
 
@@ -255,6 +272,7 @@ async def line_item_reads(db: AsyncSession, cfg: ConfigSnapshot, items: list[Opp
             "revenue_stream": cfg.lookup_label(i.revenue_stream_id), "drop_reason": cfg.lookup_label(i.drop_reason_id),
             "classifications": extra.get(i.id, {}),
             "scheduled_total": totals.get(i.id, (0.0, 0))[0], "revenue_term_count": totals.get(i.id, (0.0, 0))[1],
+            "system_total": system.get(i.id, 0.0),
         })
         for i in items
     ]

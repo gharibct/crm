@@ -15,4 +15,7 @@
 \ir tables/13_ownership_periods.sql
 \ir tables/14_analysis_saved_views.sql
 \ir tables/15_assistant.sql
+\ir tables/16_mcp_oauth.sql
+\ir tables/17_agents.sql
+\ir tables/18_opportunity_changes.sql
 \ir add_opportunities_vw.sql

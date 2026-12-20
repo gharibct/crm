@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 
+import { rememberReturnPath } from "@/lib/return-path";
 import { useSession } from "@/stores/session";
 
 // No user in the session store (nothing signed in yet, or the persisted
@@ -30,6 +31,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     // hydrated=true can still hold a stale (pre-rehydration) `user`. Redirecting
     // off that stale read would log a valid session straight out after a reload.
     if (hydrated && !useSession.getState().user) {
+      rememberReturnPath();
       router.replace("/login");
     }
   }, [hydrated, user, router]);

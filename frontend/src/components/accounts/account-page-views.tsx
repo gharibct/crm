@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { WithDraft, type DraftRef } from "@/components/agents/draft-prefill";
 import { EmptyState } from "@/components/forms/empty-state";
 import { LoadingState, PageShell, ScreenState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
@@ -15,7 +16,7 @@ import { AccountPageForm } from "./account-page-form";
 // /accounts/new and /accounts/[id]/edit: the full-page account form (as the Opportunity New / Edit pages).
 
 /** /accounts/new: the form in create mode; only sales roles create accounts (the API enforces it). */
-export function NewAccountView() {
+export function NewAccountView({ draft }: { draft?: DraftRef }) {
   const config = useConfig();
   const structure = useSalesStructure();
   const canCreate = useCan("account.create");
@@ -32,7 +33,8 @@ export function NewAccountView() {
       </PageShell>
     );
   }
-  return <AccountPageForm cfg={config.data} structure={structure.data} account={null} />;
+  const [cfg, sales] = [config.data, structure.data];
+  return <WithDraft source={draft}>{(prefill) => <AccountPageForm cfg={cfg} structure={sales} account={null} prefill={prefill} />}</WithDraft>;
 }
 
 /** /accounts/[id]/edit: the form in edit mode; an account the user can't edit shows why instead. */

@@ -367,6 +367,8 @@ class AgeingBucket(StrEnum):
 class AssistantChannel(StrEnum):
     WEB = "web"
     EMAIL = "email"  # Phase 2
+    MCP = "mcp"  # the Claude connector (docs/MCP_SERVER.md); question_type is then the tool name
+    AGENT = "agent"  # one model call or run of the AI agents (docs/AI_AGENTS.md); question_type is then an AgentCall
 
 
 class AssistantStatus(StrEnum):
@@ -378,6 +380,7 @@ class AssistantStatus(StrEnum):
     NO_ACCESS = "no_access"  # the caller lacks the screen permission the question type comes from
     NO_DATA = "no_data"
     FAILED = "failed"  # the LLM was unreachable or its answer could not be understood
+    CAPTURE = "capture"  # not a question: it became a draft (answer.capture, docs/AI_AGENTS.md)
 
 
 class AssistantQuestionType(StrEnum):
@@ -406,3 +409,97 @@ class AiProvider(StrEnum):
 class AiOutputMode(StrEnum):
     JSON_SCHEMA = "json_schema"
     TOOLS = "tools"
+
+
+# --- AI agents (docs/AI_AGENTS.md) ---
+
+
+class AgentProvider(StrEnum):
+    OPENAI_COMPAT = "openai_compat"  # vLLM, OpenAI, Ollama
+    ANTHROPIC = "anthropic"
+
+
+class AgentCall(StrEnum):
+    """What an AssistantChannel.AGENT log row was for."""
+
+    INTAKE = "intake"
+    CAPTURE = "capture"
+    REVIEW = "review"
+    COMMENTARY = "commentary"
+
+
+class Intent(StrEnum):
+    """What the intake call decides about a message."""
+
+    QUESTION = "question"
+    CAPTURE = "capture"
+    OTHER = "other"
+
+
+class AgentConversationStatus(StrEnum):
+    ACTIVE = "active"  # a run is in progress
+    AWAITING_USER = "awaiting_user"  # something is missing or unclear
+    AWAITING_CONFIRMATION = "awaiting_confirmation"  # complete: CONFIRM saves it
+    WAITING_ACCOUNT_APPROVAL = "waiting_account_approval"  # the new account is saved; the rest waits for its approval
+    COMMITTED = "committed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+    FAILED = "failed"
+
+
+class DraftEntity(StrEnum):
+    """What one draft item does. The first six create a record; the others change an existing one."""
+
+    ACCOUNT = "account"
+    CONTACT = "contact"
+    LEAD = "lead"
+    OPPORTUNITY = "opportunity"
+    ACTIVITY = "activity"
+    TASK = "task"
+    LEAD_UPDATE = "lead_update"
+    OPPORTUNITY_UPDATE = "opportunity_update"
+    LEAD_STAGE = "lead_stage"
+    OPPORTUNITY_STAGE = "opportunity_stage"
+
+
+class DraftItemStatus(StrEnum):
+    INCOMPLETE = "incomplete"  # something is missing, unclear or not allowed
+    READY = "ready"
+    AFTER_APPROVAL = "after_approval"  # complete; waits for the new account's approval
+    SAVED = "saved"
+
+
+class MailOutcome(StrEnum):
+    QUESTION = "question"
+    CAPTURE = "capture"
+    REJECTED_SENDER = "rejected_sender"
+    OTHER = "other"
+    FAILED = "failed"
+
+
+class ReviewRunStatus(StrEnum):
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class ReviewRisk(StrEnum):
+    NONE = "none"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class SuggestionKind(StrEnum):
+    CLOSE_DATE = "close_date"
+    PROBABILITY = "probability"
+    STAGE = "stage"
+    NEXT_STEP = "next_step"
+    FOLLOW_UP = "follow_up"
+    OTHER = "other"
+
+
+class DealReviewStatus(StrEnum):
+    NEW = "new"
+    APPLIED = "applied"
+    DISMISSED = "dismissed"

@@ -1,0 +1,99 @@
+# Forwarded threads, Hinglish, several records in one message (the format is explained in notes.yaml).
+
+- id: forwarded-request
+  text: |
+    FYI, please create a lead from this. Digital.
+
+    ---------- Forwarded message ----------
+    From: John Mathew <john@customer.example>
+    Subject: Invoice scanning
+    Hi Ravi, we at Delta Logistics receive 4,000 paper invoices a month. Can your team propose something to scan them?
+    Regards, John
+  expect:
+    - lead: {account: Delta Logistics, name: ~invoice, sbu: Digital}
+      absent: [value]
+
+- id: forwarded-meeting
+  text: |
+    Log this please, the meeting took place on {-3}.
+
+    From: Priya Menon
+    To: Ravi Kumar
+    Subject: Minutes - patient portal
+    Thanks for coming to our office. We agreed: 1) you send the security questionnaire, 2) we confirm the number of users.
+  expect:
+    - activity: {opportunity: Patient portal, type: Customer / Prospect Visit, contacts: Priya Menon, date: "{-3}", notes: ~security}
+
+- id: forwarded-new-date
+  text: |
+    See below, please update the deal.
+
+    From: Salim Harthy
+    Subject: RE: asset management
+    Dear Ravi, our tender committee meets on {+50}, so we can sign only after that, realistically {+65}.
+  expect:
+    - opportunity_update: {opportunity: Plant asset management, expected_close_date: "{+65}"}
+
+- id: forwarded-newsletter-like
+  text: |
+    Add Omar Saleh as contact for ABC Bank, details in his signature
+
+    > Many thanks for the slides!
+    > Omar Saleh
+    > VP Digital Channels, ABC Bank
+    > omar.saleh@abcbank.example
+    > This message is confidential. If you are not the intended recipient delete it.
+  expect:
+    - contact: {account: ABC Bank, first_name: Omar, last_name: Saleh, designation: ~Digital Channels, email: omar.saleh@abcbank.example}
+
+- id: hinglish-meeting
+  text: "Aaj ABC Bank mein Asha Rao se mila, core banking upgrade pe baat hui. Unko revised proposal chahiye {+5} tak."
+  expect:
+    - activity: {opportunity: Core banking upgrade, type: Customer / Prospect Visit, contacts: Asha Rao, date: "{+0}", next_step: ~proposal, next_follow_up_date: "{+5}"}
+
+- id: hinglish-call
+  text: "Kal Salim ko call kiya tha Gulf Energy wale plant asset management ke liye, budget abhi pending hai"
+  expect:
+    - activity: {opportunity: Plant asset management, type: Phone Call, date: "{-1}", notes: ~budget}
+
+- id: hinglish-lead
+  text: "Sunrise Hospitals se naya lead hai, appointment chatbot chahiye unko, Digital SBU, approx 25 lakh INR"
+  expect:
+    - lead: {account: Sunrise Hospitals, name: ~chatbot, sbu: Digital, value: 2500000, currency: INR}
+
+- id: hinglish-date
+  text: "Patient portal ka closing {+100} ko shift kar do please"
+  expect:
+    - opportunity_update: {opportunity: Patient portal, expected_close_date: "{+100}"}
+
+- id: crore
+  text: "New opportunity Sunrise Hospitals, application support for 3 years, Digital, 1.2 cr INR, close {+80}"
+  expect:
+    - opportunity: {account: Sunrise Hospitals, sbu: Digital, offering: Application Support, line_value: 12000000, currency: INR, expected_close_date: "{+80}"}
+
+- id: day-report
+  text: |
+    Today's report:
+    - Visited Gulf Energy, met Salim on plant asset management. He wants a demo.
+    - Called John Mathew, route planning lead, he is travelling until {+7}
+    - Remind me to send the demo agenda to Salim by {+2}
+  expect:
+    - activity: {opportunity: Plant asset management, type: Customer / Prospect Visit, date: "{+0}"}
+    - activity: {lead: Route planning, type: Phone Call, date: "{+0}"}
+    - task: {title: ~demo agenda, due_date: "{+2}"}
+
+- id: meeting-and-stage
+  text: "Met ABC Bank today on core banking upgrade, they accepted the technical part, so we are in commercial negotiation now. Task: legal review by {+4}."
+  expect:
+    - activity: {opportunity: Core banking upgrade, type: Customer / Prospect Visit, date: "{+0}"}
+    - opportunity_stage: {opportunity: Core banking upgrade, stage: Commercial Negotiation}
+    - task: {title: ~legal, due_date: "{+4}"}
+
+- id: account-contact-opportunity
+  text: >
+    New customer: Nimbus Insurance, UAE. Contact Laila Noor, CTO, laila@nimbus.example. They want a claims assistant,
+    Digital, GenAI Assistant, 95000 USD, close by {+70}.
+  expect:
+    - account: {name: Nimbus Insurance, region: UAE}
+    - contact: {first_name: Laila, last_name: Noor, designation: CTO, email: laila@nimbus.example}
+    - opportunity: {name: ~claims, sbu: Digital, offering: GenAI Assistant, line_value: 95000, expected_close_date: "{+70}"}

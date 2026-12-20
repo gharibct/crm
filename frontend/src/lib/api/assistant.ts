@@ -1,12 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ASSISTANT_UI_ENABLED } from "@/lib/app-config";
+import type { Capture } from "./agents";
 import { api, type Page } from "./client";
 
 // Ask CRMpulse (docs/AI_ASSISTANT.md; backend schemas/assistant.py). The model only routes a question to one of the
 // question types; every figure comes from the same services the screens use, already limited to the caller's scope.
 
-export type AssistantStatusCode = "answered" | "clarify" | "unsupported" | "no_access" | "no_data" | "failed";
+export type AssistantStatusCode = "answered" | "clarify" | "unsupported" | "no_access" | "no_data" | "failed" | "capture";
 export type QuestionType =
   | "sales_performance"
   | "pipeline"
@@ -26,6 +27,14 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   unsupported: "Not supported",
 };
 
+/** What an AI agent run was for (channel "agent", backend enums.AgentCall). */
+export const AGENT_CALL_LABELS: Record<string, string> = {
+  intake: "Question or record?",
+  capture: "Capture",
+  review: "Deal review",
+  commentary: "Weekly commentary",
+};
+
 export const STATUS_LABELS: Record<AssistantStatusCode, string> = {
   answered: "Answered",
   clarify: "Asked back",
@@ -33,6 +42,7 @@ export const STATUS_LABELS: Record<AssistantStatusCode, string> = {
   no_access: "No access",
   no_data: "No data",
   failed: "Failed",
+  capture: "Draft",
 };
 
 export type AnswerFilter = { key: string; label: string; value: string };
@@ -88,6 +98,8 @@ export type AssistantAnswer = {
   route: Route | null;
   message: string | null;
   examples: string[];
+  /** Status "capture": not a question, it became a draft (docs/AI_AGENTS.md). */
+  capture: Capture | null;
   reporting_currency: string;
   generated_at: string;
 };
@@ -100,6 +112,14 @@ export type AssistantStatus = {
   reason: "not_configured" | "off" | "no_permission" | "unhealthy" | null;
   examples: string[];
   max_question_chars: number;
+  /** The box also takes text to record (the capture agent), which may be longer than a question. */
+  can_capture: boolean;
+  /** The weekly review is on and this user's role has it. */
+  can_review: boolean;
+  max_capture_chars: number;
+  /** The Claude connector (lib/api/mcp.ts): enabled on the server / by the administrator. */
+  mcp_available: boolean;
+  mcp_enabled: boolean;
 };
 
 export type HistoryItem = {
@@ -123,7 +143,8 @@ export type QueryLogRow = {
   acting_user_name: string;
   channel: string;
   question: string | null;
-  question_type: QuestionType | null;
+  /** A QuestionType; for channel "mcp" the Claude connector's tool name. */
+  question_type: string | null;
   status: AssistantStatusCode;
   error_code: string | null;
   total_ms: number | null;
@@ -164,7 +185,10 @@ export type AssistantTest = {
   error: string | null;
 };
 
+export const CHANNEL_LABELS: Record<string, string> = { web: "Ask CRMpulse", email: "Email", mcp: "Claude connector", agent: "AI agents" };
+
 export type QueryLogFilter = {
+  channel?: string;
   status?: string;
   question_type?: string;
   user_id?: string;

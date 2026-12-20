@@ -62,6 +62,17 @@ async def create_opportunity(c, ids, stage: str = "Opportunity Identification", 
     return resp.json()
 
 
+def fy_date(month: int, years_on: int = 0) -> str:
+    """The 15th of month 1-12 (April = 1) of the current financial year, or `years_on` years later."""
+    start = current_fy_start()
+    year, index = divmod(start.month - 1 + month - 1, 12)
+    return date(start.year + years_on + year, index + 1, 15).isoformat()
+
+
+async def first_line_id(c, opp_id: str) -> str:
+    return (await c.get(f"{API}/opportunities/{opp_id}/line-items")).json()[0]["id"]
+
+
 async def unschedule(c, opp: dict) -> dict:
     """Removes the opportunity's revenue rows straight in the database, like a legacy (imported) deal without a
     schedule: the revenue-based pipeline shows it as "Not scheduled" (decision 2026-12-02). Through the API the

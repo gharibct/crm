@@ -1,5 +1,6 @@
 "use client";
 
+import { WithDraft, type DraftRef } from "@/components/agents/draft-prefill";
 import { EmptyState } from "@/components/forms/empty-state";
 import { LoadingState, PageShell, ScreenState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
@@ -10,7 +11,7 @@ import type { OpportunityPreset } from "./opportunity-form-model";
 import { OpportunityPageForm } from "./opportunity-page-form";
 
 /** /opportunities/new: the full-page form in create mode (decision 2026-11-03, redesign). */
-export function NewOpportunityView({ preset }: { preset?: OpportunityPreset }) {
+export function NewOpportunityView({ preset, draft }: { preset?: OpportunityPreset; draft?: DraftRef }) {
   const config = useConfig();
   const structure = useSalesStructure();
   const canCreate = useCan("opportunity.create");
@@ -27,5 +28,6 @@ export function NewOpportunityView({ preset }: { preset?: OpportunityPreset }) {
       </PageShell>
     );
   }
-  return <OpportunityPageForm cfg={config.data} structure={structure.data} preset={preset} />;
+  const [cfg, sales] = [config.data, structure.data];
+  return <WithDraft source={draft}>{(prefill) => <OpportunityPageForm cfg={cfg} structure={sales} preset={preset} prefill={prefill} />}</WithDraft>;
 }

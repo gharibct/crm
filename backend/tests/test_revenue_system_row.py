@@ -1,39 +1,84 @@
-"""The system revenue row and the revenue-based pipeline: every opportunity has exactly one System Generated /
-Projected / All row in the quarter of its expected close date (decision 2026-12-03). Nobody edits or removes it; it
-holds value - the rows people entered. The open pipeline counts revenue rows, not the expected close date. Revenue
-always equals the value: services/opportunity_delivery.reconcile_revenue / balance_revenue."""
+"""The hidden system revenue rows and the revenue-based pipeline (decision 2026-12-16): every active line has exactly
+one System Generated row, which reports count and the Revenue tab never lists. Together they hold value - the rows
+people entered. Revenue always equals the value: services/opportunity_delivery.reconcile_revenue / balance_revenue."""
 
 from datetime import date, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.core.db import AsyncSessionLocal
-from app.models.opportunity import OpportunityRevenueTerm
+from app.models.opportunity import Opportunity, OpportunityLineItem, OpportunityRevenueTerm
+from app.services.opportunity_delivery import line_shares
 from app.services.reference import load_config
 from scripts.backfill_system_revenue import backfill
-from tests.helpers import API, convert, create_lead, create_opportunity, line, move, opportunity_payload, unschedule
+from scripts.patch_line_system_revenue import align_statuses, patch
+from scripts.reconcile_revenue import reconcile_all
+from tests.helpers import (
+    API,
+    convert,
+    create_lead,
+    create_opportunity,
+    fy_date,
+    line,
+    move,
+    opportunity_payload,
+    unschedule,
+)
 
 URL = f"{API}/opportunities"
 
 
-async def _rows(client, opp_id: str) -> list[dict]:
-    return (await client.get(f"{URL}/{opp_id}/revenue")).json()["items"]
+async def _tab(client, opp_id: str) -> dict:
+    return (await client.get(f"{URL}/{opp_id}/revenue")).json()
 
 
-async def _quarter_end(d: date) -> str:
+async def _system(opp_id: str) -> list[tuple[int | None, float]]:
+    """(line number, amount) of the hidden rows, straight from the database: the API never lists them."""
+    term = OpportunityRevenueTerm
     async with AsyncSessionLocal() as db:
-        return (await load_config(db)).quarter_of(d).end.isoformat()
+        rows = await db.execute(
+            select(OpportunityLineItem.line_number, term.amount)
+            .select_from(term).outerjoin(OpportunityLineItem, OpportunityLineItem.id == term.line_item_id)
+            .where(term.opportunity_id == UUID(opp_id), term.system_generated.is_(True))
+            .order_by(OpportunityLineItem.line_number))
+        return [(n, float(a)) for n, a in rows.tuples()]
 
 
-async def test_created_with_a_system_row(seller, seeded_db):
+async def _system_terms(opp_id: str) -> list[OpportunityRevenueTerm]:
+    async with AsyncSessionLocal() as db:
+        return list((await db.execute(select(OpportunityRevenueTerm).where(
+            OpportunityRevenueTerm.opportunity_id == UUID(opp_id),
+            OpportunityRevenueTerm.system_generated.is_(True)))).scalars())
+
+
+async def _lines(client, opp_id: str) -> list[dict]:
+    return (await client.get(f"{URL}/{opp_id}/line-items")).json()
+
+
+async def _quarter_end(d: date) -> date:
+    async with AsyncSessionLocal() as db:
+        return (await load_config(db)).quarter_of(d).end
+
+
+def _row(ids, line_id: str | None, amount: float, **extra) -> dict:
+    return {"line_item_id": line_id, "description": "Line milestone", "revenue_type_id": str(ids["REVENUE_STREAM:One-time"]),
+            "revenue_date": fy_date(2), "amount": amount, **extra}
+
+
+def _two_lines(ids) -> list[dict]:
+    return [line(ids, 60_000), line(ids, 40_000, sbu="INFRA", product="MAXIMO")]
+
+
+async def test_each_line_gets_a_hidden_row(seller, seeded_db):
     ids = seeded_db
-    opp = await create_opportunity(seller, ids, provisional_value=120_000)
-    [row] = await _rows(seller, opp["id"])
-    assert row["system_generated"] and row["auto_sync"]
-    assert row["description"] == "System generated revenue record" and row["revenue_type"] == "System Generated"
-    assert (row["status"], row["period_type"], row["line_number"], row["amount"]) == ("Projected", "Quarter", None, 120_000)
-    assert row["revenue_date"] == await _quarter_end(date.today())
+    opp = await create_opportunity(seller, ids, line_items=_two_lines(ids))
+    assert await _system(opp["id"]) == [(1, 60_000), (2, 40_000)]
+    for row in await _system_terms(opp["id"]):
+        assert (row.status, row.period_type, row.description) == ("Projected", "Quarter", "System generated revenue record")
+        assert row.revenue_date == await _quarter_end(date.today())
+    tab = await _tab(seller, opp["id"])
+    assert tab["items"] == [] and (tab["total"], tab["unscheduled"], tab["auto_scheduled"]) == (0, 100_000, 100_000)
 
 
 async def test_expected_close_date_is_required(seller, seeded_db):
@@ -51,138 +96,127 @@ async def test_expected_close_date_is_required(seller, seeded_db):
     assert no_date.status_code == 422
 
 
-async def test_system_row_follows_and_only_the_system_changes_it(seller, seeded_db):
+async def test_hidden_rows_follow_and_only_the_system_changes_them(seller, seeded_db):
     ids = seeded_db
     opp = await create_opportunity(seller, ids)
     later = date.today() + timedelta(days=200)
-    items = [{**line(ids, 70_000), "id": (await seller.get(f"{URL}/{opp['id']}/line-items")).json()[0]["id"]}]
-    resp = await seller.patch(f"{URL}/{opp['id']}", json={"expected_close_date": later.isoformat(), "line_items": items})
+    line_id = (await _lines(seller, opp["id"]))[0]["id"]
+    resp = await seller.patch(f"{URL}/{opp['id']}", json={
+        "expected_close_date": later.isoformat(), "line_items": [{**line(ids, 70_000), "id": line_id}], "change_reason": "Test"})
     assert resp.status_code == 200, resp.text
-    [system] = await _rows(seller, opp["id"])
-    assert system["amount"] == 70_000 and system["revenue_date"] == await _quarter_end(later)
+    [system] = await _system_terms(opp["id"])
+    assert float(system.amount) == 70_000 and system.revenue_date == await _quarter_end(later)
 
-    # Nobody edits or removes it, and nobody can type a row as System Generated.
-    edit = {"description": "Mine", "revenue_type_id": str(ids["REVENUE_STREAM:One-time"]), "fy_id": str(ids["fy"]),
-            "period_type": "Quarter", "period": 4, "amount": 50_000}
-    resp = await seller.put(f"{URL}/{opp['id']}/revenue/{system['id']}", json=edit)
-    assert resp.status_code == 422 and resp.json()["detail"]["code"] == "REVENUE_SYSTEM_ROW"
-    resp = await seller.delete(f"{URL}/{opp['id']}/revenue/{system['id']}")
-    assert resp.status_code == 422 and resp.json()["detail"]["code"] == "REVENUE_SYSTEM_ROW"
-    resp = await seller.post(f"{URL}/{opp['id']}/revenue", json={**edit, "revenue_type_id": str(ids["REVENUE_STREAM:System Generated"])})
+    # Nobody edits or removes it, nobody can type a row as System Generated, and every row needs a line.
+    url = f"{URL}/{opp['id']}/revenue"
+    for resp in (await seller.put(f"{url}/{system.id}", json=_row(ids, line_id, 1)), await seller.delete(f"{url}/{system.id}")):
+        assert resp.status_code == 422 and resp.json()["detail"]["code"] == "REVENUE_SYSTEM_ROW"
+    resp = await seller.post(url, json=_row(ids, line_id, 1, revenue_type_id=str(ids["REVENUE_STREAM:System Generated"])))
     assert resp.status_code == 422 and resp.json()["detail"]["code"] == "REVENUE_TYPE_RESERVED"
-
-    # A row of their own: the system row gives way and keeps following the date.
-    mine = (await seller.post(f"{URL}/{opp['id']}/revenue", json=edit)).json()
-    rows = {r["system_generated"]: r for r in mine["items"]}
-    assert rows[True]["amount"] == 20_000 and rows[True]["revenue_date"] == await _quarter_end(later)
-
-    # A higher value only raises the system row; their row stays as entered (no new rows).
-    items[0]["line_value"] = 90_000
-    assert (await seller.patch(f"{URL}/{opp['id']}", json={"line_items": items})).status_code == 200
-    assert sorted((r["system_generated"], r["amount"]) for r in await _rows(seller, opp["id"])) == [(False, 50_000), (True, 40_000)]
-    # A lower value than their rows: their row is scaled down, the system row stays at 0 (still listed).
-    items[0]["line_value"] = 30_000
-    assert (await seller.patch(f"{URL}/{opp['id']}", json={"line_items": items})).status_code == 200
-    assert sorted((r["system_generated"], r["amount"]) for r in await _rows(seller, opp["id"])) == [(False, 30_000), (True, 0)]
+    assert (await seller.post(url, json=_row(ids, None, 1))).status_code == 422
 
 
-async def test_added_row_takes_from_the_system_row(seller, seeded_db):
+async def test_added_row_takes_from_its_line(seller, seeded_db):
+    ids = seeded_db
+    opp = await create_opportunity(seller, ids, line_items=_two_lines(ids))
+    first, second = await _lines(seller, opp["id"])
+    resp = await seller.post(f"{URL}/{opp['id']}/revenue", json=_row(ids, second["id"], 10_000))
+    assert resp.status_code == 201, resp.text
+    assert [(r["line_number"], r["amount"]) for r in resp.json()["items"]] == [(2, 10_000)]
+    assert (resp.json()["total"], resp.json()["auto_scheduled"]) == (10_000, 90_000)
+    assert await _system(opp["id"]) == [(1, 60_000), (2, 30_000)]
+    # Fully scheduled: the line's hidden row stays, at 0.
+    row_id = resp.json()["items"][0]["id"]
+    assert (await seller.put(f"{URL}/{opp['id']}/revenue/{row_id}", json=_row(ids, second["id"], 40_000))).status_code == 200
+    assert await _system(opp["id"]) == [(1, 60_000), (2, 0)]
+    # Deleting the row gives the amount back to the line.
+    assert (await seller.delete(f"{URL}/{opp['id']}/revenue/{row_id}")).status_code == 200
+    assert await _system(opp["id"]) == [(1, 60_000), (2, 40_000)]
+
+
+async def test_lines_added_changed_and_removed(seller, seeded_db):
     ids = seeded_db
     opp = await create_opportunity(seller, ids)
-    extra = {"description": "Milestone", "revenue_type_id": str(ids["REVENUE_STREAM:Implementation Services"]),
-             "fy_id": str(ids["fy"]), "period_type": "Month", "period": 1, "amount": 10_000}
-    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=extra)).status_code == 201
-    assert next(r for r in await _rows(seller, opp["id"]) if r["system_generated"])["amount"] == 90_000
-    line_id = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()[0]["id"]
-    await seller.patch(f"{URL}/{opp['id']}", json={"line_items": [{**line(ids, 300_000), "id": line_id}]})
-    amounts = {r["system_generated"]: r["amount"] for r in await _rows(seller, opp["id"])}
-    assert amounts == {True: 290_000, False: 10_000}  # their row stays as entered
-
-
-# --- Revenue always equals the value (decision 2026-12-03) -----------------------------------------------------------
-
-
-def _line_row(ids, line_id: str, amount: float, **extra) -> dict:
-    return {"line_item_id": line_id, "description": "Line milestone", "revenue_type_id": str(ids["REVENUE_STREAM:One-time"]),
-            "fy_id": str(ids["fy"]), "period_type": "Month", "period": 2, "amount": amount, **extra}
-
-
-async def _total(client, opp_id: str) -> float:
-    return (await client.get(f"{URL}/{opp_id}/revenue")).json()["total"]
-
-
-async def test_new_line_raises_the_one_system_row(seller, seeded_db):
-    ids = seeded_db
-    opp = await create_opportunity(seller, ids)
-    first = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()[0]["id"]
+    first = (await _lines(seller, opp["id"]))[0]["id"]
+    url = f"{URL}/{opp['id']}/line-items"
     items = [{**line(ids, 100_000), "id": first}, line(ids, 20_000, sbu="INFRA", product="MAXIMO", description="Licences")]
-    assert (await seller.put(f"{URL}/{opp['id']}/line-items", json=items)).status_code == 200
-    rows = await _rows(seller, opp["id"])
-    assert [(r["line_number"], r["amount"], r["system_generated"]) for r in rows] == [(None, 120_000, True)]
-    assert await _total(seller, opp["id"]) == 120_000
+    assert (await seller.put(url, json=items)).status_code == 200
+    assert await _system(opp["id"]) == [(1, 100_000), (2, 20_000)]
 
-
-async def test_line_value_change_leaves_rows_that_still_fit(seller, seeded_db):
-    ids = seeded_db
-    opp = await create_opportunity(seller, ids, line_items=[line(ids, 60_000), line(ids, 40_000, sbu="INFRA", product="MAXIMO")])
-    lines = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()
-    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=_line_row(ids, lines[1]["id"], 40_000))).status_code == 201
-    by_line = {r["line_number"]: r["amount"] for r in await _rows(seller, opp["id"])}
-    assert by_line == {None: 60_000, 2: 40_000}
-
-    # Line 2 doubles and line 1 halves: line 2's row still fits, so it stays; the system row takes the rest.
-    items = [{**line(ids, 30_000), "id": lines[0]["id"]}, {**line(ids, 80_000, sbu="INFRA", product="MAXIMO"), "id": lines[1]["id"]}]
-    assert (await seller.put(f"{URL}/{opp['id']}/line-items", json=items)).status_code == 200
-    by_line = {r["line_number"]: r["amount"] for r in await _rows(seller, opp["id"])}
-    assert by_line == {None: 70_000, 2: 40_000} and await _total(seller, opp["id"]) == 110_000
+    second = (await _lines(seller, opp["id"]))[1]["id"]
+    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=_row(ids, second, 20_000))).status_code == 201
     # Line 2 below its row: the row is scaled down to the line's value.
-    items[1]["line_value"] = 25_000
-    assert (await seller.put(f"{URL}/{opp['id']}/line-items", json=items)).status_code == 200
-    by_line = {r["line_number"]: r["amount"] for r in await _rows(seller, opp["id"])}
-    assert by_line == {None: 30_000, 2: 25_000} and await _total(seller, opp["id"]) == 55_000
+    changed = [{**line(ids, 30_000), "id": first}, {**line(ids, 15_000, sbu="INFRA", product="MAXIMO"), "id": second}]
+    assert (await seller.put(url, json=changed)).status_code == 200
+    assert await _system(opp["id"]) == [(1, 30_000), (2, 0)] and (await _tab(seller, opp["id"]))["total"] == 15_000
+    # A removed line takes its rows with it.
+    assert (await seller.put(url, json=changed[:1])).status_code == 200
+    assert await _system(opp["id"]) == [(1, 30_000)] and (await _tab(seller, opp["id"]))["items"] == []
 
 
 async def test_dropped_line_stops_counting(seller, seeded_db):
     ids = seeded_db
-    opp = await create_opportunity(seller, ids, line_items=[line(ids, 60_000), line(ids, 40_000, sbu="INFRA", product="MAXIMO")])
-    lines = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()
-    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=_line_row(ids, lines[1]["id"], 25_000))).status_code == 201
+    opp = await create_opportunity(seller, ids, line_items=_two_lines(ids))
+    second = (await _lines(seller, opp["id"]))[1]["id"]
+    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=_row(ids, second, 25_000))).status_code == 201
     drop = {"reason_id": str(ids["LOSS_REASON:No budget"])}
-    assert (await seller.post(f"{URL}/{opp['id']}/line-items/{lines[1]['id']}/drop", json=drop)).status_code == 200
-    # The dropped line's row stays as history (not counted); the All row covers the 60,000 left.
-    by_line = {r["line_number"]: r["amount"] for r in await _rows(seller, opp["id"])}
-    assert by_line == {None: 60_000, 2: 25_000} and await _total(seller, opp["id"]) == 60_000
-    assert (await seller.post(f"{URL}/{opp['id']}/line-items/{lines[1]['id']}/restore")).status_code == 200
-    by_line = {r["line_number"]: r["amount"] for r in await _rows(seller, opp["id"])}
-    assert by_line == {None: 75_000, 2: 25_000} and await _total(seller, opp["id"]) == 100_000
+    assert (await seller.post(f"{URL}/{opp['id']}/line-items/{second}/drop", json=drop)).status_code == 200
+    tab = await _tab(seller, opp["id"])
+    assert (tab["total"], tab["auto_scheduled"]) == (0, 60_000)
+    assert (await seller.post(f"{URL}/{opp['id']}/line-items/{second}/restore")).status_code == 200
+    tab = await _tab(seller, opp["id"])
+    assert (tab["total"], tab["auto_scheduled"]) == (25_000, 75_000)
+    assert await _system(opp["id"]) == [(1, 60_000), (2, 15_000)]
 
 
 async def test_closed_won_revenue_equals_the_won_value(seller, seeded_db):
     ids = seeded_db
-    opp = await create_opportunity(seller, ids, line_items=[line(ids, 60_000), line(ids, 40_000, sbu="INFRA", product="MAXIMO")])
-    lines = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()
+    opp = await create_opportunity(seller, ids, line_items=_two_lines(ids))
+    first, second = await _lines(seller, opp["id"])
     resp = await move(seller, opp["id"], ids, "Closed Won", line_dispositions=[
-        {"line_id": lines[1]["id"], "disposition": "dropped", "drop_reason_id": str(ids["LOSS_REASON:No budget"])}])
+        {"line_id": second["id"], "disposition": "dropped", "drop_reason_id": str(ids["LOSS_REASON:No budget"])}])
     assert resp.status_code == 200, resp.text
-    assert resp.json()["estimated_value"] == 60_000 and await _total(seller, opp["id"]) == 60_000
-
-    # After Closed Won revenue can still be added; the system row gives way and the total stays the won value.
-    edit = {"description": "Phase 1", "revenue_type_id": str(ids["REVENUE_STREAM:One-time"]), "fy_id": str(ids["fy"]),
-            "period_type": "Quarter", "period": 1, "amount": 20_000}
-    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=edit)).status_code == 201
-    assert await _total(seller, opp["id"]) == 60_000
-    assert sorted((r["system_generated"], r["amount"]) for r in await _rows(seller, opp["id"])) == [(False, 20_000), (True, 40_000)]
+    assert resp.json()["estimated_value"] == 60_000 and (await _tab(seller, opp["id"]))["auto_scheduled"] == 60_000
+    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=_row(ids, first["id"], 20_000))).status_code == 201
+    tab = await _tab(seller, opp["id"])
+    assert (tab["total"], tab["auto_scheduled"]) == (20_000, 40_000)
 
 
 async def test_recognized_rows_are_never_moved(seller, seeded_db):
     ids = seeded_db
     opp = await create_opportunity(seller, ids)
-    line_id = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()[0]["id"]
-    booked = {**_line_row(ids, None, 30_000), "status": "Recognized"}
-    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=booked)).status_code == 201
+    line_id = (await _lines(seller, opp["id"]))[0]["id"]
+    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=_row(ids, line_id, 30_000))).status_code == 201
+    async with AsyncSessionLocal() as db:  # Recognized comes only from migrated data
+        await db.execute(update(OpportunityRevenueTerm).where(
+            OpportunityRevenueTerm.opportunity_id == UUID(opp["id"]),
+            OpportunityRevenueTerm.system_generated.is_(False)).values(status="Recognized"))
+        await db.commit()
     await seller.put(f"{URL}/{opp['id']}/line-items", json=[{**line(ids, 50_000), "id": line_id}])
-    amounts = {r["status"]: r["amount"] for r in await _rows(seller, opp["id"])}
-    assert amounts == {"Recognized": 30_000, "Projected": 20_000}
+    assert (await _tab(seller, opp["id"]))["total"] == 30_000 and await _system(opp["id"]) == [(1, 20_000)]
+
+
+async def test_status_follows_the_stage(seller, seeded_db):
+    ids = seeded_db
+    opp = await create_opportunity(seller, ids)
+    line_id = (await _lines(seller, opp["id"]))[0]["id"]
+    url = f"{URL}/{opp['id']}/revenue"
+    added = await seller.post(url, json=_row(ids, line_id, 30_000))
+    assert [r["status"] for r in added.json()["items"]] == ["Projected"]
+    await move(seller, opp["id"], ids, "Closed Won")
+    assert [r["status"] for r in (await _tab(seller, opp["id"]))["items"]] == ["Confirmed"]
+    assert [r.status for r in await _system_terms(opp["id"])] == ["Confirmed"]
+
+    # Migrated won rows still say Projected: the patch sets them.
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(OpportunityRevenueTerm).values(status="Projected"))
+        await db.commit()
+    async with AsyncSessionLocal() as db:
+        assert (await align_statuses(db, apply=True))["Confirmed"] == 2
+        await db.commit()
+    assert [r["status"] for r in (await _tab(seller, opp["id"]))["items"]] == ["Confirmed"]
+    async with AsyncSessionLocal() as db:
+        assert (await align_statuses(db, apply=False)) == {"Confirmed": 0, "Projected": 0}
 
 
 async def test_convert_creates_the_row(seller, seeded_db):
@@ -190,8 +224,17 @@ async def test_convert_creates_the_row(seller, seeded_db):
     lead = await create_lead(seller, ids, bant_need="Automate customer service")
     resp = await convert(seller, lead["id"], ids)
     assert resp.status_code == 200, resp.text
-    [row] = await _rows(seller, resp.json()["converted_opportunity_id"])
-    assert row["system_generated"] and row["amount"] == 100_000
+    assert await _system(resp.json()["converted_opportunity_id"]) == [(1, 100_000)]
+
+
+async def test_line_shares():
+    a, b, c = uuid4(), uuid4(), uuid4()
+    assert line_shares(100, {a: 60, b: 40}, {}) == {a: 60, b: 40}
+    assert line_shares(30, {a: 60, b: 40}, {a: 60, b: 10}) == {a: 0, b: 30}
+    # Value above what the lines hold (migrated data): by line value; lines worth nothing: the first line.
+    assert line_shares(50, {a: 0, b: 0}, {}) == {a: 50, b: 0}
+    assert line_shares(50, {a: 30, b: 20}, {a: 30, b: 20}) == {a: 30, b: 20}
+    assert sum(line_shares(100, {a: 1, b: 1, c: 1}, {}).values()) == 100
 
 
 async def test_recurring_is_retired(seller, seeded_db):
@@ -202,12 +245,13 @@ async def test_pipeline_counts_revenue_dates(seller, seeded_db):
     """A deal whose revenue spans two quarters adds each part to its own quarter; the drill lists it in both."""
     ids = seeded_db
     opp = await create_opportunity(seller, ids, provisional_value=100_000)
-    body = {"description": "Q1", "revenue_type_id": str(ids["REVENUE_STREAM:One-time"]), "fy_id": str(ids["fy"]),
-            "period_type": "Quarter", "period": 1, "amount": 30_000}
+    body = {"line_item_id": (await _lines(seller, opp["id"]))[0]["id"], "description": "Q1", "revenue_type_id": str(ids["REVENUE_STREAM:One-time"]), "revenue_date": fy_date(2),
+            "amount": 30_000}
     assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=body)).status_code == 201
-    body.update(description="Q3", period=3, amount=70_000)
+    body.update(description="Q3", revenue_date=fy_date(8), amount=70_000)
     assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=body)).status_code == 201
-    assert sorted(r["amount"] for r in await _rows(seller, opp["id"])) == [0, 30_000, 70_000]  # the system row stays at 0
+    assert sorted(r["amount"] for r in (await _tab(seller, opp["id"]))["items"]) == [30_000, 70_000]
+    assert await _system(opp["id"]) == [(1, 0)]
     dash = (await seller.get(f"{API}/dashboards/pipeline", params={"fy_id": str(ids["fy"])})).json()
     by_q = {q["label"].split()[0]: q for q in dash["quarters"]}
     assert by_q["Q1"]["pipeline"] + by_q["Q1"]["commit"] + by_q["Q1"]["best_case"] == 30_000
@@ -244,41 +288,56 @@ async def test_backfill_is_idempotent(seller, seeded_db):
     assert opp["code"] not in again and count == 1
 
 
-async def test_reconcile_script_fixes_existing_data(seller, seeded_db):
-    from scripts.reconcile_revenue import reconcile_all
+async def _make_all_row(opp_id: str, amount: float) -> None:
+    """Puts the opportunity back in the old shape: one All-lines system row, as on migrated data."""
+    async with AsyncSessionLocal() as db:
+        rows = list((await db.execute(select(OpportunityRevenueTerm).where(
+            OpportunityRevenueTerm.opportunity_id == UUID(opp_id)).order_by(OpportunityRevenueTerm.sr_no))).scalars())
+        keep = rows[0]
+        keep.line_item_id, keep.amount, keep.amount_usd = None, amount, amount
+        await db.execute(delete(OpportunityRevenueTerm).where(
+            OpportunityRevenueTerm.opportunity_id == UUID(opp_id), OpportunityRevenueTerm.id != keep.id))
+        await db.commit()
 
+
+async def test_patch_moves_all_rows_onto_lines(seller, seeded_db, tmp_path):
+    ids = seeded_db
+    opp = await create_opportunity(seller, ids, line_items=_two_lines(ids))
+    # A migrated deal whose value differs from its lines (they are worth nothing): the total must not move.
+    odd = await create_opportunity(seller, ids)
+    async with AsyncSessionLocal() as db:
+        row = (await db.execute(select(OpportunityLineItem).where(OpportunityLineItem.opportunity_id == UUID(odd["id"])))).scalar_one()
+        row.line_value = 0
+        (await db.get(Opportunity, UUID(odd["id"]))).estimated_value = 5_000
+        await db.commit()
+    await _make_all_row(opp["id"], 100_000)
+    await _make_all_row(odd["id"], 5_000)
+    backup = tmp_path / "old.csv"
+
+    async with AsyncSessionLocal() as db:
+        dry = await patch(db, apply=False)
+    assert (dry["all_rows"], dry["opportunities"], dry["line_rows"]) == (2, 2, 3)
+    assert await _system(opp["id"]) == [(None, 100_000)]
+    async with AsyncSessionLocal() as db:
+        await patch(db, apply=True, backup=str(backup))
+        await db.commit()
+    assert await _system(opp["id"]) == [(1, 60_000), (2, 40_000)] and await _system(odd["id"]) == [(1, 5_000)]
+    assert sum(float(r.amount_usd) for r in await _system_terms(opp["id"])) == 100_000
+    assert opp["code"] in backup.read_text(encoding="utf-8")
+    async with AsyncSessionLocal() as db:
+        assert (await patch(db, apply=True))["all_rows"] == 0
+
+
+async def test_reconcile_script_fixes_existing_data(seller, seeded_db):
     ids = seeded_db
     opp = await create_opportunity(seller, ids)
     bare = await unschedule(seller, await create_opportunity(seller, ids, provisional_value=40_000))
-    async with AsyncSessionLocal() as db:  # a legacy schedule above the value
-        row = (await db.execute(select(OpportunityRevenueTerm).where(
-            OpportunityRevenueTerm.opportunity_id == UUID(opp["id"])))).scalar_one()
-        row.amount = 130_000
-        await db.commit()
+    await _make_all_row(opp["id"], 130_000)  # an old All row above the value
     async with AsyncSessionLocal() as db:
         report, left = await reconcile_all(db, apply=True)
         await db.commit()
     assert {c for c, _, _ in report} >= {opp["code"], bare["code"]} and left == []
-    assert await _total(seller, opp["id"]) == 100_000 and await _total(seller, bare["id"]) == 40_000
-
-    # Old data with several system rows (one per line, one per gap) is folded into the one canonical row.
-    old = await create_opportunity(seller, ids, provisional_value=50_000)
-    line_id = (await seller.get(f"{URL}/{old['id']}/line-items")).json()[0]["id"]
-    async with AsyncSessionLocal() as db:
-        row = (await db.execute(select(OpportunityRevenueTerm).where(
-            OpportunityRevenueTerm.opportunity_id == UUID(old["id"])))).scalar_one()
-        row.amount, row.line_item_id, row.revenue_type_id = 30_000, UUID(line_id), ids["REVENUE_STREAM:One-time"]
-        db.add(OpportunityRevenueTerm(
-            id=uuid4(), opportunity_id=row.opportunity_id, line_item_id=None, sr_no=row.sr_no + 1, description="gap",
-            revenue_type_id=ids["REVENUE_STREAM:One-time"], period_type="Quarter", revenue_date=row.revenue_date,
-            amount=20_000, amount_usd=20_000, status="Projected", remarks=None, system_generated=True, auto_sync=True))
-        await db.commit()
-    async with AsyncSessionLocal() as db:
-        report, left = await reconcile_all(db, apply=True)
-        await db.commit()
-    assert old["code"] in {c for c, _, _ in report} and left == []
-    [merged] = await _rows(seller, old["id"])
-    assert (merged["line_number"], merged["amount"], merged["revenue_type"]) == (None, 50_000, "System Generated")
+    assert await _system(opp["id"]) == [(1, 100_000)] and await _system(bare["id"]) == [(1, 40_000)]
     async with AsyncSessionLocal() as db:
         again, _ = await reconcile_all(db, apply=False)
     assert not {opp["code"], bare["code"]} & {c for c, _, _ in again}

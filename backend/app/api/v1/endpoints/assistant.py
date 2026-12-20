@@ -37,11 +37,12 @@ from app.schemas.assistant import (
     RunIn,
 )
 from app.schemas.common import Page
-from app.schemas.enums import AssistantQuestionType, AssistantStatus
+from app.schemas.enums import AssistantChannel, AssistantQuestionType, AssistantStatus, Intent
 from app.services.assistant import engine
 from app.services.assistant.llm.anthropic import DEFAULT_BASE_URL as ANTHROPIC_URL
+from app.services.assistant.llm.base import AssistantError
 from app.services.assistant.llm.factory import output_mode
-from app.services.reference import get_settings
+from app.services.reference import REPORTING_CURRENCY, get_settings
 
 router = APIRouter(prefix="/assistant", tags=["Ask CRMpulse"])
 
@@ -67,7 +68,33 @@ async def assistant_status(user: User = Depends(get_current_user), db: AsyncSess
 @router.post("/ask", response_model=AssistantAnswer, dependencies=_ASK)
 async def ask(body: AskIn, scope: Scope = Depends(get_scope), user: User = Depends(get_current_user),
               signed_in: User = Depends(get_signed_in_user), db: AsyncSession = Depends(get_db)):
+    if settings.agents_enabled and scope.can("agent.capture"):
+        if draft := await _captured(db, scope, user, signed_in, body.question):
+            return draft
     return await engine.ask(db, scope, signed_in, user, body.question, body.channel)
+
+
+async def _captured(db: AsyncSession, scope: Scope, user: User, signed_in: User, text: str) -> AssistantAnswer | None:
+    """The same box takes "log a call with ABC Bank": intake decides, and a capture request becomes a draft."""
+    from app.services.agents import intake
+    from app.services.agents.capture import service as capture
+    from app.services.agents.runtime import Users
+
+    if not text.strip() or not await capture.is_on(db):
+        return None
+    users = Users(signed_in.id, user.id)
+    text = capture.check_text(text)
+    try:
+        if await intake.classify(db, users, text) != Intent.CAPTURE:
+            return None
+    except AssistantError:
+        return None  # no model: asking the question reports it
+    capture.check_rate(user.id)
+    row = await capture.start(db, users, AssistantChannel.WEB)
+    await capture.handle_message(db, scope, user, users, row, text)
+    return AssistantAnswer(query_id=row.id, status=AssistantStatus.CAPTURE, question=text, question_type=None, title=None,
+                           summary=None, capture=capture.read(row), reporting_currency=REPORTING_CURRENCY,
+                           generated_at=datetime.now(UTC))
 
 
 @router.post("/run", response_model=AssistantAnswer, dependencies=_ASK)
@@ -157,6 +184,7 @@ async def admin_queries(
     page: PaginationParams = Depends(pagination_params),
     status_: AssistantStatus | None = Query(default=None, alias="status"),
     question_type: AssistantQuestionType | None = Query(default=None),
+    channel: AssistantChannel | None = Query(default=None),
     user_id: UUID | None = Query(default=None),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None, description="Inclusive."),
@@ -164,7 +192,8 @@ async def admin_queries(
 ):
     return await crud.list_queries(
         db, skip=page.skip, limit=page.limit, status=status_.value if status_ else None,
-        question_type=question_type.value if question_type else None, user_id=user_id,
+        question_type=question_type.value if question_type else None,
+        channel=channel.value if channel else None, user_id=user_id,
         date_from=datetime.combine(date_from, time.min, UTC) if date_from else None,
         date_to=datetime.combine(date_to + timedelta(days=1), time.min, UTC) if date_to else None,
     )

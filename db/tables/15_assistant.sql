@@ -4,9 +4,9 @@ CREATE TABLE IF NOT EXISTS assistant_queries (
     id                UUID PRIMARY KEY,
     signed_in_user_id UUID NOT NULL REFERENCES users(id),
     acting_user_id    UUID NOT NULL REFERENCES users(id),  -- differs under Work as; the answer used this user's scope
-    channel           TEXT NOT NULL,            -- AssistantChannel: web | email
+    channel           TEXT NOT NULL,            -- AssistantChannel: web | email | mcp | agent
     question          TEXT,                     -- NULL when AI_LOG_QUESTIONS=false
-    question_type     TEXT,                     -- AssistantQuestionType; NULL when it failed before routing
+    question_type     TEXT,                     -- AssistantQuestionType (channel mcp: the tool name; agent: AgentCall); NULL when it failed before routing
     params            JSONB,                    -- the validated LLM params (words)
     resolved          JSONB,                    -- resolved filters (ids + labels)
     status            TEXT NOT NULL,            -- AssistantStatus: answered | clarify | unsupported | no_access | no_data | failed

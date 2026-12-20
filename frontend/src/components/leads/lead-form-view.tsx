@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 
+import { WithDraft, draftContacts, fillForm, type DraftPrefill, type DraftRef } from "@/components/agents/draft-prefill";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { FlowSelect } from "@/components/sales/flow-select";
 import { EmptyState } from "@/components/forms/empty-state";
@@ -133,7 +134,7 @@ function toPayload(d: Draft): LeadPayload {
 }
 
 /** /leads/new and /leads/<id>/edit. */
-export function LeadFormView({ id, accountId, accountName }: { id?: string; accountId?: string; accountName?: string }) {
+export function LeadFormView({ id, accountId, accountName, draft }: { id?: string; accountId?: string; accountName?: string; draft?: DraftRef }) {
   const config = useConfig();
   const structure = useSalesStructure();
   const lead = useLead(id ?? "", !!id);
@@ -150,7 +151,12 @@ export function LeadFormView({ id, accountId, accountName }: { id?: string; acco
       </PageShell>
     );
   }
-  return <LeadForm cfg={config.data} structure={structure.data} lead={lead.data ?? null} preset={{ account_id: accountId, account_name: accountName }} />;
+  const [cfg, sales] = [config.data, structure.data];
+  return (
+    <WithDraft source={draft}>
+      {(prefill) => <LeadForm cfg={cfg} structure={sales} lead={lead.data ?? null} preset={{ account_id: accountId, account_name: accountName }} prefill={prefill} />}
+    </WithDraft>
+  );
 }
 
 /** A numbered form card (shared FormSection) with the two-column field grid. */
@@ -241,12 +247,14 @@ export function LeadForm({
   lead,
   preset,
   section,
+  prefill,
 }: {
   cfg: ConfigBundle;
   structure: SalesStructure;
   lead: Lead | null;
   preset: { account_id?: string; account_name?: string };
   section?: LeadSectionMode; // inline: only this Overview card's fields
+  prefill?: DraftPrefill; // New: from an assistant draft
 }) {
   const editing = !!lead;
   const router = useRouter();
@@ -255,9 +263,9 @@ export function LeadForm({
   const create = useCreateLead();
   const update = useUpdateLead();
   const original = React.useMemo(() => initial(lead, cfg, user?.id, preset), [lead?.id, lead?.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps -- the saved record is the baseline for this visit
-  const [d, setD] = React.useState<Draft>(original);
+  const [d, setD] = React.useState<Draft>(() => fillForm(original, prefill?.values));
   // New only: the stage flow, the default one unless picked (decision 2026-12-11); an edit shows the record's.
-  const [flowId, setFlowId] = React.useState<string | null>(() => (lead ? flowOf(cfg, "Lead", lead.flow_id) : defaultFlowId(cfg, "Lead")));
+  const [flowId, setFlowId] = React.useState<string | null>(() => (lead ? flowOf(cfg, "Lead", lead.flow_id) : ((prefill?.values.flow_id as string | undefined) ?? defaultFlowId(cfg, "Lead"))));
   const [ownerReason, setOwnerReason] = React.useState("");
   const [ownerFrom, setOwnerFrom] = React.useState("");
   const [errors, setErrors] = React.useState<Record<string, string>>({});
@@ -271,7 +279,7 @@ export function LeadForm({
   const account = useAccount(d.account_id && d.account_id !== lead?.account_id ? d.account_id : "");
   const accountName = !d.account_id ? "" : d.account_id === lead?.account_id ? lead.account_name : (account.data?.name ?? preset.account_name ?? "");
   // New: the currency follows the account's until one is picked.
-  const [currencyPicked, setCurrencyPicked] = React.useState(!!lead);
+  const [currencyPicked, setCurrencyPicked] = React.useState(!!lead || !!prefill?.values.currency);
   const currency = currencyPicked ? d.currency : account.data?.currency || d.currency;
   // A saved lead keeps its rate; a new lead or a changed currency takes the Administrator's.
   const rate = lead && currency === lead.currency ? lead.exchange_rate : currency === REPORTING_CURRENCY ? 1 : (cfg.currencies.find((c) => c.code === currency)?.rate_to_usd ?? 1);
@@ -328,8 +336,9 @@ export function LeadForm({
         },
       );
     } else {
-      create.mutate({ ...payload, flow_id: flowId }, {
+      create.mutate({ ...payload, flow_id: flowId, ...draftContacts(prefill) }, {
         onSuccess: (saved) => {
+          prefill?.onSaved(saved.id);
           banner.showSuccess(`${saved.code} created.`);
           router.push(`/leads/${saved.id}`);
         },

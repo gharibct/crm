@@ -26,8 +26,10 @@ import { opportunityActionReasons, type ActionReasons } from "./opportunity-acti
 import { OpportunityBuyingCommittee } from "./opportunity-buying-committee";
 import { OpportunityOverview } from "./opportunity-overview";
 import { OpportunitySidePanel } from "./opportunity-side-panel";
+import { OpportunityChangeHistory } from "./opportunity-change-history";
 import { OpportunityStageHistory } from "./opportunity-stage-history";
 import { OpportunityTasks } from "./opportunity-tasks";
+import { useReviewPrefill, type ReviewRef } from "@/components/agents/review-apply";
 import { LifecycleDialog, type LifecycleAction } from "./lifecycle-dialogs";
 import { RevenueTab } from "./opportunity-delivery-tabs";
 import { RecordBackBar, TitleStatus } from "./record-parts";
@@ -44,14 +46,39 @@ type Tab = "overview" | "revenue" | "contacts" | "activities" | "tasks" | "histo
 // Sale Items tab hidden (user decision 2026-12-03, not needed for now); SaleItemsTab and its API stay for later.
 const TABS: Tab[] = ["overview", "revenue", "contacts", "activities", "tasks", "history", "files"];
 
-export function OpportunityDetailView({ id, initialTab, initialAction }: { id: string; initialTab?: string; initialAction?: string }) {
+export function OpportunityDetailView({
+  id,
+  initialTab,
+  initialAction,
+  initialStage,
+  source,
+}: {
+  id: string;
+  initialTab?: string;
+  initialAction?: string;
+  initialStage?: string;
+  source?: ReviewRef; // the stage comes from a weekly review suggestion
+}) {
   const query = useOpportunity(id);
   if (query.isLoading) return <ScreenState><LoadingState /></ScreenState>;
   if (query.isError || !query.data) return <ScreenState><QueryErrorState error={query.error} onRetry={() => query.refetch()} /></ScreenState>;
-  return <Detail si={query.data} initialTab={TABS.find((t) => t === initialTab)} openChangeStage={initialAction === "change-stage"} />;
+  return <Detail si={query.data} initialTab={TABS.find((t) => t === initialTab)} openChangeStage={initialAction === "change-stage"} initialStage={initialStage} source={source} />;
 }
 
-function Detail({ si, initialTab, openChangeStage = false }: { si: Opportunity; initialTab?: Tab; openChangeStage?: boolean }) {
+function Detail({
+  si,
+  initialTab,
+  openChangeStage = false,
+  initialStage,
+  source,
+}: {
+  si: Opportunity;
+  initialTab?: Tab;
+  openChangeStage?: boolean;
+  initialStage?: string;
+  source?: ReviewRef;
+}) {
+  const fromReview = useReviewPrefill(source);
   const router = useRouter();
   // ?tab=<id> opens a tab directly; an unknown one (e.g. an old ?tab=lines link) opens Overview.
   const [tab, setTab] = React.useState<Tab>(initialTab ?? "overview");
@@ -60,7 +87,7 @@ function Detail({ si, initialTab, openChangeStage = false }: { si: Opportunity; 
   const logReason = reasons.addWork ?? (si.account_status === "Approved" ? null : "Activities can be logged only on Approved accounts.");
   // ?action=change-stage (the Edit page's Change stage link) opens the dialog when allowed.
   const [action, setAction] = React.useState<LifecycleAction | null>(openChangeStage && reasons.changeStage === null ? "transition" : null);
-  const [presetStage, setPresetStage] = React.useState<string | undefined>();
+  const [presetStage, setPresetStage] = React.useState<string | undefined>(initialStage);
 
   const open = (a: LifecycleAction, stageId?: string) => {
     setPresetStage(stageId);
@@ -135,6 +162,7 @@ function Detail({ si, initialTab, openChangeStage = false }: { si: Opportunity; 
                 filter={{ opportunity_id: si.id }}
                 preset={{ context_type: "opportunity", opportunity_id: si.id, record_label: `${si.code} · ${si.name}` }}
                 logReason={logReason}
+                capture={{ context: { opportunity_code: si.code }, label: `${si.code} · ${si.name}` }}
                 description="Calls, emails, meetings and notes on this opportunity"
               />
             ) : null}
@@ -143,6 +171,7 @@ function Detail({ si, initialTab, openChangeStage = false }: { si: Opportunity; 
               <div className="flex flex-col gap-5">
                 <OwnershipHistory entityType="opportunity" entityId={si.id} />
                 <OpportunityStageHistory id={si.id} />
+                <OpportunityChangeHistory id={si.id} currency={si.currency} />
               </div>
             ) : null}
             {tab === "files" ? (
@@ -171,7 +200,13 @@ function Detail({ si, initialTab, openChangeStage = false }: { si: Opportunity; 
         preset={{ opportunity_id: si.id, opportunity_label: `${si.code} · ${si.name}`, account_id: si.account_id, account_name: si.account_name }}
         onClose={() => setOrdering(false)}
       />
-      <LifecycleDialog si={si} action={action} presetStage={presetStage} onClose={() => setAction(null)} onSplit={(created) => router.push(`/opportunities/${created.id}`)} />
+      <LifecycleDialog
+        si={si}
+        action={action}
+        presetStage={presetStage}
+        onMoved={(stage) => (stage === initialStage ? fromReview?.onSaved(si.id) : undefined)}
+        onClose={() => setAction(null)}
+        onSplit={(created) => router.push(`/opportunities/${created.id}`)} />
     </main>
   );
 }

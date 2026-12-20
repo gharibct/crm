@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { WithDraft, type DraftRef } from "@/components/agents/draft-prefill";
 import { EmptyState } from "@/components/forms/empty-state";
 import { LoadingState, PageShell, ScreenState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
@@ -14,7 +15,7 @@ import { ContactPageForm, type ContactPreset } from "./contact-page-form";
 // /contacts/new and /contacts/[id]/edit: the full-page contact form (as the account New / Edit pages).
 
 /** /contacts/new: sales roles add contacts to accounts they can edit (the API enforces it). */
-export function NewContactView({ preset }: { preset?: ContactPreset }) {
+export function NewContactView({ preset, draft }: { preset?: ContactPreset; draft?: DraftRef }) {
   const config = useConfig();
   const canCreate = useCan("contact.create");
   if (config.isLoading) return <ScreenState><LoadingState /></ScreenState>;
@@ -26,7 +27,7 @@ export function NewContactView({ preset }: { preset?: ContactPreset }) {
       </PageShell>
     );
   }
-  return <ContactPageForm contact={null} preset={preset} />;
+  return <WithDraft source={draft}>{(prefill) => <ContactPageForm contact={null} preset={preset} prefill={prefill} />}</WithDraft>;
 }
 
 /** /contacts/[id]/edit: the form in edit mode; a contact the user can't edit shows why instead. */

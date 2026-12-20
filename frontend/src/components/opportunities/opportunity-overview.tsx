@@ -3,13 +3,16 @@
 import * as React from "react";
 import Link from "next/link";
 
+import { Lock, Plus } from "lucide-react";
+
 import { EmptyState } from "@/components/forms/empty-state";
+import { GatedButton } from "@/components/forms/gated-button";
 import { SectionEditButton, useSectionEdit, type SectionEdit } from "@/components/forms/section-edit";
 import { SortTh, TD } from "@/components/shared/glass-kit";
 import { LoadingState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
 import { useConfig } from "@/lib/api/config";
-import { useLineItems, useRestoreLine, type Opportunity } from "@/lib/api/opportunities";
+import { useLineItems, useRestoreLine, useRevenue, type Opportunity } from "@/lib/api/opportunities";
 import { classificationValueName, isLineLevel, useSalesStructure } from "@/lib/api/sales-structure";
 import { formatDayMonYear } from "@/lib/format-date";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
@@ -18,8 +21,9 @@ import { ApiError } from "@/lib/api/client";
 import { usePageBanner } from "@/stores/page-banner";
 import { DropLineDialog } from "./drop-line-dialog";
 import { opportunityActionReasons } from "./opportunity-actions";
-import { LinesTable } from "./line-items-editor";
+import { LineCommitDrawer, LinesTable, lineDraftFrom } from "./line-items-editor";
 import { OpportunityPageForm, type OpportunitySection } from "./opportunity-page-form";
+import { RevenuePlanDrawer } from "./revenue-plan-drawer";
 import { FormSection } from "./record-parts";
 
 // Overview tab of the opportunity record: everything captured on the New page, in the New page's order
@@ -66,7 +70,8 @@ export function OpportunityOverview({ si }: { si: Opportunity }) {
         const n = i + 1;
         if (sections.editing === key) return <SectionEditor key={key} si={si} section={key} n={n} title={title} onDone={sections.done} />;
         const Card = cards[key];
-        const edit: SectionEdit = {
+        // Opportunity Lines: no card pencil; each line is edited in the card itself (user decision 2026-12-17).
+        const edit: SectionEdit | undefined = key === "lines" ? undefined : {
           label: `Edit ${title}`,
           reason: editReason ?? sections.blocked(key) ?? (inactive && !INACTIVE_EDITABLE.has(key) ? inactive : null),
           onEdit: () => sections.start(key),
@@ -194,21 +199,37 @@ function SavedLines({ si }: { si: Opportunity }) {
   const banner = usePageBanner();
   const restore = useRestoreLine();
   const [dropping, setDropping] = React.useState<string | null>(null);
-  const activeCount = (lines.data ?? []).filter((l) => l.status !== "Dropped").length;
+  const revenue = useRevenue(si.id);
+  const [allocating, setAllocating] = React.useState<string | null>(null);
+  // Lines are edited here, each in its own drawer that saves at once with the revenue it moves; the card has no pencil
+  // (user decision 2026-12-17).
+  const [editing, setEditing] = React.useState<number | "new" | null>(null);
+  const active = (lines.data ?? []).filter((l) => l.status !== "Dropped");
+  const activeCount = active.length;
   const dropReason = opportunityActionReasons(si).lineItems;
+  const editReason =
+    opportunityActionReasons(si).edit ??
+    (si.account_status === "Inactive" ? "The account is Inactive: only description, qualification remarks and contributors can change." : null);
   if (lines.isLoading) return <LoadingState />;
   if (lines.isError) return <QueryErrorState error={lines.error} onRetry={() => lines.refetch()} />;
-  if (!lines.data?.length) return <EmptyState>No lines yet.</EmptyState>;
+  const drafts = active.map(lineDraftFrom);
+  const editingLine = typeof editing === "number" ? active[editing] : undefined;
   return (
     <>
+    {lines.data?.length ? (
     <LinesTable
       rows={lines.data.map((l) => ({
         key: l.id, number: l.line_number, type: l.item_type, sbu: l.sbu, sold: l.item_type === "Product" ? l.product : l.offering,
         description: l.description, value: l.line_value, usd: l.line_value_usd, dropped: l.status === "Dropped" ? { reason: l.drop_reason } : null,
+        revenue: { system: l.system_total },
       }))}
       currency={si.currency}
       header={{ value: si.estimated_value, usd: si.estimated_value_usd }}
+      editReason={editReason}
+      onEdit={(id) => setEditing(active.findIndex((l) => l.id === id))}
       dropReason={dropReason}
+      onAllocate={setAllocating}
+      allocateReason={revenue.data ? opportunityActionReasons(si).delivery : "Revenue is still loading."}
       onDrop={(id) =>
         activeCount <= 1
           ? banner.showError("An opportunity needs at least one active line. To drop everything, close it as Closed Lost.")
@@ -224,10 +245,32 @@ function SavedLines({ si }: { si: Opportunity }) {
         )
       }
     />
+    ) : (
+      <EmptyState>No lines yet.</EmptyState>
+    )}
+    <div className="mt-3 px-5 sm:px-6">
+      <GatedButton type="button" reason={editReason} onClick={() => setEditing("new")}>
+        {editReason ? <Lock className="size-3.5" /> : <Plus className="size-3.5" />} Add Opportunity Line
+      </GatedButton>
+    </div>
+    {editing !== null ? (
+      <LineCommitDrawer
+        si={si}
+        rows={drafts}
+        index={editing}
+        currency={si.currency}
+        rate={si.exchange_rate}
+        was={editingLine}
+        onClose={() => setEditing(null)}
+      />
+    ) : null}
+    {allocating && revenue.data ? (
+      <RevenuePlanDrawer si={si} lines={active} rows={revenue.data.items} fixedLineId={allocating} onClose={() => setAllocating(null)} />
+    ) : null}
     <DropLineDialog
       oppId={si.id}
       lineId={dropping}
-      lineLabel={`Line ${lines.data.find((l) => l.id === dropping)?.line_number ?? ""}`}
+      lineLabel={`Line ${lines.data?.find((l) => l.id === dropping)?.line_number ?? ""}`}
       onClose={() => setDropping(null)}
     />
     </>

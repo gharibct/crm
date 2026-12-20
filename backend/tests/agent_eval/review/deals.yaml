@@ -1,0 +1,51 @@
+# Weekly review eval: open deals as the review sees them, with the risk a sales manager would give. `high: true` = it
+# will not close as forecast. {+30} = the date in 30 days. Fields left out are empty (see DEFAULTS in scripts/agent_eval.py).
+# All companies and people are made up. The measure is precision / recall of the high-risk flag.
+
+- high: true
+  facts: {name: Budget gone, stage: Commercial Negotiation, funnel: L1, probability: 75, stage_default_probability: 75, value_usd: 400000, expected_close_date: "{+14}", days_in_stage: 40, next_step: Wait for the PO}
+  activities: [{date: "{-6}", type: Phone Call, subject: Budget, notes: "CFO says the budget for this year was cancelled. They will look at it again next financial year."}]
+- high: true
+  facts: {name: Sponsor left, stage: Contract Finalization, funnel: L1, probability: 90, stage_default_probability: 90, value_usd: 650000, expected_close_date: "{+10}", days_in_stage: 55, next_step: Get the contract signed}
+  activities: [{date: "{-20}", type: Phone Call, subject: Contract, notes: "Our sponsor has left the company. Nobody there knows who signs now."}]
+- high: true
+  facts: {name: Always next month, stage: Proposal Submission, funnel: L2, probability: 60, stage_default_probability: 60, value_usd: 300000, expected_close_date: "{+20}", close_date_moves: 5, days_in_stage: 190, next_step: Follow up, attention_flags: [stale_stage]}
+  activities: [{date: "{-75}", type: Email, subject: Reminder, notes: "No answer to the last three mails."}]
+- high: true
+  facts: {name: Silent customer, stage: Commercial Negotiation, funnel: L1, probability: 85, stage_default_probability: 75, value_usd: 220000, expected_close_date: "{+7}", days_in_stage: 120, attention_flags: [no_next_step, stale_stage]}
+- high: true
+  facts: {name: Competitor chosen, stage: Proposal Submission, funnel: L2, probability: 60, stage_default_probability: 60, value_usd: 180000, expected_close_date: "{+30}", days_in_stage: 30, next_step: Negotiate}
+  activities: [{date: "{-3}", type: Virtual Meeting, subject: Feedback, notes: "They prefer the other vendor and will inform us formally next week."}]
+- high: true
+  facts: {name: Date already passed, stage: Contract Finalization, funnel: L1, probability: 90, stage_default_probability: 90, value_usd: 510000, expected_close_date: "{-25}", close_date_moves: 3, days_in_stage: 80, next_step: Signature, attention_flags: [past_close]}
+  activities: [{date: "{-50}", type: Phone Call, subject: Legal, notes: "Legal has not started the review."}]
+- high: true
+  facts: {name: Tender later, stage: Proposal Preparation, funnel: L2, probability: 70, stage_default_probability: 50, value_usd: 900000, expected_close_date: "{+21}", days_in_stage: 12, next_step: Submit the bid}
+  activities: [{date: "{-2}", type: Phone Call, subject: Tender, notes: "The tender is published only in four months, evaluation takes another two."}]
+- high: true
+  facts: {name: Project stopped, stage: Commercial Negotiation, funnel: L1, probability: 75, stage_default_probability: 75, value_usd: 260000, expected_close_date: "{+25}", days_in_stage: 35, next_step: Send the final price, qualification_remarks: "Customer froze all IT projects after the merger."}
+  activities: [{date: "{-9}", type: Email, subject: Freeze, notes: "All projects are frozen until the merger is done, no date known."}]
+
+- high: false
+  facts: {name: Signing booked, stage: Contract Finalization, funnel: L1, probability: 90, stage_default_probability: 90, value_usd: 480000, expected_close_date: "{+12}", days_in_stage: 9, next_step: Signing meeting with the CEO, next_follow_up_date: "{+8}"}
+  activities: [{date: "{-1}", type: Virtual Meeting, subject: Contract, notes: "Legal approved the final contract. Signing meeting is fixed."}]
+- high: false
+  facts: {name: On track, stage: Commercial Negotiation, funnel: L1, probability: 75, stage_default_probability: 75, value_usd: 350000, expected_close_date: "{+40}", days_in_stage: 14, next_step: Agree the payment terms, next_follow_up_date: "{+5}"}
+  activities: [{date: "{-4}", type: Customer / Prospect Visit, subject: Price, notes: "Price accepted. Only the payment terms are open."}]
+- high: false
+  facts: {name: Fresh proposal, stage: Proposal Submission, funnel: L2, probability: 60, stage_default_probability: 60, value_usd: 200000, expected_close_date: "{+75}", days_in_stage: 6, next_step: Presentation to the committee, next_follow_up_date: "{+9}"}
+  activities: [{date: "{-6}", type: Email, subject: Proposal sent, notes: "Committee meets in ten days and expects our presentation."}]
+- high: false
+  facts: {name: Early but fine, stage: Solution Development, funnel: L3, probability: 35, stage_default_probability: 35, value_usd: 150000, expected_close_date: "{+150}", days_in_stage: 20, next_step: Workshop, next_follow_up_date: "{+6}"}
+  activities: [{date: "{-5}", type: Virtual Meeting, subject: Scope, notes: "Scope agreed, workshop next week."}]
+- high: false
+  facts: {name: One small move, stage: Proposal Submission, funnel: L2, probability: 60, stage_default_probability: 60, value_usd: 270000, expected_close_date: "{+50}", close_date_moves: 1, days_in_stage: 25, next_step: Q and A session, next_follow_up_date: "{+3}"}
+  activities: [{date: "{-7}", type: Phone Call, subject: Questions, notes: "Two open questions, otherwise positive. Budget is approved."}]
+- high: false
+  facts: {name: Just qualified, stage: Opportunity Identification, funnel: L3, probability: 20, stage_default_probability: 20, value_usd: 90000, expected_close_date: "{+180}", days_in_stage: 4, next_step: First meeting, next_follow_up_date: "{+7}"}
+- high: false
+  facts: {name: Needs a date only, stage: Proposal Preparation, funnel: L2, probability: 50, stage_default_probability: 50, value_usd: 130000, expected_close_date: "{+90}", days_in_stage: 18, next_step: Finish the proposal}
+  activities: [{date: "{-8}", type: Virtual Meeting, subject: Requirements, notes: "Requirements are clear. Proposal due in three weeks."}]
+- high: false
+  facts: {name: PO in preparation, stage: Contract Finalization, funnel: L1, probability: 90, stage_default_probability: 90, value_usd: 310000, expected_close_date: "{+6}", days_in_stage: 12, next_step: Receive the PO, next_follow_up_date: "{+4}"}
+  activities: [{date: "{-2}", type: Email, subject: PO, notes: "Procurement confirmed that the PO is being issued this week."}]

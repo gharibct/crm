@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.enums import AgeingBucket, FunnelCode, LineDisposition, OriginType, StageType
-from app.schemas.sales import NAME, ContributorIn, ContributorRead, LineItemIn, SalesContactIn
+from app.schemas.sales import NAME, ContributorIn, ContributorRead, LineItemIn, RevenueAdjustIn, SalesContactIn
 
 
 class _OpportunityFields(BaseModel):
@@ -65,6 +65,11 @@ class OpportunityUpdate(_OpportunityFields):
     owner_change_reason: str | None = Field(default=None, max_length=500)
     # The day the new owner takes over (default today; services/ownership.py).
     owner_effective_date: date | None = None
+    # The revenue rows as confirmed in the Revenue impact step (decision 2026-12-17), with the stamp of that preview.
+    revenue_rows: list[RevenueAdjustIn] | None = None
+    revenue_stamp: str | None = None
+    # Why the expected close date or a line's value changed (decision 2026-12-18): mandatory from a screen.
+    change_reason: str | None = Field(default=None, max_length=500)
 
 
 class LineDispositionIn(BaseModel):
@@ -113,6 +118,11 @@ class TransitionRequest(BaseModel):
     # Closed Won only: a disposition per line, and the new opportunity for the lines still in hunt.
     line_dispositions: list[LineDispositionIn] = []
     carry_over: CarryOver | None = None
+    # A new expected close date moves the projected revenue (decision 2026-12-17): the rows as confirmed.
+    revenue_rows: list[RevenueAdjustIn] | None = None
+    revenue_stamp: str | None = None
+    # Why the expected close date changed on a move to an open stage (decision 2026-12-18).
+    change_reason: str | None = Field(default=None, max_length=500)
 
 
 class HoldRequest(BaseModel):
@@ -258,3 +268,17 @@ class OpportunityJourneyRead(BaseModel):
     by_funnel: list[FunnelDuration] = []
     longest_stage: str = ""
     longest_days: int | None = None
+
+
+class OpportunityChangeRead(BaseModel):
+    """One change of the expected close date (`expected_close_date`, ISO dates) or of a line's value (`line_value`,
+    amounts in the opportunity's currency) with who, when and why."""
+
+    id: UUID
+    field: str
+    line_number: int | None = None
+    old_value: str | None = None
+    new_value: str | None = None
+    reason: str | None = None
+    changed_by_name: str = ""
+    changed_at: datetime

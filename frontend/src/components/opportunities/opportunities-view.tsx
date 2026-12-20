@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Download, Plus } from "lucide-react";
 
 import { SegmentFilter } from "@/components/forms/filter-toolbar";
+import { CreateFromTextButton } from "@/components/agents/create-from-text";
 import { GatedButton } from "@/components/forms/gated-button";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { Def, Empty, Pager, ZoneHead } from "@/components/shared/glass-kit";
@@ -121,6 +122,7 @@ export function OpportunitiesView() {
               <Button variant="outline" onClick={exportXlsx} disabled={!list.data?.total}>
                 <Download className="size-4" /> Export to Excel
               </Button>
+              <CreateFromTextButton />
               <GatedButton reason={canCreate ? null : "Your role doesn't create Opportunities."} onClick={() => router.push("/opportunities/new")}>
                 <Plus className="size-4" /> New opportunity
               </GatedButton>

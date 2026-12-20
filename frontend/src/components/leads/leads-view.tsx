@@ -7,6 +7,7 @@ import { Download, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { FilterToolbar, SearchFilter, SegmentFilter, SelectFilter } from "@/components/forms/filter-toolbar";
+import { CreateFromTextButton } from "@/components/agents/create-from-text";
 import { GatedButton } from "@/components/forms/gated-button";
 import { StatusBadge } from "@/components/forms/status-badge";
 import { Def, Empty, Pager, Person, PillTabs, ROW, SortTh, TD, plural } from "@/components/shared/glass-kit";
@@ -103,6 +104,7 @@ export function LeadsView() {
           <Button variant="outline" size="lg" onClick={download}>
             <Download className="size-4" /> Export
           </Button>
+          <CreateFromTextButton />
           <GatedButton size="lg" reason={canCreate ? null : "Your role doesn't create leads."} onClick={() => router.push("/leads/new")}>
             <Plus className="size-4" /> New lead
           </GatedButton>

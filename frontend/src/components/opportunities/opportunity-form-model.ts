@@ -1,7 +1,8 @@
 import { requiredFields, stageById, type ConfigBundle, type MainStatus } from "@/lib/api/config";
-import type { Contributor, LineItem, Opportunity, OpportunityPayload } from "@/lib/api/opportunities";
+import { fillForm } from "@/components/agents/draft-prefill";
+import type { Contributor, LineItem, LineItemInput, Opportunity, OpportunityPayload } from "@/lib/api/opportunities";
 import type { Classification } from "@/lib/api/sales-structure";
-import { lineDraftFrom, lineDraftProblem, lineDraftUsd, lineDraftValue, toLineInput, type LineDraft } from "./line-items-editor";
+import { lineDraftFrom, lineDraftFromInput, lineDraftProblem, lineDraftUsd, lineDraftValue, toLineInput, type LineDraft } from "./line-items-editor";
 
 // Shared by the New Opportunity page and the Edit drawer: the draft, the
 // required-field rules and the payload. The rules mirror the API (decision
@@ -87,6 +88,17 @@ export function initialDraft(
     // New: starts empty (Add Opportunity Line opens the popup). Edit: the saved lines, saved again with the form.
     lines: savedLines.map(lineDraftFrom),
   };
+}
+
+/** New, from an assistant draft: its values, its lines, and the probability of its stage. */
+export function draftFromCapture(d: Draft, values: Record<string, unknown> | undefined, cfg: ConfigBundle): Draft {
+  if (!values) return d;
+  const out = fillForm(d, values);
+  if (values.probability === undefined || values.probability === null) out.probability = String(stageById(cfg, out.sub_stage_id)?.probability ?? d.probability);
+  const lines = (values.line_items as Partial<LineItemInput>[] | undefined) ?? [];
+  // A line with nothing sold and no value yet is not worth a row.
+  out.lines = lines.filter((l) => l.sbu_value_id || l.offering_value_id || l.product_value_id || l.line_value).map(lineDraftFromInput);
+  return out;
 }
 
 /** L3 (early identification, decision 2026-11-29): only the essentials are asked for. The Need is not required,

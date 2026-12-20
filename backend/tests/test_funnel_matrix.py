@@ -82,7 +82,7 @@ async def test_period_grains_and_no_date(seller, seeded_db):
 async def test_one_year_versus_all_years(seller, seeded_db):
     old = await create_opportunity(seller, seeded_db, provisional_value=7_000, expected_close_date=_today().isoformat())
     # The untouched system row follows the expected close date into 2001.
-    resp = await seller.patch(f"{OPPS}/{old['id']}", json={"expected_close_date": date(2001, 5, 5).isoformat()})
+    resp = await seller.patch(f"{OPPS}/{old['id']}", json={"expected_close_date": date(2001, 5, 5).isoformat(), "change_reason": "Test"})
     assert resp.status_code == 200, resp.text
     await create_opportunity(seller, seeded_db, provisional_value=1_000, expected_close_date=_today().isoformat())
     this_year = (await seller.get(URL)).json()

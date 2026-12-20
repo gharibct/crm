@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, Lock, Send } from "lucide-react";
 
+import { fillForm, type DraftPrefill } from "@/components/agents/draft-prefill";
 import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { ChoiceChips } from "@/components/forms/choice-chips";
@@ -120,11 +121,13 @@ export function AccountPageForm({
   structure,
   account,
   section,
+  prefill,
 }: {
   cfg: ConfigBundle;
   structure: SalesStructure;
   account: Account | null;
   section?: AccountSectionMode; // inline: only this Overview card's fields
+  prefill?: DraftPrefill; // New: from an assistant draft
 }) {
   const router = useRouter();
   const userId = useSession((s) => s.user?.id) ?? null;
@@ -140,7 +143,7 @@ export function AccountPageForm({
   const assigners = "account approver of the region";
 
   const original = React.useMemo(() => initialDraft(account, userId), [account, userId]);
-  const [d, setD] = React.useState<Draft>(original);
+  const [d, setD] = React.useState<Draft>(() => fillForm(original, prefill?.values));
   const [nameError, setNameError] = React.useState<string | undefined>();
   const [ownerReason, setOwnerReason] = React.useState("");
   const [ownerReasonError, setOwnerReasonError] = React.useState<string | undefined>();
@@ -233,6 +236,7 @@ export function AccountPageForm({
         // User decision 2026-11-24: a new account stays open in edit mode (to carry on filling it in, add
         // documents), not the record. replace, so Back doesn't return to an empty New form.
         onSuccess: (a) => {
+          prefill?.onSaved(a.id);
           banner.showSuccess(`${a.code} created as Fresh. Send it for approval from the account page when it's complete.`, {
             persistThroughNavigation: true,
           });

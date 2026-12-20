@@ -27,6 +27,12 @@ class AppSettings(Base, UUIDPrimaryKey):
     l0x_mode: Mapped[str] = mapped_column(default="later_year_and_extension")
     # Ask CRMpulse on for users (Administration -> AI assistant, docs/AI_ASSISTANT.md switch 3). Off by default.
     assistant_enabled: Mapped[bool] = mapped_column(default=False)
+    # The Claude connector on (Administration -> AI assistant, docs/MCP_SERVER.md switch 2). Off by default.
+    mcp_enabled: Mapped[bool] = mapped_column(default=False)
+    # The AI agents (Administration -> AI assistant, docs/AI_AGENTS.md section 3). All off by default.
+    capture_agent_enabled: Mapped[bool] = mapped_column(default=False)
+    review_agent_enabled: Mapped[bool] = mapped_column(default=False)
+    email_channel_enabled: Mapped[bool] = mapped_column(default=False)  # off: the mailbox is polled, messages wait unread
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

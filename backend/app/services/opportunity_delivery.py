@@ -1,17 +1,17 @@
 """An opportunity's Revenue projection and Sale Items (decision 2026-11-29, docs/REQUIREMENTS.md, Opportunities).
 
 - **Revenue** (Revenue tab; Salesforce Revenue_Term__c): rows of description, revenue type (the Revenue stream list),
-  a financial-year month or quarter (stored as the period's end date), value, status and remarks, for one line or
-  the whole opportunity ("All"). The open pipeline and the revenue reports are counted from these rows
+  the date it is expected on (decision 2026-12-16), value, status (set by the stage) and remarks, always for one line
+  (no "All" rows, decision 2026-12-16). The open pipeline and the revenue reports are counted from these rows
   (services/analytics.revenue_slices), not from the expected close date.
-  **One system row** per opportunity (decision 2026-12-03, replacing the per-line / per-gap system rows that piled
-  up): All lines, type "System Generated", "System generated revenue record", Projected, the quarter of the expected
-  close date (followed while open). It is always there (0 when people's rows cover the value), can't be edited or
-  removed, and is recomputed as value - the rows people entered (`_sync_system_row`).
+  **One hidden system row per active line** (decision 2026-12-16): type "System Generated", Projected, the quarter of
+  the expected close date (followed while open). Reports count it; the Revenue tab never shows it. Together they hold
+  value - the rows people entered, shared over the lines by what each has left (`_sync_system_rows`).
 - **Revenue always equals the value** (decision 2026-12-03; `reconcile_revenue`, `balance_revenue`): the counted rows
-  (All rows + rows of active lines) add up to the estimated value on every open and Closed Won opportunity, and a
-  line's own rows never exceed the line's value. The system only touches people's rows when they no longer fit
-  (a line or the value went down): it scales them down. Recognized rows are booked and never moved by the system.
+  (rows of active lines) add up to the estimated value on every open and Closed Won opportunity, and a
+  line's own rows never exceed the line's value. Since 2026-12-17 a line's new value scales its rows in proportion,
+  up or down, and a new expected close date moves them (services/revenue_planning.py); `reconcile_revenue` still
+  scales down whatever no longer fits. Recognized rows are booked and never moved by the system.
 - **Sale Items** (Sale Items tab): what is actually delivered as per the order, from L1 (Commit) onwards: item type
   (Sale item types list: Hardware, Software Licenses, ...), optional quantity and price, the value and remarks.
 
@@ -31,7 +31,7 @@ from app.schemas.sales import RevenueIn, RevenueRead, RevenueSummary, SaleItemIn
 from app.services import usd
 from app.services import sales_common as common
 from app.services.opportunity_lines import SYSTEM_REVENUE_TYPE, dropped_line_ids
-from app.services.reference import ConfigSnapshot, fy_months, fy_quarters, require_lookup, unprocessable
+from app.services.reference import ConfigSnapshot, require_lookup, unprocessable
 
 # Funnel codes from which Sale Items apply: Commit (L1) and won.
 SALE_ITEM_FUNNELS = {FunnelCode.L1.value, FunnelCode.L0.value, FunnelCode.L0X.value}
@@ -95,30 +95,6 @@ async def _line_numbers(db: AsyncSession, opp_id: UUID) -> dict[UUID, int]:
 # --- Revenue --------------------------------------------------------------------------------------------------------
 
 
-def period_end(cfg: ConfigSnapshot, item: RevenueIn) -> date:
-    fy = cfg.fy(item.fy_id)
-    if fy is None:
-        raise unprocessable("Select a financial year.")
-    periods = fy_quarters(fy) if item.period_type == RevenuePeriod.QUARTER else fy_months(fy)
-    return periods[item.period - 1].end
-
-
-def _period_of(cfg: ConfigSnapshot, period_type: str, when: date) -> tuple[UUID | None, int | None, str, str]:
-    """(fy id, period number, label, fy label) for a stored end date; no FY covers old Salesforce dates."""
-    fy = next((f for f in cfg.financial_years if f.start_date <= when <= f.end_date), None)
-    month_label = when.strftime("%b %Y")
-    if fy is None:
-        return None, None, month_label, ""
-    if period_type == RevenuePeriod.QUARTER.value:
-        for n, q in enumerate(fy_quarters(fy), start=1):
-            if q.start <= when <= q.end:
-                return fy.id, n, f"Q{n}", fy.label
-    for n, m in enumerate(fy_months(fy), start=1):
-        if m.start <= when <= m.end:
-            return fy.id, n, month_label, fy.label
-    return fy.id, None, month_label, fy.label
-
-
 async def _revenue_rows(db: AsyncSession, opp_id: UUID) -> list[OpportunityRevenueTerm]:
     return list((await db.execute(
         select(OpportunityRevenueTerm).where(OpportunityRevenueTerm.opportunity_id == opp_id)
@@ -127,35 +103,36 @@ async def _revenue_rows(db: AsyncSession, opp_id: UUID) -> list[OpportunityReven
 
 
 async def revenue_summary(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> RevenueSummary:
-    rows = await _revenue_rows(db, opp.id)
+    """What people scheduled. The system rows are left out (only reports count them, decision 2026-12-16); their total
+    comes as `auto_scheduled`."""
+    every = await _revenue_rows(db, opp.id)
+    rows = [r for r in every if not r.system_generated]
     numbers = await _line_numbers(db, opp.id)
     items = []
     for r in rows:
-        fy_id, period, label, fy_label = _period_of(cfg, r.period_type, r.revenue_date)
         items.append(RevenueRead.model_validate(r).model_copy(update={
             "line_number": numbers.get(r.line_item_id) if r.line_item_id else None,
             "revenue_type": cfg.lookup_label(r.revenue_type_id), "payment_term": cfg.lookup_label(r.payment_term_id),
-            "fy_id": fy_id, "period": period, "period_label": label, "fy_label": fy_label,
         }))
     dropped = await dropped_line_ids(db, opp.id)  # a dropped line's schedule is kept but not counted
     total = round(sum(float(r.amount) for r in rows if r.line_item_id not in dropped), 2)
     value = float(opp.estimated_value or 0)
     return RevenueSummary(
         items=items, total=total, estimated_value=value, unscheduled=round(value - total, 2),
+        auto_scheduled=round(sum(float(r.amount) for r in every if r.system_generated and r.line_item_id not in dropped), 2),
         total_usd=round(sum(float(r.amount_usd) for r in rows if r.line_item_id not in dropped), 2),
         estimated_value_usd=float(opp.estimated_value_usd or 0),
     )
 
 
 async def _check_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, item: RevenueIn,
-                         existing: OpportunityRevenueTerm | None) -> date:
+                         existing: OpportunityRevenueTerm | None) -> None:
     await _check_line(db, opp.id, item.line_item_id)
-    require_lookup(cfg, item.revenue_type_id, LookupCategory.REVENUE_STREAM, "revenue type",
+    require_lookup(cfg, item.revenue_type_id, LookupCategory.REVENUE_STREAM, "milestone type",
                    allow=existing.revenue_type_id if existing else None)
     if item.revenue_type_id is not None and item.revenue_type_id == system_type_id(cfg):
-        raise unprocessable(f"{SYSTEM_TYPE} is used only by the system row. Choose another revenue type.",
+        raise unprocessable(f"{SYSTEM_TYPE} is used only by the system rows. Choose another milestone type.",
                             "REVENUE_TYPE_RESERVED")
-    return period_end(cfg, item)
 
 
 SYSTEM_DESCRIPTION = "System generated revenue record"
@@ -167,7 +144,7 @@ def system_type_id(cfg: ConfigSnapshot) -> UUID | None:
 
 
 def require_user_row(row: OpportunityRevenueTerm) -> None:
-    """The system row is kept by the system alone (decision 2026-12-03)."""
+    """System rows are kept by the system alone (decision 2026-12-03)."""
     if row.system_generated:
         raise unprocessable("The system generated row can't be edited or removed: it is updated as revenue is added.",
                             "REVENUE_SYSTEM_ROW")
@@ -178,14 +155,14 @@ def _system_period(cfg: ConfigSnapshot, opp: Opportunity) -> date:
     return cfg.quarter_of(opp.expected_close_date).end
 
 
-async def add_system_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> OpportunityRevenueTerm | None:
-    """The system revenue row of a new opportunity (or one that has none yet)."""
-    return await _sync_system_row(db, cfg, opp)
+async def add_system_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> None:
+    """The system revenue rows of a new opportunity (or one that has none yet). Its lines must be flushed."""
+    await _sync_system_rows(db, cfg, opp)
 
 
 # --- Revenue = value (decision 2026-12-03) ---------------------------------------------------------------------------
 # All critical reports are built on revenue rows, so the system keeps them equal to the opportunity value through its
-# one system row: after a change to the lines, the value or the stage (`reconcile_revenue`), and after a person adds,
+# system rows (one per line): after a change to the lines, the value or the stage (`reconcile_revenue`), and after a person adds,
 # edits or deletes a row (`balance_revenue`).
 
 
@@ -219,20 +196,27 @@ async def _scale_down(db: AsyncSession, rows: list[OpportunityRevenueTerm], targ
     await db.flush()
 
 
-def _system_row(cfg: ConfigSnapshot, opp: Opportunity, sr: int) -> OpportunityRevenueTerm:
+def _system_row(cfg: ConfigSnapshot, opp: Opportunity, line_id: UUID, sr: int) -> OpportunityRevenueTerm:
     # Dated like the expected close; a legacy record without one uses its close date, else today.
     when = opp.expected_close_date or opp.actual_close_date or date.today()
     return OpportunityRevenueTerm(
-        id=uuid4(), opportunity_id=opp.id, line_item_id=None, sr_no=sr, description=SYSTEM_DESCRIPTION,
+        id=uuid4(), opportunity_id=opp.id, line_item_id=line_id, sr_no=sr, description=SYSTEM_DESCRIPTION,
         revenue_type_id=system_type_id(cfg), period_type=RevenuePeriod.QUARTER.value, revenue_date=cfg.quarter_of(when).end,
         amount=0, amount_usd=0, status=RevenueStatus.PROJECTED.value, remarks=None, system_generated=True, auto_sync=True,
     )
+
+
+def revenue_status(cfg: ConfigSnapshot, opp: Opportunity) -> str:
+    """Set by the stage, never entered (decision 2026-12-16): Confirmed once Closed Won (L0 / L0-X), else Projected."""
+    won = cfg.stage(opp.sub_stage_id).funnel_code in (FunnelCode.L0.value, FunnelCode.L0X.value)
+    return RevenueStatus.CONFIRMED.value if won else RevenueStatus.PROJECTED.value
 
 
 async def _active_lines(db: AsyncSession, opp_id: UUID) -> dict[UUID, float]:
     return {i: float(v or 0) for i, v in (await db.execute(
         select(OpportunityLineItem.id, OpportunityLineItem.line_value)
         .where(OpportunityLineItem.opportunity_id == opp_id, OpportunityLineItem.status == LineStatus.ACTIVE.value)
+        .order_by(OpportunityLineItem.line_number)
     )).tuples()}
 
 
@@ -242,35 +226,69 @@ def _reconciled(cfg: ConfigSnapshot, opp: Opportunity) -> bool:
 
 
 def _counted(rows: list[OpportunityRevenueTerm], active: dict[UUID, float]) -> list[OpportunityRevenueTerm]:
-    """People's rows that count: All rows and rows of active lines (a dropped line's schedule is history)."""
+    """People's rows that count: rows of active lines (and any older All row) (a dropped line's schedule is history)."""
     return [r for r in rows if not r.system_generated and _live(r) and (r.line_item_id is None or r.line_item_id in active)]
 
 
-async def _sync_system_row(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> OpportunityRevenueTerm:
-    """Makes the opportunity's one system row hold value - people's counted rows (0 at least). Older data may have
-    several system rows (per line, per gap): one is kept, the others are folded into it (removed)."""
+def line_shares(total: float, lines: dict[UUID, float], own: dict[UUID, float]) -> dict[UUID, float]:
+    """Splits `total` over the lines (id: value) by what each has left after its own rows (`own`), so a line's rows
+    normally add up to its value. When nothing is left anywhere but the total isn't 0 (the opportunity value differs
+    from its lines, as on some migrated deals): by line value, else onto the first line. The shares add up exactly."""
+    weights = {i: max(v - own.get(i, 0.0), 0.0) for i, v in lines.items()}
+    if not sum(weights.values()):
+        weights = dict(lines)
+    if not sum(weights.values()):
+        weights = {i: float(n == 0) for n, i in enumerate(lines)}
+    whole = sum(weights.values())
+    shares = {i: _cents(total * w / whole) for i, w in weights.items()}
+    largest = max(weights, key=weights.get)
+    shares[largest] = _cents(shares[largest] + total - sum(shares.values()))
+    return shares
+
+
+async def _sync_system_rows(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> None:
+    """Gives every active line its one system row, together holding value - people's counted rows (0 at least). An
+    older All-lines system row is replaced; a dropped line's system row stays as history."""
     rows = await _revenue_rows(db, opp.id)
-    system = sorted((r for r in rows if r.system_generated), key=lambda r: (r.line_item_id is not None, not r.auto_sync, r.sr_no))
-    row = system[0] if system else None
-    for extra in system[1:]:
-        await db.delete(extra)
-    if row is None:
-        row = _system_row(cfg, opp, await _next_sr(db, OpportunityRevenueTerm, opp.id))
-        db.add(row)
-    counted = _counted(rows, await _active_lines(db, opp.id))
-    row.amount = max(_cents(float(opp.estimated_value or 0) - sum(float(r.amount) for r in counted)), 0.0)
-    row.line_item_id, row.description, row.revenue_type_id = None, SYSTEM_DESCRIPTION, system_type_id(cfg)
-    row.status, row.remarks, row.auto_sync = RevenueStatus.PROJECTED.value, None, True
-    if cfg.stage(opp.sub_stage_id).stage_type == StageType.OPEN.value and opp.expected_close_date is not None:
-        row.revenue_date, row.period_type = _system_period(cfg, opp), RevenuePeriod.QUARTER.value
+    status = revenue_status(cfg, opp)
+    for row in rows:
+        if _adjustable(row):  # Recognized revenue keeps its status
+            row.status = status
+    active = await _active_lines(db, opp.id)
+    if not active:  # legacy data without lines: nothing to hang rows on, leave what is there
+        await restate_revenue_usd(db, cfg, opp)
+        return
+    by_line: dict[UUID, OpportunityRevenueTerm] = {}
+    for row in sorted((r for r in rows if r.system_generated), key=lambda r: r.sr_no):
+        if row.line_item_id in active and row.line_item_id not in by_line:
+            by_line[row.line_item_id] = row
+        elif row.line_item_id is None or row.line_item_id in active:
+            await db.delete(row)
+    counted = _counted(rows, active)
+    own: dict[UUID, float] = {}
+    for r in counted:
+        if r.line_item_id is not None:
+            own[r.line_item_id] = own.get(r.line_item_id, 0.0) + float(r.amount)
+    target = max(_cents(float(opp.estimated_value or 0) - sum(float(r.amount) for r in counted)), 0.0)
+    sr = await _next_sr(db, OpportunityRevenueTerm, opp.id)
+    follows = cfg.stage(opp.sub_stage_id).stage_type == StageType.OPEN.value and opp.expected_close_date is not None
+    for line_id, share in line_shares(target, active, own).items():
+        row = by_line.get(line_id)
+        if row is None:
+            row = _system_row(cfg, opp, line_id, sr)
+            sr += 1
+            db.add(row)
+        row.amount, row.description, row.revenue_type_id = share, SYSTEM_DESCRIPTION, system_type_id(cfg)
+        row.status, row.remarks, row.auto_sync = status, None, True
+        if follows:
+            row.revenue_date, row.period_type = _system_period(cfg, opp), RevenuePeriod.QUARTER.value
     await db.flush()
     await restate_revenue_usd(db, cfg, opp)
-    return row
 
 
 async def restate_revenue_usd(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> None:
     """Sets each revenue row's stored USD after its opportunity's revenue or lines changed: in the same proportion as
-    its line (an All row: as the opportunity), and the system row takes what is left of the opportunity's USD value,
+    its line (an All row: as the opportunity), and the system rows share what is left of the opportunity's USD value,
     so the rows add up to it as they do in the opportunity's currency."""
     lines = {i: (float(v or 0), float(u or 0)) for i, v, u in (await db.execute(
         select(OpportunityLineItem.id, OpportunityLineItem.line_value, OpportunityLineItem.line_value_usd)
@@ -286,20 +304,27 @@ async def restate_revenue_usd(db: AsyncSession, cfg: ConfigSnapshot, opp: Opport
         if not row.system_generated:
             row.amount_usd = proportional(row)
     counted = _counted(rows, await _active_lines(db, opp.id))
-    for row in rows:
-        if row.system_generated:
-            if _reconciled(cfg, opp) and float(row.amount):
-                row.amount_usd = max(_cents(header[1] - sum(float(r.amount_usd) for r in counted)), 0.0)
-            else:
-                row.amount_usd = proportional(row)
+    # A dropped line's system row is history: restated like any row, outside the share-out.
+    system = [r for r in rows if r.system_generated]
+    for row in system:
+        row.amount_usd = proportional(row)
+    dropped = await dropped_line_ids(db, opp.id)
+    live = [r for r in system if r.line_item_id in lines and r.line_item_id not in dropped]
+    total = sum(float(r.amount) for r in live)
+    if _reconciled(cfg, opp) and total:
+        left = max(_cents(header[1] - sum(float(r.amount_usd) for r in counted)), 0.0)
+        for row in live:
+            row.amount_usd = _cents(left * float(row.amount) / total)
+        largest = max(live, key=lambda r: float(r.amount))
+        largest.amount_usd = _cents(float(largest.amount_usd) + left - sum(float(r.amount_usd) for r in live))
     await db.flush()
 
 
 async def reconcile_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity) -> None:
     """Brings the revenue rows back to the opportunity's value after its lines, value or stage changed (the value
     must already be recomputed). People's rows are left as entered unless they no longer fit: a line's own rows are
-    scaled down to the line's value, then the All rows down to what the lines leave of the value. The system row
-    takes up the rest (`_sync_system_row`), so a new line or a higher value only raises it."""
+    scaled down to the line's value, then any All rows down to what the lines leave of the value. The system rows
+    take up the rest (`_sync_system_rows`), so a new line or a higher value only raises it."""
     if not _reconciled(cfg, opp):
         await restate_revenue_usd(db, cfg, opp)
         return
@@ -311,12 +336,12 @@ async def reconcile_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportun
         await _scale_down(db, own, value)
         on_lines += sum(float(r.amount) for r in own)
     await _scale_down(db, [r for r in people if r.line_item_id is None], float(opp.estimated_value or 0) - on_lines)
-    await _sync_system_row(db, cfg, opp)
+    await _sync_system_rows(db, cfg, opp)
 
 
 async def balance_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, edited: OpportunityRevenueTerm | None) -> None:
     """After a person added, edited or deleted a row (`edited`: the row they kept, None after a delete): their rows
-    stay as entered and the system row takes up the difference. When their rows would exceed a line's value or the
+    stay as entered and the system rows take up the difference. When their rows would exceed a line's value or the
     opportunity's value the change is refused (`REVENUE_EXCEEDS_LINE` / `REVENUE_EXCEEDS_VALUE`) and the caller's
     transaction rolls back."""
     if not _reconciled(cfg, opp):
@@ -335,7 +360,7 @@ async def balance_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunit
         raise unprocessable(
             f"Revenue can't exceed the opportunity value ({value:,.2f} {opp.currency}): reduce another row first.",
             "REVENUE_EXCEEDS_VALUE")
-    await _sync_system_row(db, cfg, opp)
+    await _sync_system_rows(db, cfg, opp)
 
 
 async def _next_sr(db: AsyncSession, model, opp_id: UUID) -> int:
@@ -343,12 +368,12 @@ async def _next_sr(db: AsyncSession, model, opp_id: UUID) -> int:
 
 
 async def add_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, item: RevenueIn) -> OpportunityRevenueTerm:
-    end = await _check_revenue(db, cfg, opp, item, None)
+    await _check_revenue(db, cfg, opp, item, None)
     row = OpportunityRevenueTerm(
         id=uuid4(), opportunity_id=opp.id, line_item_id=item.line_item_id, sr_no=await _next_sr(db, OpportunityRevenueTerm, opp.id),
-        description=item.description.strip(), revenue_type_id=item.revenue_type_id, period_type=item.period_type.value,
-        revenue_date=end, amount=item.amount, amount_usd=usd.at_rate(item.amount, opp.exchange_rate),
-        status=item.status.value, remarks=(item.remarks or "").strip() or None,
+        description=item.description.strip(), revenue_type_id=item.revenue_type_id,
+        revenue_date=item.revenue_date, amount=item.amount, amount_usd=usd.at_rate(item.amount, opp.exchange_rate),
+        status=revenue_status(cfg, opp), remarks=(item.remarks or "").strip() or None,
     )
     db.add(row)
     await db.flush()
@@ -364,10 +389,10 @@ async def get_revenue(db: AsyncSession, opp: Opportunity, row_id: UUID) -> Oppor
 
 async def update_revenue(db: AsyncSession, cfg: ConfigSnapshot, opp: Opportunity, row: OpportunityRevenueTerm,
                          item: RevenueIn) -> dict:
-    end = await _check_revenue(db, cfg, opp, item, row)
+    await _check_revenue(db, cfg, opp, item, row)
     new = {
         "line_item_id": item.line_item_id, "description": item.description.strip(), "revenue_type_id": item.revenue_type_id,
-        "period_type": item.period_type.value, "revenue_date": end, "amount": item.amount, "status": item.status.value,
+        "revenue_date": item.revenue_date, "amount": item.amount,
         "remarks": (item.remarks or "").strip() or None,
     }
     delta = {k: [_plain(getattr(row, k)), _plain(v)] for k, v in new.items() if getattr(row, k) != v}

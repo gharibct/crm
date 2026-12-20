@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api/client";
 import { useMe } from "@/lib/api/auth";
 import { APP_NAME } from "@/lib/app-config";
 import { homeRouteFor } from "@/lib/menu-config";
+import { takeReturnPath } from "@/lib/return-path";
 import { useSession } from "@/stores/session";
 
 // Landing spot for the backend's Entra callback redirect (entra_callback in
@@ -22,7 +23,7 @@ export default function LoginCallbackPage() {
   React.useEffect(() => {
     if (!me.data) return;
     setSessionUser(me.data);
-    router.replace(homeRouteFor(me.data.permissions));
+    router.replace(takeReturnPath() ?? homeRouteFor(me.data.permissions));
   }, [me.data, router, setSessionUser]);
 
   const error = me.isError

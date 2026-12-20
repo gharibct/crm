@@ -513,6 +513,14 @@ The objective is to deliver a simple, maintainable and consistent access framewo
   use the hierarchy. Target roll-up by `manager_id` sums the branch's salesperson targets.
 - Closed Won notifies the owner and every reporting manager above them; account approval requests go to the
   approvers above the owner (else every approver).
+- **Ask CRMpulse › Use from Claude** (`assistant.mcp`, 2026-12-14) lets a role connect Claude (docs/MCP_SERVER.md). No
+  seeded role has it, Administrator included, because it sends CRM data to Claude. It adds no visibility: each tool also
+  needs its screen's permission and applies the user's own Scope. "Work as" does not apply to it.
+- **AI agents** (2026-12-14, docs/AI_AGENTS.md): `agent.capture` (create and update records from text or email) and
+  `agent.review` (weekly review). No seeded role has them, Administrator included. They add no visibility and no edit
+  right: capture also needs the normal permission of each record (`lead.create`, `opportunity.edit`, ...), when the draft
+  is made and again when it is saved. The weekly review shows a salesperson their own deals and a manager their
+  reporting branch; a read-only grant from a visibility profile does not add deals to it.
 - "Work as" (permission `admin.roles`, testing only) switches the whole session to the chosen user: their
   permissions and Scope apply on every request (`deps.get_current_user`). See docs/REQUIREMENTS.md, Home.
 

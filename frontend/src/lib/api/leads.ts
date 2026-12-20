@@ -97,6 +97,7 @@ export type LeadPayload = {
   bant_timeline?: string | null;
   qualification_remarks?: string | null;
   classifications: Record<string, string | null>;
+  contacts?: { contact_id: string }[]; // create only (people named in an assistant draft)
 };
 
 /** The opportunity's first line, asked at Convert (a lead has no line items): SBU defaults to the lead's, the value

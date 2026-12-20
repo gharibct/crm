@@ -31,9 +31,9 @@ def _append(ws, values: Sequence) -> None:
             cell.data_type = "s"
 
 
-def workbook_response(
+def workbook_bytes(
     title: str, headers: Sequence[str], rows: Iterable[Sequence], *, subtitle: str | None = None, money_columns: set[int] | None = None
-) -> StreamingResponse:
+) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = re.sub(r"[\\/*?:\[\]]", "", title)[:31] or "Report"
@@ -60,8 +60,15 @@ def workbook_response(
     ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
     buf = io.BytesIO()
     wb.save(buf)
+    return buf.getvalue()
+
+
+def workbook_response(
+    title: str, headers: Sequence[str], rows: Iterable[Sequence], *, subtitle: str | None = None, money_columns: set[int] | None = None
+) -> StreamingResponse:
+    content = workbook_bytes(title, headers, rows, subtitle=subtitle, money_columns=money_columns)
     return StreamingResponse(
-        iter([buf.getvalue()]), media_type=XLSX,
+        iter([content]), media_type=XLSX,
         headers={"Content-Disposition": f'attachment; filename="{_filename(title)}.xlsx"'},
     )
 

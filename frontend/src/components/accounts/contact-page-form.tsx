@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft } from "lucide-react";
 
+import type { DraftPrefill } from "@/components/agents/draft-prefill";
 import { AttachmentsPanel } from "@/components/attachments/attachments-panel";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { ButtonSpinner } from "@/components/forms/form-primitives";
@@ -37,18 +38,20 @@ function backOf(preset: ContactPreset | undefined): { href: string; label: strin
 
 const Grid = ({ children }: { children: React.ReactNode }) => <div className="grid grid-cols-1 gap-x-6 gap-y-[18px] sm:grid-cols-2">{children}</div>;
 
-export function ContactPageForm({ contact, preset }: { contact: Contact | null; preset?: ContactPreset }) {
+export function ContactPageForm({ contact, preset, prefill }: { contact: Contact | null; preset?: ContactPreset; prefill?: DraftPrefill }) {
   const router = useRouter();
   const banner = usePageBanner();
   const create = useCreateContact();
   const update = useUpdateContact();
   const [discarding, setDiscarding] = React.useState(false);
+  const savedDraft = React.useRef(false);
   const form = useContactForm({
     contact,
     accountId: preset?.account_id,
     accountName: preset?.account_name,
     // Fixed when editing (a contact never changes account) or when opened from an account.
     accountLocked: !!contact || !!preset?.account_id,
+    values: prefill?.values,
   });
   const { d, changes, dirty } = form;
   const pending = create.isPending || update.isPending;
@@ -85,6 +88,8 @@ export function ContactPageForm({ contact, preset }: { contact: Contact | null; 
       { ...form.body(), account_id: d.account_id!, ignore_duplicates: form.duplicates.length > 0 },
       {
         onSuccess: (c) => {
+          if (!savedDraft.current) prefill?.onSaved(c.id); // only the first one is the draft's
+          savedDraft.current = true;
           if (addAnother) {
             banner.showSuccess(`${c.full_name} added. Add the next person at ${c.account_name}.`);
             form.resetForNext();

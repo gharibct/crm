@@ -32,7 +32,7 @@ class AnthropicClient:
         return {
             "model": self.model,
             "max_tokens": MAX_TOKENS,
-            "temperature": 0,
+            # No temperature: current Claude models reject it (HTTP 400 "temperature is deprecated for this model").
             "system": system,
             "messages": [{"role": "user", "content": user_message(question, correction)}],
             "tools": [{"name": t.name, "description": t.description, "input_schema": t.parameters} for t in schema.tools],

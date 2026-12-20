@@ -15,7 +15,7 @@ from app.models.config import AppSettings, FinancialYear
 from app.schemas.enums import Measure
 from app.services import bookings
 from app.services.reference import get_settings, load_config
-from tests.helpers import API, create_opportunity, current_fy_start, win
+from tests.helpers import API, create_opportunity, current_fy_start, first_line_id, fy_date, win
 
 OPPS = f"{API}/opportunities"
 
@@ -43,8 +43,8 @@ async def _won_over_two_years(seller, ids) -> tuple[dict, str]:
     next_fy = await _next_fy()
     opp = await create_opportunity(seller, ids, provisional_value=100_000, expected_close_date=date.today().isoformat())
     await win(seller, opp["id"], ids)
-    later = {"description": "Year 2", "fy_id": next_fy, "revenue_type_id": str(ids["REVENUE_STREAM:Hardware"]),
-             "period_type": "Quarter", "period": 1, "amount": 40_000}
+    later = {"line_item_id": await first_line_id(seller, opp["id"]), "description": "Year 2", "revenue_date": fy_date(2, years_on=1), "revenue_type_id": str(ids["REVENUE_STREAM:Hardware"]),
+             "amount": 40_000}
     resp = await seller.post(f"{OPPS}/{opp['id']}/revenue", json=later)
     assert resp.status_code == 201, resp.text
     return opp, next_fy

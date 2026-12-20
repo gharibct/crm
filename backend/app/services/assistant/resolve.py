@@ -133,10 +133,19 @@ class Resolver:
         return out
 
     async def person(self, name: str) -> tuple[UUID, str]:
-        """A user in the caller's reporting branch (scope.people), the people the screens' owner filters offer."""
-        people = self.scope.people
-        rows = (await self.db.execute(select(User.id, User.full_name, User.is_active))).tuples().all()
-        candidates = [Candidate(str(uid), full_name, bool(active)) for uid, full_name, active in rows if uid in people]
+        """A user whose records the caller can see: the reporting branch (scope.people), plus every user when the caller
+        sees all sales data (all-data Corporate Team grant or edit_all), or the users of an organization they have an
+        all-data grant on. The deals themselves are still cut down by the scope conditions, so naming someone never
+        shows a record the screens would hide."""
+        scope = self.scope
+        people = scope.people
+        rows = (await self.db.execute(select(User.id, User.full_name, User.is_active, User.sales_org_id))).tuples().all()
+
+        def visible(uid: UUID, org: UUID | None) -> bool:
+            return scope.sees_all or uid in people or (org is not None and org in scope.all_data_orgs)
+
+        candidates = [Candidate(str(uid), full_name, bool(active)) for uid, full_name, active, org in rows
+                      if visible(uid, org)]
         chosen = self.chosen("who")
         if chosen:
             hit = next((c for c in candidates if c.id == chosen), None)

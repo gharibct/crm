@@ -4,6 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import { PlugZap } from "lucide-react";
 
+import { AgentConversations } from "@/components/admin/agent-conversations";
+import { AgentsCards } from "@/components/admin/agents-cards";
+import { McpCard } from "@/components/admin/mcp-card";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { FilterToolbar, SelectFilter } from "@/components/forms/filter-toolbar";
 import { ButtonSpinner } from "@/components/forms/form-primitives";
@@ -15,6 +18,8 @@ import { QueryErrorState } from "@/components/shared/query-error-state";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
+  AGENT_CALL_LABELS,
+  CHANNEL_LABELS,
   QUESTION_TYPE_LABELS,
   STATUS_LABELS,
   useAssistantAdmin,
@@ -25,6 +30,7 @@ import {
   type AssistantTest,
   type QueryLogRow,
 } from "@/lib/api/assistant";
+import { MCP_TOOL_LABELS } from "@/lib/api/mcp";
 import { formatDateTime, isoDaysFromToday } from "@/lib/format-date";
 import { usePageBanner } from "@/stores/page-banner";
 
@@ -82,6 +88,9 @@ export function AssistantTab() {
       <Card title="Usage, last 7 days">
         <Stats s={a.stats_7d} />
       </Card>
+      <McpCard />
+      <AgentsCards />
+      <AgentConversations />
       <QueryLog />
     </div>
   );
@@ -189,23 +198,26 @@ function Stats({ s }: { s: AssistantStats }) {
 }
 
 type LogRow = QueryLogRow & Record<string, unknown>;
+const TYPE_LABELS: Record<string, string> = { ...MCP_TOOL_LABELS, ...AGENT_CALL_LABELS, ...QUESTION_TYPE_LABELS };
 
 function QueryLog() {
   const [status, setStatus] = React.useState("");
   const [type, setType] = React.useState("");
+  const [channel, setChannel] = React.useState("");
   const [user, setUser] = React.useState<string | null>(null);
   const [period, setPeriod] = React.useState<Period>("7d");
   const [skip, setSkip] = React.useState(0);
   const from = period ? isoDaysFromToday(-PERIODS[period].days) : "";
   const query = useAssistantQueries(
-    { status, question_type: type, user_id: user ?? "", date_from: from, date_to: period ? isoDaysFromToday(0) : "" },
+    { status, question_type: type, channel, user_id: user ?? "", date_from: from, date_to: period ? isoDaysFromToday(0) : "" },
     skip,
     PAGE,
   );
-  const filtered = !!(status || type || user || period !== "7d");
+  const filtered = !!(status || type || channel || user || period !== "7d");
   const reset = () => {
     setStatus("");
     setType("");
+    setChannel("");
     setUser(null);
     setPeriod("7d");
     setSkip(0);
@@ -218,8 +230,14 @@ function QueryLog() {
       render: (r) =>
         r.signed_in_user_id !== r.acting_user_id ? `${r.acting_user_name} (by ${r.signed_in_user_name})` : r.acting_user_name,
     },
-    { key: "question", label: "Question", render: (r) => r.question ?? <span className="text-ink-muted">Not logged</span> },
-    { key: "question_type", label: "Type", render: (r) => (r.question_type ? QUESTION_TYPE_LABELS[r.question_type] : "–") },
+    { key: "channel", label: "Asked in", render: (r) => CHANNEL_LABELS[r.channel] ?? r.channel },
+    {
+      key: "question",
+      label: "Question",
+      // Claude never sends the question, only the tool call.
+      render: (r) => r.question ?? <span className="text-ink-muted">{r.channel === "mcp" ? "Tool call" : "Not logged"}</span>,
+    },
+    { key: "question_type", label: "Type", render: (r) => (r.question_type ? (TYPE_LABELS[r.question_type] ?? r.question_type) : "–") },
     { key: "status", label: "Status", render: (r) => STATUS_LABELS[r.status] + (r.error_code ? ` (${r.error_code})` : "") },
     { key: "total_ms", label: "Time (ms)", align: "right", render: (r) => r.total_ms?.toLocaleString() ?? "–" },
     {
@@ -230,11 +248,19 @@ function QueryLog() {
   ];
   const data = query.data;
   return (
-    <Card title="Question log" subtitle="Every question asked, newest first. Read-only.">
+    <Card title="Question log" subtitle="Every question asked and every Claude connector call, newest first. Read-only.">
       <FilterToolbar active={filtered} onReset={reset} className="mb-4">
         <SelectFilter aria-label="Status filter" value={status} onChange={(e) => { setStatus(e.target.value); setSkip(0); }}>
           <option value="">Status [All]</option>
           {Object.entries(STATUS_LABELS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </SelectFilter>
+        <SelectFilter aria-label="Asked in filter" value={channel} onChange={(e) => { setChannel(e.target.value); setSkip(0); }}>
+          <option value="">Asked in [All]</option>
+          {Object.entries(CHANNEL_LABELS).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>

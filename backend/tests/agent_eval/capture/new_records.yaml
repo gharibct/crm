@@ -1,0 +1,81 @@
+# New leads, opportunities, accounts and contacts (the format is explained in notes.yaml).
+
+- id: lead-simple
+  text: "New lead at Delta Logistics: warehouse analytics, Digital SBU. Came through a referral. Indicative value 80k USD."
+  expect:
+    - lead: {account: Delta Logistics, name: ~warehouse analytics, sbu: Digital, lead_source: Referral, value: 80000}
+
+- id: lead-no-sbu
+  text: "Please create a lead for Gulf Energy, they asked about moving their servers to the cloud."
+  expect:
+    - lead: {account: Gulf Energy, name: ~cloud}
+      missing: [sbu]
+      absent: [value, lead_source]
+
+- id: opportunity-full
+  text: >
+    New opportunity for ABC Bank: fraud alert assistant. Digital, GenAI Assistant offering, 150,000 USD,
+    expected to close {+60}. Next step is a demo on {+7}.
+  expect:
+    - opportunity: {account: ABC Bank, name: ~fraud alert, sbu: Digital, offering: GenAI Assistant, line_value: 150000, expected_close_date: "{+60}", next_step: ~demo, next_follow_up_date: "{+7}"}
+
+- id: opportunity-no-date
+  text: "Opportunity at Sunrise Hospitals: cloud migration of their data centre, Infrastructure, about 200k USD."
+  expect:
+    - opportunity: {account: Sunrise Hospitals, sbu: Infrastructure, offering: Cloud Migration, line_value: 200000}
+      missing: [expected_close_date]
+      absent: [probability]
+
+- id: opportunity-product
+  text: "Create an opportunity: Gulf Energy wants to buy IBM Maximo licences, Infrastructure, OMR 90,000, closing {+90}."
+  expect:
+    - opportunity: {account: Gulf Energy, product: IBM Maximo, sbu: Infrastructure, currency: OMR, line_value: 90000, expected_close_date: "{+90}"}
+
+- id: opportunity-two-lines
+  text: >
+    New deal with Delta Logistics "ERP renewal", close {+45}: SAP S/4HANA for 120000 USD (Digital) and application
+    support for 30000 USD (Digital).
+  expect:
+    - opportunity: {account: Delta Logistics, name: ~ERP renewal, product: SAP S/4HANA, line_value: 120000, line_2_offering: Application Support, line_2_line_value: 30000, expected_close_date: "{+45}"}
+
+- id: account-new
+  text: "Please add a new account: Horizon Retail, based in Dubai, UAE. Private company. Website horizonretail.example."
+  expect:
+    - account: {name: Horizon Retail, region: UAE, account_type: Private, website: ~horizonretail.example}
+      absent: [phone]
+
+- id: account-no-region
+  text: "Create an account for Bluewave Shipping."
+  expect:
+    - account: {name: Bluewave Shipping}
+      missing: [region]
+
+- id: account-and-lead
+  text: "New customer Falcon Airways in Saudi Arabia. They want a chatbot for bookings, Digital. Please record account and lead."
+  expect:
+    - account: {name: Falcon Airways, region: Saudi Arabia}
+    - lead: {name: ~chatbot, sbu: Digital}
+
+- id: contact-new
+  text: "New contact at Gulf Energy: Fatma Balushi, Finance Manager, fatma.b@gulfenergy.example, +968 9000 1122"
+  expect:
+    - contact: {account: Gulf Energy, first_name: Fatma, last_name: Balushi, designation: Finance Manager, email: fatma.b@gulfenergy.example, mobile: ~9000 1122}
+
+- id: contact-first-name-only
+  text: "Add Deepa from Sunrise Hospitals as a contact, she is the COO."
+  expect:
+    - contact: {account: Sunrise Hospitals, first_name: Deepa, designation: COO}
+      missing: [last_name]
+
+- id: contact-signature
+  text: |
+    Add this person to Delta Logistics please
+
+    Regards,
+    Maria D'Souza
+    Head of Operations | Delta Logistics LLC
+    M: +971 50 000 1234
+    maria.dsouza@delta.example
+  expect:
+    - contact: {account: Delta Logistics, first_name: Maria, last_name: D'Souza, designation: Head of Operations, email: maria.dsouza@delta.example}
+      absent: [remarks]

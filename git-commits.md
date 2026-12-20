@@ -7,6 +7,7 @@ git push origin live-release-0.1
 In Server:
 **********
 git fetch origin
+git branch -vv  
 git checkout live-release-0.1
 git pull
 

@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 
+import { fillForm } from "@/components/agents/draft-prefill";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { ChoiceChips } from "@/components/forms/choice-chips";
 import { Field } from "@/components/forms/form-primitives";
@@ -98,16 +99,18 @@ export function useContactForm({
   accountId,
   accountName,
   accountLocked,
+  values,
 }: {
   contact: Contact | null;
   accountId?: string;
   accountName?: string;
   accountLocked: boolean;
+  values?: Record<string, unknown>; // New: from an assistant draft
 }) {
   const cfg = useConfig().data;
   const firstRef = React.useRef<HTMLInputElement>(null);
   const original = React.useMemo(() => contactDraft(contact, accountId ?? null), [contact, accountId]);
-  const [d, setD] = React.useState<ContactDraft>(original);
+  const [d, setD] = React.useState<ContactDraft>(() => fillForm(original, values));
   const [duplicates, setDuplicates] = React.useState<Duplicate[]>([]);
   const [marked, setMarked] = React.useState<Set<MissingField>>(new Set());
   const set = (patch: Partial<ContactDraft>) => setD((x) => ({ ...x, ...patch }));

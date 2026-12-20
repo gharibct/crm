@@ -104,13 +104,18 @@ def reset_health() -> None:
 async def status_of(db: AsyncSession, permissions: frozenset[str]) -> S.AssistantStatusRead:
     can_ask = "assistant.ask" in permissions
     available = settings.ai_enabled
-    enabled = (await get_settings(db)).assistant_enabled
+    row = await get_settings(db)
+    enabled = row.assistant_enabled
     healthy = (await health()).ok if available and enabled and can_ask else False
     reason = ("not_configured" if not available else "off" if not enabled else "no_permission" if not can_ask
               else None if healthy else "unhealthy")
     return S.AssistantStatusRead(available=available, enabled=enabled, healthy=healthy, can_ask=can_ask, reason=reason,
                                  examples=catalog.examples_for(permissions) if can_ask else [],
-                                 max_question_chars=settings.ai_max_question_chars)
+                                 max_question_chars=settings.ai_max_question_chars,
+                                 can_capture=settings.agents_enabled and row.capture_agent_enabled and "agent.capture" in permissions,
+                                 can_review=settings.agents_enabled and row.review_agent_enabled and "agent.review" in permissions,
+                                 max_capture_chars=settings.mail_max_body_chars,
+                                 mcp_available=settings.mcp_enabled, mcp_enabled=row.mcp_enabled)
 
 
 # --- routing ------------------------------------------------------------------------------------------------------

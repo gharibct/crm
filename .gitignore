@@ -18,3 +18,5 @@ backend/dev.db.*
 /build.txt
 /lint.txt
 /tsc.txt
+# Backup written by scripts/patch_line_system_revenue.py (live data)
+revenue_all_rows_*.csv

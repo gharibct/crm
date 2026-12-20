@@ -66,6 +66,8 @@ export type LineItem = LineItemInput & {
   revenue_stream: string;
   scheduled_total: number;
   revenue_term_count: number;
+  /** What the hidden system rows hold for the line (2026-12-17): 0 = people scheduled all of it. */
+  system_total: number;
   /** Dropped (2026-12-02): kept for history, never counted. */
   status: "Active" | "Dropped";
   drop_reason_id?: string | null;
@@ -76,19 +78,14 @@ export type LineItem = LineItemInput & {
 export const LINE_ITEM_TYPE_LABEL: Record<LineItemType, string> = { Services: "Service", Product: "Product" };
 
 // --- Revenue tab (revenue projection, 2026-11-29) ---------------------------------------------------------------
-export const REVENUE_PERIODS = ["Month", "Quarter"] as const;
-export type RevenuePeriod = (typeof REVENUE_PERIODS)[number];
-export const REVENUE_STATUSES = ["Projected", "Confirmed", "Recognized"] as const;
-export type RevenueStatus = (typeof REVENUE_STATUSES)[number];
+/** Set by the stage (decision 2026-12-16): Confirmed once Closed Won, else Projected. Recognized: migrated rows. */
+export type RevenueStatus = "Projected" | "Confirmed" | "Recognized";
 export type RevenueInput = {
-  line_item_id: string | null; // null = All
+  line_item_id: string;
   description: string;
   revenue_type_id: string;
-  fy_id: string;
-  period_type: RevenuePeriod;
-  period: number; // FY month 1-12 or quarter 1-4
+  revenue_date: string; // yyyy-mm-dd
   amount: number;
-  status: RevenueStatus;
   remarks: string | null;
 };
 export type RevenueRow = {
@@ -99,12 +96,7 @@ export type RevenueRow = {
   description: string | null;
   revenue_type_id: string | null;
   revenue_type: string;
-  period_type: RevenuePeriod;
   revenue_date: string;
-  fy_id: string | null; // null when no financial year covers the date (old Salesforce rows)
-  period: number | null;
-  period_label: string; // "Q2" or "Jun 2026"
-  fy_label: string;
   amount: number;
   amount_usd: number;
   status: RevenueStatus;
@@ -112,22 +104,51 @@ export type RevenueRow = {
   milestone: string | null;
   payment_term: string;
   recognized_amount: number | null;
-  /** The one system row of the opportunity (decision 2026-12-03): value − the rows people entered, typed
-   *  System Generated, following the expected close quarter. It can't be edited or removed. */
-  system_generated: boolean;
-  auto_sync: boolean;
 };
-/** Revenue type reserved for the system row (backend services/opportunity_lines.SYSTEM_REVENUE_TYPE). */
+/** Revenue type reserved for the hidden system rows (backend services/opportunity_lines.SYSTEM_REVENUE_TYPE). */
 export const SYSTEM_REVENUE_TYPE = "System Generated";
-/** `unscheduled` (estimated value − total) is a warning, never a block. */
+/** The rows people entered. `unscheduled` = estimated value − total; `auto_scheduled` is what the hidden system rows
+ *  hold (decision 2026-12-16), which reports count. */
 export type RevenueSummary = {
   items: RevenueRow[];
   total: number;
   estimated_value: number;
   unscheduled: number;
+  auto_scheduled: number;
   total_usd: number;
   estimated_value_usd: number;
 };
+
+// --- Revenue planning (decision 2026-12-17; backend services/revenue_planning.py) --------------------------------
+/** Split revenue (the screen sends one line): the chosen lines' projected rows are replaced by `rows` (Recognized rows stay). */
+export type RevenuePlanInput = { line_item_ids: string[]; rows: RevenueInput[] };
+/** One row as the user confirmed it in the Revenue impact step. */
+export type RevenueAdjust = { id: string; revenue_date: string; amount: number };
+export type RevenueImpactRow = {
+  id: string;
+  line_item_id: string;
+  line_number: number;
+  description: string | null;
+  revenue_type: string;
+  status: RevenueStatus;
+  /** false: a Recognized row, shown for context only. */
+  editable: boolean;
+  old_date: string;
+  new_date: string;
+  old_amount: number;
+  new_amount: number;
+};
+export type RevenueImpactLine = {
+  line_item_id: string;
+  line_number: number;
+  description: string;
+  old_value: number;
+  new_value: number;
+  /** The line's rows that aren't listed (they don't change). */
+  other_total: number;
+};
+/** Empty `rows`: the change moves no revenue, nothing to confirm. */
+export type RevenueImpact = { stamp: string; months: number; rows: RevenueImpactRow[]; lines: RevenueImpactLine[] };
 
 // --- Sale Items tab (what is delivered as per the order, from L1; 2026-11-29) ------------------------------------
 export type SaleItemInput = {
@@ -256,6 +277,12 @@ export type OpportunityPayload = {
   contributors: Contributor[];
   follow_on_of_id?: string | null;
   line_items?: LineItemInput[]; // create: at least one
+  contacts?: { contact_id: string }[]; // create only (people named in an assistant draft)
+  /** Edit only: the revenue rows as confirmed in the Revenue impact step, with that preview's stamp. */
+  revenue_rows?: RevenueAdjust[];
+  revenue_stamp?: string;
+  /** Why the expected close date or a line's value changed: mandatory when either does (confirmation popup). */
+  change_reason?: string;
 };
 
 export type TransitionPayload = {
@@ -276,6 +303,11 @@ export type TransitionPayload = {
   /** Closed Won only: what happens to each line (unlisted lines are Won) and the new opportunity for "hunt" lines. */
   line_dispositions?: LineDispositionInput[];
   carry_over?: { name: string; sub_stage_id?: string | null; expected_close_date?: string | null } | null;
+  /** A new expected close date moves the projected revenue: the rows as confirmed, with the preview's stamp. */
+  revenue_rows?: RevenueAdjust[];
+  revenue_stamp?: string;
+  /** Why the expected close date changed (a move to an open stage). */
+  change_reason?: string;
 };
 
 export type LineDisposition = "won" | "dropped" | "hunt";
@@ -384,6 +416,20 @@ export function useOpportunity(id: string, enabled = true) {
 export function useOpportunityHistory(id: string) {
   return useQuery({ queryKey: [...KEY, "history", id], queryFn: () => api.get<HistoryRow[]>(`/opportunities/${id}/history`) });
 }
+/** A change of the expected close date or of a line's value (`field`), with who, when and why. */
+export type OpportunityChange = {
+  id: string;
+  field: "expected_close_date" | "line_value";
+  line_number: number | null;
+  old_value: string | null;
+  new_value: string | null;
+  reason: string | null;
+  changed_by_name: string;
+  changed_at: string;
+};
+export function useOpportunityChanges(id: string) {
+  return useQuery({ queryKey: [...KEY, "changes", id], queryFn: () => api.get<OpportunityChange[]>(`/opportunities/${id}/changes`) });
+}
 export function useOpportunityJourney(id: string) {
   return useQuery({ queryKey: [...KEY, "history", id, "summary"], queryFn: () => api.get<Journey>(`/opportunities/${id}/history/summary`) });
 }
@@ -441,6 +487,25 @@ export const useSaveRevenue = () =>
         ? api.put<RevenueSummary>(`/opportunities/${id}/revenue/${rowId}`, body)
         : api.post<RevenueSummary>(`/opportunities/${id}/revenue`, body)
   );
+export const usePlanRevenue = () =>
+  useInvalidating(({ id, body }: { id: string; body: RevenuePlanInput }) => api.post<RevenueSummary>(`/opportunities/${id}/revenue/plan`, body));
+/** What a new expected close date and / or new lines would do to the revenue rows. Nothing is saved, so nothing is
+ *  invalidated. */
+export const useRevenueImpact = () =>
+  useMutation({
+    mutationFn: ({ id, ...body }: { id: string; expected_close_date?: string | null; line_items?: LineItemInput[] }) =>
+      api.post<RevenueImpact>(`/opportunities/${id}/revenue/impact`, body),
+  });
+/** The same check while the user is still editing (drawers): `body` is the request as JSON, empty = none. Not under
+ *  the "opportunities" key, so saving elsewhere doesn't refetch it; gone once nothing shows it. */
+export const useRevenueImpactPreview = (id: string, body: string) =>
+  useQuery({
+    queryKey: ["revenue-impact", id, body],
+    queryFn: () => api.post<RevenueImpact>(`/opportunities/${id}/revenue/impact`, JSON.parse(body)),
+    enabled: !!id && !!body,
+    gcTime: 0,
+    retry: false,
+  });
 /** Add (no rowId), edit or delete (`remove`) one sale item. */
 export const useSaveSaleItem = () =>
   useInvalidating(({ id, rowId, body, remove }: { id: string; rowId?: string; body?: SaleItemInput; remove?: boolean }) =>

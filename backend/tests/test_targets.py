@@ -16,7 +16,9 @@ from tests.helpers import (
     current_fy_start,
     current_month,
     current_quarter,
+    first_line_id,
     first_month,
+    fy_date,
     lose,
     win,
 )
@@ -230,8 +232,8 @@ async def test_sales_and_revenue_targets_are_independent(head, seller, seeded_db
         await db.commit()
     opp = await create_opportunity(seller, seeded_db, provisional_value=100_000, expected_close_date=date.today().isoformat())
     await win(seller, opp["id"], seeded_db)
-    later = {"description": "Year 2", "fy_id": str(next_fy.id), "revenue_type_id": str(seeded_db["REVENUE_STREAM:Hardware"]),
-             "period_type": "Quarter", "period": 1, "amount": 40_000}
+    later = {"line_item_id": await first_line_id(seller, opp["id"]), "description": "Year 2", "revenue_date": fy_date(2, years_on=1), "revenue_type_id": str(seeded_db["REVENUE_STREAM:Hardware"]),
+             "amount": 40_000}
     assert (await seller.post(f"{API}/opportunities/{opp['id']}/revenue", json=later)).status_code == 201
 
     rows = {r["id"]: r for r in (await head.get(f"{API}/targets", params={"fy_id": str(seeded_db["fy"])})).json()}

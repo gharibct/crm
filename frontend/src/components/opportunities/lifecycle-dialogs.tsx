@@ -15,7 +15,19 @@ import { ClosedWonLines, dispositionPayload, emptyDispositions } from "@/compone
 import { ClosedWonPo, poContractErrors, type PoContractErrors } from "@/components/opportunities/closed-won-po";
 import { ApiError } from "@/lib/api/client";
 import { flowName, flowOf, lookupsOf, requiredFields, stageById, stagesOf, todayIso, useConfig } from "@/lib/api/config";
-import { useHold, useLineItems, useResume, useSplit, useTransition, type Opportunity } from "@/lib/api/opportunities";
+import {
+  useHold,
+  useLineItems,
+  useResume,
+  useRevenueImpact,
+  useSplit,
+  useTransition,
+  type Opportunity,
+  type RevenueAdjust,
+  type RevenueImpact,
+  type TransitionPayload,
+} from "@/lib/api/opportunities";
+import { RevenueImpactPanel, useImpactConfirm } from "@/components/opportunities/revenue-impact";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { usePageBanner } from "@/stores/page-banner";
 import { useCan } from "@/stores/session";
@@ -27,19 +39,21 @@ export function LifecycleDialog({
   si,
   action,
   presetStage,
+  onMoved,
   onClose,
   onSplit,
 }: {
   si: Opportunity;
   action: LifecycleAction | null;
   presetStage?: string;
+  onMoved?: (stageId: string) => void;
   onClose: () => void;
   onSplit?: (created: Opportunity) => void;
 }) {
   return (
     <Dialog open={!!action} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className={action === "transition" ? "sm:max-w-5xl" : "sm:max-w-xl"}>
-        {action === "transition" ? <TransitionForm si={si} presetStage={presetStage} onClose={onClose} /> : null}
+        {action === "transition" ? <TransitionForm si={si} presetStage={presetStage} onMoved={onMoved} onClose={onClose} /> : null}
         {action === "hold" ? <HoldForm si={si} onClose={onClose} /> : null}
         {action === "resume" ? <ResumeForm si={si} onClose={onClose} /> : null}
         {action === "split" ? <SplitForm si={si} onClose={onClose} onSplit={onSplit} /> : null}
@@ -73,11 +87,15 @@ function Footer({ onClose, pending, label, incomplete = false }: { onClose: () =
   );
 }
 
-function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetStage?: string; onClose: () => void }) {
+function TransitionForm({ si, presetStage, onMoved, onClose }: { si: Opportunity; presetStage?: string; onMoved?: (stageId: string) => void; onClose: () => void }) {
   const cfg = useConfig().data;
   const canOverride = useCan("opportunity.override_probability");
   const mutation = useTransition();
+  const revenueImpact = useRevenueImpact();
   const callbacks = useSubmit();
+  const banner = usePageBanner();
+  // Step 2: the revenue the new expected close date moves, waiting for Apply (decision 2026-12-17).
+  const [impact, setImpact] = React.useState<{ found: RevenueImpact; body: TransitionPayload } | null>(null);
   const preset = stageById(cfg, presetStage);
   const [stageId, setStageId] = React.useState(preset?.id ?? "");
   // Its stage flow; picking another switches flow with the move (decision 2026-12-11).
@@ -87,6 +105,7 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
   const [effective, setEffective] = React.useState(todayIso());
   const [remarks, setRemarks] = React.useState("");
   const [closeDate, setCloseDate] = React.useState(si.expected_close_date ?? "");
+  const [changeReason, setChangeReason] = React.useState("");
   const [lossReason, setLossReason] = React.useState("");
   const [closure, setClosure] = React.useState("");
   const [probability, setProbability] = React.useState("");
@@ -108,6 +127,8 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
   const closing = target && target.stage_type !== "open";
   const all = stagesOf(cfg, "Opportunity", { flowId });
   const won = target?.stage_type === "won";
+  // A new expected close date is recorded in the Timeline with its reason (decision 2026-12-18).
+  const closeChanged = !closing && !!closeDate && closeDate !== si.expected_close_date;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,32 +144,81 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
       }
     }
     if (required.has("expected_close_date") && !closing && !closeDate) return setError(`An expected close date is mandatory at ${target.name}.`);
+    if (closeChanged && !changeReason.trim()) {
+      document.getElementById("tr-close-reason")?.focus();
+      return setError("Give the reason for changing the expected close date.");
+    }
     const prob = probability === "" ? null : Number(probability);
     if (prob !== null && prob !== target.probability && !justification.trim()) return setError("Justify the probability override.");
     const settled = settleLines ? dispositionPayload(activeLines, dispositions) : null;
     if (settled && "error" in settled) return setError(settled.error);
-    mutation.mutate(
-      {
-        id: si.id,
-        ...(settled ? { line_dispositions: settled.line_dispositions, carry_over: settled.carry_over } : {}),
-        sub_stage_id: target.id,
-        ...(switching ? { flow_id: flowId } : {}),
-        effective_date: effective,
-        remarks: remarks.trim() || null,
-        expected_close_date: closeDate || null,
-        loss_reason_id: lossReason || null,
-        closure_remarks: closure.trim() || null,
-        ...(won ? { po_number: po.number.trim(), po_attachment_id: po.attachmentId } : {}),
-        probability: closing ? null : prob,
-        probability_justification: justification.trim() || null,
+    const body: TransitionPayload = {
+      ...(settled ? { line_dispositions: settled.line_dispositions, carry_over: settled.carry_over } : {}),
+      sub_stage_id: target.id,
+      ...(switching ? { flow_id: flowId } : {}),
+      effective_date: effective,
+      remarks: remarks.trim() || null,
+      expected_close_date: closeDate || null,
+      loss_reason_id: lossReason || null,
+      closure_remarks: closure.trim() || null,
+      ...(won ? { po_number: po.number.trim(), po_attachment_id: po.attachmentId } : {}),
+      probability: closing ? null : prob,
+      probability_justification: justification.trim() || null,
+      ...(closeChanged ? { change_reason: changeReason.trim() } : {}),
+    };
+    // A new expected close date moves the projected revenue: show it as a second step first (decision 2026-12-17).
+    if (!closing && closeDate && closeDate !== si.expected_close_date) previewRevenue(body);
+    else send(body);
+  };
+
+  const send = (body: TransitionPayload, revenue?: { rows: RevenueAdjust[]; stamp: string }) => {
+    const target = stageById(cfg, body.sub_stage_id)!;
+    const done = callbacks(
+      target.stage_type === "won" ? `${si.code} Closed Won — a Draft customer order was created.` : `${si.code} moved to ${target.name}.`,
+      () => {
+        onMoved?.(target.id);
+        onClose();
       },
-      callbacks(
-        target.stage_type === "won" ? `${si.code} Closed Won — a Draft customer order was created.` : `${si.code} moved to ${target.name}.`,
-        onClose,
-        (created) => (created.carried_over ? ` Lines still in hunt moved to ${created.carried_over.code}.` : "")
-      )
+      (created) => (created.carried_over ? ` Lines still in hunt moved to ${created.carried_over.code}.` : "")
+    );
+    mutation.mutate(
+      { id: si.id, ...body, ...(revenue ? { revenue_rows: revenue.rows, revenue_stamp: revenue.stamp } : {}) },
+      {
+        onSuccess: done.onSuccess,
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === "REVENUE_CHANGED") {
+            banner.showWarning(err.message);
+            previewRevenue(body); // someone changed the revenue meanwhile: show the proposal again
+            return;
+          }
+          setImpact(null);
+          done.onError(err);
+        },
+      }
     );
   };
+  const previewRevenue = (body: TransitionPayload) =>
+    revenueImpact.mutate(
+      { id: si.id, expected_close_date: body.expected_close_date },
+      {
+        onSuccess: (found) => (found.rows.length ? setImpact({ found, body }) : send(body)),
+        onError: (err) => banner.showError(err instanceof ApiError ? err.message : "Could not check the revenue schedule."),
+      }
+    );
+
+  if (impact) {
+    return (
+      <TransitionImpactStep
+        key={impact.found.stamp}
+        si={si}
+        impact={impact.found}
+        targetName={target?.name ?? ""}
+        pending={mutation.isPending || revenueImpact.isPending}
+        onBack={() => setImpact(null)}
+        onApply={(rows) => send(impact.body, { rows, stamp: impact.found.stamp })}
+      />
+    );
+  }
 
   return (
     <form onSubmit={submit} className="min-w-0 space-y-4">
@@ -220,6 +290,11 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
             </NativeSelect>
           </Field>
         ) : null}
+        {closeChanged ? (
+          <Field label="Reason for the new expected close date" htmlFor="tr-close-reason" required className="col-span-2" hint="Recorded in the Timeline with today's date and your name.">
+            <Textarea id="tr-close-reason" maxLength={500} value={changeReason} onChange={(e) => setChangeReason(e.target.value)} />
+          </Field>
+        ) : null}
         {won ? (
           <ClosedWonPo
             opportunityId={si.id}
@@ -252,7 +327,44 @@ function TransitionForm({ si, presetStage, onClose }: { si: Opportunity; presetS
         </p>
       ) : null}
       {error ? <p className="text-sm font-medium text-red-600">{error}</p> : null}
-      <Footer onClose={onClose} pending={mutation.isPending} label="Save stage change" />
+      <Footer onClose={onClose} pending={mutation.isPending || revenueImpact.isPending} label="Save stage change" />
+    </form>
+  );
+}
+
+/** Step 2 of Change stage when the new expected close date moves revenue: Back keeps what was entered in step 1;
+ *  Apply saves the stage change and the revenue together. */
+function TransitionImpactStep({ si, impact, targetName, pending, onBack, onApply }: {
+  si: Opportunity; impact: RevenueImpact; targetName: string; pending: boolean; onBack: () => void; onApply: (rows: RevenueAdjust[]) => void;
+}) {
+  const confirm = useImpactConfirm(impact);
+  return (
+    <form
+      className="min-w-0 space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const rows = confirm.apply();
+        if (rows) onApply(rows);
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Change stage · {si.code} · Revenue impact</DialogTitle>
+        <DialogDescription>
+          Moving to {targetName} with a new expected close date moves the revenue schedule. Apply saves both together.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="max-h-[60vh] overflow-y-auto">
+        <RevenueImpactPanel impact={impact} edits={confirm.edits} onChange={confirm.setEdits} currency={si.currency} showErrors={confirm.showErrors} />
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onBack} disabled={pending}>
+          Back
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {pending ? <ButtonSpinner /> : null}
+          Apply
+        </Button>
+      </DialogFooter>
     </form>
   );
 }

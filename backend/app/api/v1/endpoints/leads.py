@@ -10,10 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import PaginationParams, Scope, build_scope, get_scope, pagination_params, require_permission
 from app.core.db import get_db
-from app.crud.audit import diff, record_audit
+from app.crud.audit import record_audit
 from app.models.config import SubStage
 from app.models.engagement import Activity, Task
-from app.models.lead import Lead, LeadContact
+from app.models.lead import Lead
 from app.models.opportunity import Opportunity, OpportunityContact, OpportunityContactRole
 from app.models.users import User
 from app.schemas.common import Page
@@ -28,7 +28,6 @@ from app.schemas.lead import (
     LeadUpdate,
 )
 from app.schemas.sales import LineItemIn, ListSummary, SalesContactIn, SalesContactRead, StageTotals
-from app.services import usd
 from app.services import accounts as account_svc
 from app.services import attachments as attachment_svc
 from app.services import leads as svc
@@ -40,7 +39,7 @@ from app.services import ownership
 from app.services import sales_common as common
 from app.services.code_generator import generate_code
 from app.services.excel import workbook_response
-from app.services.reference import REPORTING_CURRENCY, check_classifications, check_currency, check_geo, load_config, unprocessable
+from app.services.reference import REPORTING_CURRENCY, load_config, unprocessable
 
 router = APIRouter(prefix="/leads", tags=["Leads"], dependencies=[Depends(require_permission("lead.view"))])
 
@@ -79,19 +78,6 @@ def _order(sort: str):
 
 async def _read(db: AsyncSession, scope: Scope, lead: Lead) -> LeadRead:
     return (await svc.serialize(db, await load_config(db), scope, [lead]))[0]
-
-
-async def _audit(db: AsyncSession, scope: Scope, lead: Lead, action: str, **details) -> None:
-    await record_audit(db, user_id=scope.user_id, action=f"lead.{action}", entity_type="lead", entity_id=lead.id,
-                       details=details or None)
-
-
-async def _notify_assigned(db: AsyncSession, scope: Scope, lead: Lead) -> None:
-    await notify_svc.notify(
-        db, recipient_id=lead.owner_id, actor_id=scope.user_id, type="lead_assigned",
-        title=f"{lead.code} was assigned to you", body=lead.name, link=f"/leads/{lead.id}",
-        entity_type="lead", entity_id=lead.id,
-    )
 
 
 # --- Reads ---------------------------------------------------------------------------
@@ -163,112 +149,14 @@ async def get_contacts(lead_id: UUID, scope: Scope = Depends(get_scope), db: Asy
 
 # --- Create / edit ------------------------------------------------------------------------
 
-_HEADER_FIELDS = (
-    "geography_id", "region_id", "lead_type_id", "lead_source_id", "business_category_id", "provisional_value",
-    "next_step", "next_follow_up_date", "description", "bant_budget", "bant_authority", "bant_need", "bant_timeline",
-    "qualification_remarks",
-)
-
-
 @router.post("", response_model=LeadRead, status_code=status.HTTP_201_CREATED, dependencies=_can_create)
 async def create_lead(payload: LeadCreate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    cfg = await load_config(db)
-    account = await common.require_approved_account(db, payload.account_id)
-    owner_id = payload.owner_id or scope.user_id
-    await common.check_owner(db, scope, "lead", owner_id)
-    stage = svc.check_stage_choice(cfg, payload.sub_stage_id)
-    flow = common.resolve_flow(cfg, MainStatus.LEAD, payload.flow_id)
-    common.require_in_flow(cfg, stage, flow)
-    data = payload.model_dump()
-    common.check_refs(cfg, data)
-    check_geo(cfg, payload.geography_id, payload.region_id)
-    await check_currency(db, payload.currency)
-    classes = check_classifications(cfg, common.default_classifications(cfg, payload.classifications, account))
-    value = payload.provisional_value or 0
-    rate = usd.current_rate(cfg, payload.currency)
-
-    now = datetime.now(UTC)
-    lead = Lead(
-        id=uuid4(), code=await generate_code(db, "LEAD"), name=payload.name.strip(), account_id=account.id,
-        sub_stage_id=stage.id, flow_id=flow, stage_effective_date=now.date(), owner_id=owner_id,
-        currency=payload.currency, indicative_value=value, exchange_rate=rate,
-        indicative_value_usd=usd.entered(payload.currency, value, rate, payload.indicative_value_usd),
-        status=LeadStatus.OPEN.value, disposition=None,
-        disposition_remarks=None, disposition_date=None, created_by=scope.user_id, updated_by=scope.user_id,
-        created_at=now, updated_at=now, **{k: data[k] for k in _HEADER_FIELDS},
-    )
-    db.add(lead)
-    await db.flush()
-    await common.replace_classifications(db, M, lead.id, classes)
-    if payload.contacts:
-        await common.replace_contacts(db, cfg, M, lead, payload.contacts)
-    db.add(svc.history_row(lead, None, now.date(), "Lead created", scope.user_id))
-    await db.flush()
-    await account_svc.recalc_lifecycle(db, account.id)
-    await _audit(db, scope, lead, "create", code=lead.code)
-    await _notify_assigned(db, scope, lead)
-    return await _read(db, scope, lead)
+    return await _read(db, scope, await svc.create(db, await load_config(db), scope, payload))
 
 
 @router.patch("/{lead_id}", response_model=LeadRead)
 async def update_lead(lead_id: UUID, payload: LeadUpdate, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    cfg = await load_config(db)
-    lead = await svc.get_scoped(db, scope, lead_id)
-    svc.require_editable(scope, lead)
-    changes = payload.model_dump(exclude_unset=True)
-    for required in ("name", "account_id", "owner_id", "currency", "classifications"):
-        if required in changes and changes[required] is None:
-            changes.pop(required)
-    # An owner change goes through the shared transfer (same as Bulk Ownership Transfer): checks, ownership period,
-    # audit and notifications.
-    owner_id = changes.pop("owner_id", lead.owner_id)
-    owner_reason = changes.pop("owner_change_reason", None)
-    owner_effective = changes.pop("owner_effective_date", None)
-    if owner_id != lead.owner_id:
-        await ownership.transfer(db, cfg, scope, OwnedEntity.LEAD, lead, owner_id, effective=owner_effective,
-                                 reason=owner_reason)
-    if changes:
-        await svc.require_workable(db, lead)
-    if "account_id" in changes and changes["account_id"] != lead.account_id:
-        if await db.scalar(select(exists().where(LeadContact.lead_id == lead.id))):
-            raise unprocessable("Remove the lead's contacts before moving it to another account.")
-        await common.require_approved_account(db, changes["account_id"])
-    common.check_refs(cfg, changes, lead)
-    if "geography_id" in changes or "region_id" in changes:
-        check_geo(cfg, changes.get("geography_id", lead.geography_id), changes.get("region_id", lead.region_id),
-                  existing=(lead.geography_id, lead.region_id))
-    if changes.get("currency"):
-        await check_currency(db, changes["currency"], existing=lead.currency)
-    audit_extra: dict = {}
-    if "classifications" in changes:
-        existing = (await common.classification_map(db, M, [lead.id]))[lead.id]
-        chosen = check_classifications(cfg, payload.classifications or {}, existing)
-        if chosen != existing:
-            audit_extra["classifications"] = [{str(k): str(v) for k, v in existing.items()}, {str(k): str(v) for k, v in chosen.items()}]
-        await common.replace_classifications(db, M, lead.id, chosen)
-        changes.pop("classifications")
-
-    old_account = lead.account_id
-    in_usd = changes.pop("indicative_value_usd", None)
-    recurrency = bool(changes.get("currency")) and changes["currency"] != lead.currency
-    previous_usd = lead.indicative_value_usd
-    delta = diff(lead, changes)
-    for name, value in changes.items():
-        setattr(lead, name, value.strip() if name == "name" else value)
-    if recurrency:
-        lead.exchange_rate = usd.current_rate(cfg, lead.currency)
-    if "provisional_value" in changes or recurrency or in_usd is not None:
-        await svc.recompute_value(db, lead, in_usd, recurrency=recurrency)
-        if lead.indicative_value_usd != previous_usd and lead.currency != REPORTING_CURRENCY:
-            audit_extra["indicative_value_usd"] = [previous_usd, lead.indicative_value_usd]
-    lead.updated_by, lead.updated_at = scope.user_id, datetime.now(UTC)
-    await db.flush()
-    if lead.account_id != old_account:
-        await account_svc.recalc_lifecycle(db, old_account)
-        await account_svc.recalc_lifecycle(db, lead.account_id)
-    if delta or audit_extra:
-        await _audit(db, scope, lead, "update", changes={**delta, **audit_extra})
-    return await _read(db, scope, lead)
+    return await _read(db, scope, await svc.update(db, await load_config(db), scope, lead_id, payload))
 
 
 @router.put("/{lead_id}/contacts", response_model=list[SalesContactRead])
@@ -281,7 +169,7 @@ async def replace_contacts(lead_id: UUID, contacts: list[SalesContactIn], scope:
     await common.replace_contacts(db, cfg, M, lead, contacts)
     after = await common.contact_snapshot(db, M, lead.id)
     if before != after:
-        await _audit(db, scope, lead, "contacts", changes={"contact_roles": [before, after]})
+        await svc.audit(db, scope, lead, "contacts", changes={"contact_roles": [before, after]})
     return await common.contact_reads(db, cfg, M, lead.id)
 
 
@@ -290,13 +178,7 @@ async def replace_contacts(lead_id: UUID, contacts: list[SalesContactIn], scope:
 
 @router.post("/{lead_id}/transition", response_model=LeadRead)
 async def transition(lead_id: UUID, payload: LeadTransitionRequest, scope: Scope = Depends(get_scope), db: AsyncSession = Depends(get_db)):
-    cfg = await load_config(db)
-    lead = await svc.get_scoped(db, scope, lead_id)
-    svc.require_editable(scope, lead)
-    previous = await svc.apply_transition(db, cfg, scope, lead, payload)
-    await _audit(db, scope, lead, "transition", changes={"sub_stage_id": [str(previous), str(lead.sub_stage_id)]},
-                 effective_date=payload.effective_date.isoformat(), remarks=payload.remarks)
-    return await _read(db, scope, lead)
+    return await _read(db, scope, await svc.transition(db, await load_config(db), scope, lead_id, payload))
 
 
 @router.post("/{lead_id}/disqualify", response_model=LeadRead)
@@ -310,7 +192,7 @@ async def disqualify(lead_id: UUID, payload: DisqualifyRequest, scope: Scope = D
     lead.updated_by, lead.updated_at = scope.user_id, datetime.now(UTC)
     await db.flush()
     await account_svc.recalc_lifecycle(db, lead.account_id)
-    await _audit(db, scope, lead, "disqualify", changes={"status": [LeadStatus.OPEN.value, lead.status]},
+    await svc.audit(db, scope, lead, "disqualify", changes={"status": [LeadStatus.OPEN.value, lead.status]},
                  disposition=lead.disposition, remarks=payload.remarks)
     return await _read(db, scope, lead)
 
@@ -391,7 +273,7 @@ async def convert(lead_id: UUID, payload: ConvertRequest, scope: Scope = Depends
     await db.flush()
     await opp_delivery.add_system_revenue(db, cfg, opp)  # the pipeline counts revenue rows (decision 2026-12-02)
     await account_svc.recalc_lifecycle(db, lead.account_id)
-    await _audit(db, scope, lead, "convert", changes={"status": [LeadStatus.OPEN.value, lead.status]}, opportunity=opp.code)
+    await svc.audit(db, scope, lead, "convert", changes={"status": [LeadStatus.OPEN.value, lead.status]}, opportunity=opp.code)
     await record_audit(db, user_id=scope.user_id, action="opportunity.create", entity_type="opportunity", entity_id=opp.id,
                        details={"code": opp.code, "converted_from": lead.code})
     if opp.owner_id != scope.user_id:
@@ -412,7 +294,7 @@ async def delete_lead(lead_id: UUID, scope: Scope = Depends(get_scope), db: Asyn
     for column in (Activity.lead_id, Task.lead_id):
         if await db.scalar(select(exists().where(column == lead.id))):
             raise HTTPException(status.HTTP_409_CONFLICT, {"code": "LEAD_IN_USE", "message": "This lead has related records and cannot be deleted."})
-    await _audit(db, scope, lead, "delete", code=lead.code, name=lead.name)
+    await svc.audit(db, scope, lead, "delete", code=lead.code, name=lead.name)
     await attachment_svc.delete_for_entity(db, "lead", lead.id)
     await ownership.delete_history(db, OwnedEntity.LEAD, lead.id)
     account_id = lead.account_id

@@ -154,6 +154,19 @@ async def test_people_are_matched_inside_the_scope_only(seeded_db):
         await r.db.close()
 
 
+async def test_people_follow_the_callers_visibility_grants(seeded_db):
+    """Someone who sees all sales data (all-data grant or opportunity.edit_all, like the screens) can name anyone;
+    one with a grant on a single organization can name that organization's people only."""
+    ids = seeded_db
+    r = await _resolver(ids, "manager")
+    try:
+        r.scope.permissions = r.scope.permissions | {"opportunity.edit_all"}
+        who = await r.who(Who(kind="person", name="Seller2"))  # another branch, now visible
+        assert who.owner_id == ids["seller2"]
+    finally:
+        await r.db.close()
+
+
 async def test_configuration_names(seeded_db):
     ids = seeded_db
     r = await _resolver(ids, "head")

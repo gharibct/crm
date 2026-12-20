@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 
 from app.core.db import AsyncSessionLocal
 from app.models.config import Currency
-from app.models.opportunity import Opportunity
+from app.models.opportunity import Opportunity, OpportunityRevenueTerm
 from app.services.usd import entered
 from tests.helpers import API, convert, create_lead, create_opportunity, line, win
 
@@ -38,7 +38,10 @@ async def test_header_is_the_sum_of_lines_and_a_line_usd_can_be_overwritten(sell
     assert (opp["exchange_rate"], opp["estimated_value"], opp["estimated_value_usd"]) == (0.012, 1_500_000, 19_000)
     assert [x["line_value_usd"] for x in await _lines(seller, opp["id"])] == [12_000, 7_000]
     revenue = (await seller.get(f"{API}/opportunities/{opp['id']}/revenue")).json()
-    assert revenue["total_usd"] == revenue["estimated_value_usd"] == 19_000
+    assert revenue["estimated_value_usd"] == 19_000
+    async with AsyncSessionLocal() as db:  # the hidden system rows carry the same USD total
+        rows = await db.execute(select(OpportunityRevenueTerm.amount_usd).where(OpportunityRevenueTerm.system_generated.is_(True)))
+        assert sum(float(x) for x in rows.scalars()) == 19_000
 
 
 async def test_an_admin_rate_change_applies_to_new_records_only(seller, seeded_db):
@@ -50,7 +53,7 @@ async def test_an_admin_rate_change_applies_to_new_records_only(seller, seeded_d
     # A new value on the old record still uses its own rate.
     current = (await _lines(seller, old["id"]))[0]
     changed = line(seeded_db, 2_000_000, id=current["id"])
-    assert (await seller.patch(f"{API}/opportunities/{old['id']}", json={"line_items": [changed]})).status_code == 200
+    assert (await seller.patch(f"{API}/opportunities/{old['id']}", json={"line_items": [changed], "change_reason": "Test"})).status_code == 200
     assert (await _read(seller, old["id"]))["estimated_value_usd"] == 24_000
     totals = (await seller.get(f"{API}/opportunities/summary")).json()["total"]
     assert totals["value_usd"] == 44_000  # stored figures, not converted at today's rate

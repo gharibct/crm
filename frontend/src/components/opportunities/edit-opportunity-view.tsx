@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { useReviewPrefill, type ReviewRef } from "@/components/agents/review-apply";
 import { EmptyState } from "@/components/forms/empty-state";
 import { LoadingState, PageShell, ScreenState } from "@/components/shared/page-shell";
 import { QueryErrorState } from "@/components/shared/query-error-state";
@@ -14,7 +15,8 @@ import { OpportunityPageForm } from "./opportunity-page-form";
 
 /** /opportunities/[id]/edit: the full-page form in edit mode. Records that can't be edited
  *  (closed, discontinued, view-only) show why instead of the form; the API enforces it. */
-export function EditOpportunityView({ id }: { id: string }) {
+export function EditOpportunityView({ id, source }: { id: string; source?: ReviewRef }) {
+  const prefill = useReviewPrefill(source);
   const si = useOpportunity(id);
   const lines = useLineItems(id);
   const config = useConfig();
@@ -42,5 +44,5 @@ export function EditOpportunityView({ id }: { id: string }) {
     );
   }
   // Keyed by the saved version, so a save (or someone else's) restarts the comparison.
-  return <OpportunityPageForm key={si.data.updated_at} cfg={config.data} structure={structure.data} si={si.data} savedLines={lines.data.filter((l) => l.status !== "Dropped")} />;
+  return <OpportunityPageForm key={si.data.updated_at} cfg={config.data} structure={structure.data} si={si.data} prefill={prefill} savedLines={lines.data.filter((l) => l.status !== "Dropped")} />;
 }

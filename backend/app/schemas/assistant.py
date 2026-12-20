@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.agents import CaptureRead
 from app.schemas.enums import AssistantChannel, AssistantFeedback, AssistantQuestionType, AssistantStatus
 
 
@@ -101,6 +102,7 @@ class AssistantAnswer(BaseModel):
     route: RouteIn | None = None
     message: str | None = None  # unsupported / no_access / no_data / failed text
     examples: list[str] = []
+    capture: CaptureRead | None = None  # status `capture`: the draft card
     reporting_currency: str
     generated_at: datetime
 
@@ -125,6 +127,13 @@ class AssistantStatusRead(BaseModel):
     reason: str | None = None  # not_configured | off | no_permission | unhealthy
     examples: list[str] = []  # filtered by the caller's screen permissions
     max_question_chars: int
+    # The capture agent takes text from this user (both switches and the permission); longer than a question.
+    can_capture: bool = False
+    can_review: bool = False
+    max_capture_chars: int = 0
+    # The Claude connector (docs/MCP_SERVER.md), independent of the assistant switches above.
+    mcp_available: bool  # MCP_ENABLED on the server
+    mcp_enabled: bool  # its Administration switch
 
 
 class FeedbackIn(BaseModel):

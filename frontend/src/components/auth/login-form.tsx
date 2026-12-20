@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api/client";
 import { useAuthConfig, useLogin } from "@/lib/api/auth";
 import { homeRouteFor } from "@/lib/menu-config";
+import { takeReturnPath } from "@/lib/return-path";
 import { useSession } from "@/stores/session";
 
 export function LoginForm() {
@@ -42,7 +43,7 @@ export function LoginForm() {
       {
         onSuccess: (user) => {
           setSessionUser(user);
-          router.push(homeRouteFor(user.permissions));
+          router.push(takeReturnPath() ?? homeRouteFor(user.permissions));
         },
         onError: (err) => {
           if (err instanceof ApiError && err.status === 401) {

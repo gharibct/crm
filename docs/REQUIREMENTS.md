@@ -114,7 +114,7 @@ maintained by an Administrator. USD itself is fixed at rate 1 and cannot be deac
   leads and the Convert dialog. It stays while the value is unchanged and is recalculated when the value changes.
 - The opportunity header cannot be typed: value and USD are the **sums of the lines**. A migrated header that differs
   from its lines stays until the lines are changed.
-- Revenue rows get their USD in proportion to their line (an All row: to the header); the system row takes what is
+- Revenue rows get their USD in proportion to their line ; the system rows share what is
   left of the header USD.
 - A USD record has one value column and no rate field.
 - **Targets are entered in USD only.**
@@ -455,6 +455,14 @@ opportunity often sells several things (Salesforce: 17,400 lines on 13,429 oppor
   *Superseded 2026-12-01 (user):* there is **no Line items tab**. The record's Overview shows the lines read-only;
   they are added, edited and removed on the **Edit page** (same table and popup as New) and saved with Save changes,
   in the same transaction as the other fields (`PATCH /opportunities/{id}` with `line_items`, audited as a change).
+  *Superseded 2026-12-17 (user):* on a saved record, Add / Edit line opens a **right drawer** that **saves the line at
+  once** (the same `PATCH` with every line), with the revenue a new value moves shown below and saved with it; the
+  page's Save no longer carries lines (see "Revenue planning", Confirmation). The New page keeps the popup.
+  *Overview Lines card (user, 2026-12-17):* no card pencil; each line has its own Edit (the drawer above) beside Drop /
+  Restore, and **Add Opportunity Line** is always shown (disabled with the reason when edits are locked). On a saved
+  record the lines grid shows a **Revenue** column instead of Description: **Manual** when people scheduled the whole
+  line (its hidden system row holds 0), else **System <amount>** with the row **highlighted** (part of the line's
+  revenue is only scheduled by the system). The API gives each line's `system_total`.
 - **New opportunity sections:** 1 Where is it today, 2 Account & ownership, **3 Value & forecast, 4 What are we
   selling**, 5 Next step, 6 Qualification (BANT), 7 Classification, geography & notes.
 - **L3 (early identification: Opportunity Identification, Client Meeting / Scope Discussion, Solution
@@ -469,34 +477,126 @@ opportunity often sells several things (Salesforce: 17,400 lines on 13,429 oppor
   Licenses, Professional Services, Support, Subscriptions, Other), Quantity and Price (optional), **Value**
   (mandatory), Remarks. The total is compared with the estimated value (shown, not blocked).
 - **Revenue tab** (`GET/POST /opportunities/{id}/revenue`, `PUT/DELETE …/revenue/{row}`): the revenue projection.
-  Opportunity line (**All** or a line), **Revenue description**, **Revenue type** (the Revenue streams list),
-  **Year** (financial year) and **Quarter or Month** of that year (stored as the period's end date), **Value**,
-  **Status** (Projected | Confirmed | Recognized), Remarks. Rows are listed by period. Their total **always equals**
-  the estimated value (see "Revenue = value" below).
-  - **One system generated row** (*decision 2026-12-03*, replacing the earlier rows added per new line and per
-    gap, which piled up and confused users): every open and Closed Won opportunity has exactly **one** system row:
-    line **All**, type **System Generated** (a reserved Revenue streams value: it can't be picked on a row or a
-    line, renamed or deactivated, `422 REVENUE_TYPE_RESERVED`), description "System generated revenue record",
-    status **Projected**, **Quarter** of the expected close date (followed while open). It is **always shown**
-    (first in the tab, also at 0) and **can't be edited or removed** (edit disabled, `422 REVENUE_SYSTEM_ROW`). Its
-    value is always **the estimated value - the rows people entered** (counted rows: All rows + rows of active
-    lines). Users work only on the rows they add.
+  Opportunity line (**required**, *decision 2026-12-16*: there are no "All" rows), **Milestone description**, **Milestone type** (the Revenue streams list),
+  **Revenue date** (*decision 2026-12-16*, replacing the financial year and Quarter or Month; older rows keep the
+  period-end date they were stored with), **Milestone amount**.
+  **Status** is not entered: the stage sets it, **Confirmed** once Closed Won (L0 / L0-X), else **Projected**
+  (L3, L2, L1; lost deals are left as they were). Migrated **Recognized** rows keep theirs. **Remarks** are kept but
+  not shown for now. Labels only: the stored columns keep their names. Rows are listed by period. The tab lists and exports only
+  what people entered, and shows the part of the value **not yet scheduled** (see "Revenue = value" below).
+  - **One hidden system row per line** (*decision 2026-12-16*, replacing the single All row of 2026-12-03): every
+    active line of an open or Closed Won opportunity has exactly **one** system row: type **System Generated** (a
+    reserved Revenue streams value: it can't be picked on a row or a line, renamed or deactivated,
+    `422 REVENUE_TYPE_RESERVED`), description "System generated revenue record", status **Projected**, **Quarter** of
+    the expected close date (followed while open), at 0 when people's rows cover the line. **Reports and dashboards
+    count it; record screens never show it** (Revenue tab, its Excel export, line schedule totals, the MCP record
+    reader). It can't be edited or removed (`422 REVENUE_SYSTEM_ROW`). Together the system rows hold **the estimated
+    value - the rows people entered**, shared over the lines by what each has left; when the value differs from the
+    lines (some migrated deals) by line value, else onto the first line.
   - **Revenue = value** (*decision 2026-12-03*; all critical reports are built on revenue rows): the counted rows
-    always add up to the estimated value on open and Closed Won opportunities. Closed Lost revenue is locked
-    history. `services/opportunity_delivery.reconcile_revenue` / `balance_revenue`:
-    - **A person adds, edits or deletes a row**: their rows stay as entered and the system row takes up the
+    (rows of active lines) always add up to the estimated value on open and Closed Won opportunities. Closed Lost
+    revenue is locked history. `services/opportunity_delivery.reconcile_revenue` / `balance_revenue`:
+    - **A person adds, edits or deletes a row**: their rows stay as entered and the system rows take up the
       difference. Rows above the value (`422 REVENUE_EXCEEDS_VALUE`, "reduce another row first") or a line's own
       rows above the line's value (`422 REVENUE_EXCEEDS_LINE`) are refused.
-    - **New line, or a line / the value goes up**: only the system row grows; no rows are added.
-    - **A line or the value goes down**: people's rows are left as entered while they still fit; a line's own rows
-      above its new value are scaled down to it, then the All rows down to what the lines leave. The system row
-      takes the rest (0 at least). **Recognized** rows are booked and never moved.
-    - **Line deleted**: its own rows are deleted with it. **Line dropped** (also on Closed Won): its rows stay as
+    - **New line**: only the system rows change; no rows are added for people.
+    - **A line's value changes** (*superseded 2026-12-17*, see "Revenue planning" below; was: up = only the system
+      rows change, down = rows scaled down only once they no longer fit): its projected rows scale in proportion, up
+      or down. **Recognized** rows are booked and never moved. A header value that goes down below people's rows
+      (migrated deals) still scales them down to fit.
+    - **Line deleted**: its rows are deleted with it. **Line dropped** (also on Closed Won): its rows stay as
       history but no longer count; restoring it counts them again (scaled down if they no longer fit).
     - **Closed Won**: the won value (Won lines only) is reconciled the same way; revenue can still be added after.
-    - Existing data: run `db/add_revenue_system_type.sql`, then `python -m scripts.reconcile_revenue` (dry run;
-      `--apply`). It lists every open / Closed Won opportunity whose revenue differs from its value or whose
-      system rows aren't the one canonical row, and folds the old system rows into one.
+    - **Migrated data**: after deploying, run `python -m scripts.patch_line_system_revenue` (dry run; `--apply`). It
+      moves each All-lines system row onto the lines with the same total, date and USD, so no report total moves. A
+      migrated schedule that is short of its line value is left as it is until the opportunity is next changed, when
+      its hidden rows take up the gap.
+    - `scripts.reconcile_revenue` (dry run; `--apply`) lists every open / Closed Won opportunity whose revenue differs
+      from its value and brings it back; it is not the migration patch.
+  - **Revenue planning** (*decision 2026-12-17, user*; `services/revenue_planning.py`; the main Salesforce pain point):
+    - **Split revenue** (*renamed from Plan revenue, redesigned 2026-12-17, user*; Revenue tab button, right drawer;
+      `POST /opportunities/{id}/revenue/plan`): **one line at a time** (a combo listing each line's value and what is
+      scheduled), then one of two **revenue models** (how the schedule is built; not stored, the rows keep only their
+      milestone type):
+      - The description is **not shown or entered** (*user, 2026-12-17*): the grid shows each row's **milestone type**
+        instead. A new row is stored described "**<milestone type> MMM-YY**" from its revenue date (e.g. "AMC Support
+        Mar-27"); a row loaded from the current schedule **keeps its existing description**.
+      - **Recurring**: one **milestone type** (in the header; shown read-only on each row), a **frequency** (Monthly / Quarterly / Half-yearly / Yearly; quarters,
+        halves and years follow the **financial year**, rows dated at each period's end), **From** (a date; the
+        first row is the end of the period holding it) and the **number of periods** (no default). The line is **always split evenly** (the rounding on the last row). The rows' dates and amounts are
+        then **editable**, with a reset per row. Changing the frequency, From or the number of periods rebuilds the rows, after a
+        confirmation when rows were edited.
+      - **Milestone-based**: the line's milestones, each with its own **milestone type** (chosen on the row; no type
+        in the header), a date and a value,
+        entered as a **% of the line** or an **amount** (Split by % / Amount; the other is calculated; switching keeps
+        the values; "Split Line Amount equally"; a **number of milestones** and **Add rows** appends that many blank rows, no default; Delete
+        per row). It **starts from the line's current schedule** (its
+        non-Recognized rows, as amounts, each with its type), or **empty** when the line has none. A line with a schedule opens on Milestone-based, else
+        Recurring.
+      - What a line can schedule is its value less its Recognized rows. A split **schedules the whole line**
+        (*user, 2026-12-17*): its rows must add up to exactly that amount (by %, the milestones make 100%); the total is
+        shown against it (short / over in red), the screen warns on Save and the API refuses anything else (`422
+        REVENUE_SPLIT_UNEQUAL`, naming the line). Partial schedules are still entered row by row (Add revenue). Saving
+        (**Replace schedule**) **replaces** the line's projected rows (Recognized rows stay). Changing the line after entering rows asks first. Audited as
+        `revenue.plan`.
+    - **Revenue allocation** (*decision 2026-12-18, user*; Opportunity Lines card on the Overview tab; frontend only,
+      `LinesTable` in `line-items-editor.tsx`): the lines table's **Revenue allocation** column says whether a line's
+      revenue has been **allocated by people**. The system's hidden revenue row is a placeholder, **never an allocation**.
+      - **Pending** (amber pill, row highlighted): the line still has system revenue (`system_total` > 0). **Allocated**
+        (green pill): the whole line is scheduled by hand (`system_total` = 0). A dropped line shows **Dropped**.
+      - One blue **Split** icon button beside the pill, for both states (tooltip "Allocate revenue" when Pending, "Edit
+        revenue allocation" when Allocated), opens the **Split revenue** drawer with **that line selected and its
+        combo read-only** (`fixedLineId`). From the Revenue tab the combo stays selectable.
+      - **Locks** are the Revenue tab's (`opportunityActionReasons().delivery`; API `delivery_lock`): **Closed Won**
+        stays allowed; **Closed Lost** (stage type lost), an Inactive account and view-only users are **disabled**, the
+        icon becomes a lock and the tooltip gives the reason.
+    - **Revenue impact**: when the **expected close date** changes (Edit page, Value & forecast drawer, Change stage to an
+      open stage), every projected row **dated after today** moves by the same number of **whole calendar months**
+      (month-ends stay month-ends; rows dated today or earlier stay). When a **line's value** changes (line drawer),
+      the line's projected rows scale by the same proportion, **always**, up or down: Recognized rows are fixed and
+      only the rest scales, so a line 60% scheduled stays 60% scheduled; the hidden system row takes the rest.
+    - **Change history** (*decision 2026-12-18, user*; `services/opportunity_changes.py`, table `opportunity_changes`,
+      `db/add_opportunity_changes.sql`; `GET /opportunities/{id}/changes`): a change of the **expected close date** or
+      of a **saved line's value** records what changed (old and new value; the line by its number), the **date and time**,
+      **who** and the **reason**. Adding or removing a line is not a value change.
+      - **Confirmation popup with the reason** (mandatory free text, max 500): shown on **Save** from the Edit page and
+        the Value & forecast drawer (new close date) and from the line drawer (a saved line's new value); it lists the
+        old and new values. The Revenue impact stays on the screen below the fields. **Change stage** to an open stage
+        with a new close date has a required *Reason for the new expected close date* in its own popup.
+      - The API enforces it for screens (`PATCH /opportunities/{id}`, `POST .../transition`): `422
+        CHANGE_REASON_REQUIRED` when the date or a line value changes without `change_reason`. Paths without a screen
+        (`PUT /line-items`, AI capture agents) are logged with no reason.
+      - **Timeline tab**: a grid *Changes to date and value* under the stage journey (newest first: date of change,
+        what changed, from, to, reason, changed by; exportable). Visible to anyone who can see the opportunity.
+    - **Keep the existing revenue dates** (*user, 2026-12-18*; frontend only, `RevenueImpactPanel`): when the close
+      date moves rows, a checkbox above the rows puts every moved row back on its old date (unticking restores the
+      proposed dates); dates stay editable per row. There is **no such option for amounts**: a line's new value always
+      rescales its rows. Shown only when the change moves dates.
+    - **Confirmation** (user, 2026-12-17; *one screen, no popup*, user 2026-12-17): the proposal (`POST
+      /opportunities/{id}/revenue/impact`, nothing saved) is shown **live below the fields being changed**, refreshed
+      shortly after they change: per line, each row's old date and amount and the proposed new ones, **editable
+      inline**, with a reset to the proposal and the line's scheduled total; Recognized rows are shown, not editable.
+      A new proposal replaces edits made to the previous one. The form's one **Save** commits the record change and
+      the revenue in one transaction (one audit entry with the final rows); Cancel saves neither; there is no "save
+      without revenue changes". Where it shows:
+      - **Value & forecast** card on the Overview: its pencil opens a **right drawer** with the card's fields and the
+        **Revenue impact** below them (no inline edit, no popup).
+      - **Opportunity lines** on a saved record (Edit page, and the Overview Lines card directly): Add / Edit opens a **right
+        drawer** with the line's fields and, when a saved line's value changes, the Revenue impact below; **Save line
+        saves the line at once** (with every other line as saved) together with its revenue, so the page's own Save
+        is not needed for lines; Remove line also saves at once. The New page keeps its line popup (nothing is saved
+        until Create).
+      - **Edit page**: a new expected close date shows a **Revenue impact** card under Value & forecast, saved with
+        the page.
+      - **Change stage** (to an open stage, new close date): its second step, **Back** / **Apply**.
+      The API requires the confirmed rows on PATCH / transition when the change moves revenue (`422
+      REVENUE_IMPACT_REQUIRED`), only rows the change moves can be sent, and the preview's stamp must still match
+      (`409 REVENUE_CHANGED`: the screen shows the new proposal). A confirmed line above its value is refused (`422
+      REVENUE_EXCEEDS_LINE`).
+    - **Paths without a screen** (AI capture agents, `PUT /line-items`) apply the proposal automatically (user,
+      2026-12-17), audited with the change.
+    - *Later (user, 2026-12-17):* offering the shift on Closed Won when the actual close differs from the expected
+      one, and admin-defined milestone templates.
   - **Revenue type "Recurring" retired** (*decision 2026-12-02*): deactivated in the Revenue streams list
     (`db/add_revenue_system_row.sql`); rows already typed Recurring keep it.
   - *Validated against the Salesforce revenue dump (Revenue_Term__c, 122,300 rows on 15,707 lines):* dates are
@@ -1510,6 +1610,43 @@ and decisions: docs/AI_ASSISTANT_QUESTIONS.md.
   per user; every question is logged in `assistant_queries` (text kept unless `AI_LOG_QUESTIONS=false`) and shown to
   administrators in the question log with 7-day usage. The model server being down is an answer ("temporarily
   unavailable"), not an error; the rest of CRM is unaffected.
+
+## Claude connector (MCP server) (*decision 2026-12-13, built 2026-12-14, off; not for production before management approval*)
+
+Lets Claude read CRM data as the signed-in user. Specification: docs/MCP_SERVER.md.
+
+- **Unlike Ask CRMpulse, the results go to Claude (Anthropic).** Hence three switches, all off by default and all needed:
+  `MCP_ENABLED` (server `.env`; off = the endpoints don't exist), Administration → AI assistant "Allow Claude connector"
+  (`app_settings.mcp_enabled`, audited) and the role permission **Ask CRMpulse › Use from Claude** (`assistant.mcp`),
+  which **no role has by default, not even Administrator**. The last two are checked on every call.
+- **Read-only**, with the user's own visibility and screen permissions, as on the screens. "Work as" never applies: the
+  connector acts as the person who signed in. Something outside their view is "not found".
+- **Sign-in**: each user allows the connection on a CRMpulse page and can end it in the profile menu, **Connected apps**; an
+  administrator can end all of them. Deactivating a user stops theirs at once.
+- **Figures** are the ones Ask CRMpulse and the screens show. Lists return at most `MCP_MAX_ROWS` rows. Contact e-mail and
+  phone only with `MCP_INCLUDE_CONTACT_DETAILS=true`; activity notes never.
+- **Log**: every call is in the question log ("Claude connector") with the tool, its input and the outcome, never the result.
+
+## AI agents (*decision 2026-12-13, built 2026-12-14, off; real data only after management approval or with our own model server*)
+
+Specification: docs/AI_AGENTS.md. Two agents: **capture** (text or email → records) and the **weekly review** of open deals.
+
+- **Switches**, all off: `AGENTS_ENABLED` and `MAIL_ENABLED` (server `.env`); Administration → AI assistant: capture, weekly review,
+  email (audited); role permissions **AI agents › Create and update records from text or email** (`agent.capture`) and
+  **› Weekly review** (`agent.review`), which no role has by default, not even Administrator.
+- **Nothing is saved without the user's confirmation.** The agent only fills a draft. Confirming checks it again and saves
+  it through the same rules, permissions and audit as the screens, all records or none.
+- **Never by the agent**: delete, change of owner, Won / Lost / On hold, lines of an existing opportunity, attachments. It
+  asks for mandatory fields the text doesn't give; it doesn't invent them.
+- A possible duplicate needs the user's decision. A new account is created Fresh; its lead or opportunity waits in the
+  draft until the account is approved, then the user is told and confirms.
+- An unconfirmed draft expires after `AGENT_DRAFT_TTL_DAYS` (7). The text of closed conversations is deleted after 90 days.
+- **Email**: only from active users of the allowed domains with a verified sender; replies go only to the sender.
+- **Weekly review** (`REVIEW_DAY`, `REVIEW_HOUR`): never changes a record. A reason is kept only when its evidence is in the
+  deal's data. Salespeople see their own deals, managers their reporting branch with a commentary whose figures come
+  from CRMpulse. "Apply" opens the normal screen, filled in.
+- Administrators see who used the agents, when and with what result, and in the question log the capture messages themselves
+  unless `AGENT_LOG_TEXT=false`. Deal notes are never logged.
 
 ## Administration
 

@@ -10,7 +10,7 @@ import { useAssistantAvailable } from "@/hooks/use-assistant-available";
 import { cn } from "@/lib/utils";
 import { AnswerCard, AnswerSkeleton } from "./answer-card";
 import { AskBox } from "./ask-box";
-import { useConversation } from "./use-conversation";
+import { boxLimit, useConversation } from "./use-conversation";
 
 /** Quick ask (docs/AI_ASSISTANT.md 9.4): a sparkle button in the sidebar foot and Ctrl+K / ⌘K open a right drawer
  *  with the ask box and the latest answer. It never asks or suggests anything by itself (CLAUDE.md AI rule). */
@@ -73,7 +73,8 @@ function QuickAsk({ onClose }: { onClose: () => void }) {
             autoFocus
             onAsk={chat.submit}
             pending={chat.pending}
-            maxChars={s?.max_question_chars ?? 500}
+            maxChars={boxLimit(s)}
+            canCapture={s?.can_capture}
             examples={latest ? [] : (s?.examples ?? []).slice(0, 4)}
             error={chat.fieldError}
             onClearError={chat.clearFieldError}

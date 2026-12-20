@@ -11,6 +11,7 @@ import { ProfileMenu } from "@/components/shell/profile-menu";
 import { WorkAs } from "@/components/shell/work-as";
 import { useAssistantAvailable } from "@/hooks/use-assistant-available";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useReviewAvailable } from "@/hooks/use-review-available";
 import { APP_NAME } from "@/lib/app-config";
 
 import { useTaskSummary } from "@/lib/api/engagement";
@@ -92,8 +93,9 @@ export function AppSidebar() {
   const setMobileOpen = useUi((s) => s.setMobileNavOpen);
   // Ask CRMpulse shows only when every switch allows it (docs/AI_ASSISTANT.md 9.2); menu-config stays the source.
   const assistant = useAssistantAvailable().available;
+  const review = useReviewAvailable();
   const groups = groupedMenuFor(permissions)
-    .map((g) => ({ ...g, entries: g.entries.filter((e) => e.id !== "assistant" || assistant) }))
+    .map((g) => ({ ...g, entries: g.entries.filter((e) => (e.id !== "assistant" || assistant) && (e.id !== "weekly-review" || review)) }))
     .filter((g) => g.entries.length);
 
   // Esc closes the phone drawer.

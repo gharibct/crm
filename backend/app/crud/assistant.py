@@ -10,9 +10,12 @@ from app.models.assistant import AssistantQuery
 from app.models.users import User
 from app.schemas.assistant import AssistantStats, QueryLogRead
 from app.schemas.common import Page
-from app.schemas.enums import AssistantFeedback, AssistantStatus
+from app.schemas.enums import AssistantChannel, AssistantFeedback, AssistantStatus
 
 HISTORY_ROWS = 20
+# Claude connector calls and agent runs share the log but are not questions to the assistant: left out of its history
+# and figures.
+_QUESTIONS = AssistantQuery.channel.not_in([AssistantChannel.MCP.value, AssistantChannel.AGENT.value])
 
 
 async def add_query(db: AsyncSession, row: AssistantQuery) -> AssistantQuery:
@@ -26,7 +29,7 @@ async def add_query(db: AsyncSession, row: AssistantQuery) -> AssistantQuery:
 
 async def history(db: AsyncSession, user_id: UUID) -> list[AssistantQuery]:
     return list((await db.execute(
-        select(AssistantQuery).where(AssistantQuery.acting_user_id == user_id)
+        select(AssistantQuery).where(AssistantQuery.acting_user_id == user_id, _QUESTIONS)
         .order_by(AssistantQuery.created_at.desc()).limit(HISTORY_ROWS)
     )).scalars())
 
@@ -44,7 +47,7 @@ async def stats(db: AsyncSession, days: int = 7) -> AssistantStats:
     since = datetime.now(UTC) - timedelta(days=days)
     rows = (await db.execute(
         select(AssistantQuery.status, AssistantQuery.feedback, func.count(), func.avg(AssistantQuery.total_ms))
-        .where(AssistantQuery.created_at >= since)
+        .where(AssistantQuery.created_at >= since, _QUESTIONS)
         .group_by(AssistantQuery.status, AssistantQuery.feedback)
     )).tuples().all()
     by_status: dict[str, int] = {}
@@ -68,13 +71,15 @@ async def stats(db: AsyncSession, days: int = 7) -> AssistantStats:
 
 
 async def list_queries(db: AsyncSession, *, skip: int, limit: int, status: str | None = None,
-                       question_type: str | None = None, user_id: UUID | None = None,
+                       question_type: str | None = None, channel: str | None = None, user_id: UUID | None = None,
                        date_from: datetime | None = None, date_to: datetime | None = None) -> Page[QueryLogRead]:
     conditions = []
     if status:
         conditions.append(AssistantQuery.status == status)
     if question_type:
         conditions.append(AssistantQuery.question_type == question_type)
+    if channel:
+        conditions.append(AssistantQuery.channel == channel)
     if user_id:
         conditions.append((AssistantQuery.acting_user_id == user_id) | (AssistantQuery.signed_in_user_id == user_id))
     if date_from:

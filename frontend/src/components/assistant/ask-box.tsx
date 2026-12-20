@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 
 const PLACEHOLDER = "Ask about sales, pipeline, targets, leads or accounts…";
+const CAPTURE_PLACEHOLDER = "Ask a question, or say what to record (a call, a new lead, a deal change)…";
 
 /** The question box: grows to 3 lines, Enter asks, Shift+Enter starts a new line. Ask is never disabled for an empty
  *  question (CLAUDE.md: the warn toast and an inline error say why); it is disabled only while a question is being
@@ -40,6 +41,7 @@ export function AskBox({
   error,
   onClearError,
   autoFocus,
+  canCapture = false,
 }: {
   onAsk: (question: string) => void;
   pending: boolean;
@@ -48,6 +50,8 @@ export function AskBox({
   error?: string | null;
   onClearError?: () => void;
   autoFocus?: boolean;
+  /** The box also takes text to record (docs/AI_AGENTS.md 6.7). */
+  canCapture?: boolean;
 }) {
   const banner = usePageBanner();
   const [text, setText] = React.useState("");
@@ -102,7 +106,7 @@ export function AskBox({
             rows={1}
             value={text}
             autoFocus={autoFocus}
-            placeholder={PLACEHOLDER}
+            placeholder={canCapture ? CAPTURE_PLACEHOLDER : PLACEHOLDER}
             aria-invalid={shown ? true : undefined}
             aria-describedby={shown ? "assistant-question-error" : undefined}
             onChange={(e) => {

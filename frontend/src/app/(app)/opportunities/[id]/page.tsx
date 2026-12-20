@@ -13,7 +13,7 @@ export default async function OpportunityPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { tab, action } = await searchParams;
+  const { tab, action, stage, review, suggestion } = await searchParams;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
-  return <OpportunityDetailView id={id} initialTab={one(tab)} initialAction={one(action)} />;
+  return <OpportunityDetailView id={id} initialTab={one(tab)} initialAction={one(action)} initialStage={one(stage)} source={{ review: one(review), suggestion: one(suggestion) }} />;
 }

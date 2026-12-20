@@ -306,7 +306,7 @@ function Detail({ account: a }: { account: Account }) {
             {tab === "opportunities" ? <AccountOpportunities a={a} newReason={newOpportunityReason} onNew={newOpportunity} /> : null}
             {tab === "contacts" ? <AccountContactsCard accountId={a.id} addReason={addContactReason} onAdd={addContact} /> : null}
             {tab === "activities" ? (
-              <ActivityTimelineCards filter={{ account_id: a.id }} preset={preset} logReason={logReason} description="Calls, emails, meetings and notes at this account, its leads and opportunities" />
+              <ActivityTimelineCards filter={{ account_id: a.id }} preset={preset} logReason={logReason} capture={{ context: { account_code: a.code }, label: a.name }} description="Calls, emails, meetings and notes at this account, its leads and opportunities" />
             ) : null}
             {tab === "tasks" ? (
               <TaskTable

@@ -10,7 +10,19 @@ from sqlalchemy import select, update
 from app.core.db import AsyncSessionLocal
 from app.models.audit import UserActivityLog
 from app.models.opportunity import Opportunity, OpportunityHistory
-from tests.helpers import API, attach_po, create_lead, create_opportunity, line, lose, move, opportunity_payload, win
+from tests.helpers import (
+    API,
+    attach_po,
+    create_lead,
+    create_opportunity,
+    first_line_id,
+    fy_date,
+    line,
+    lose,
+    move,
+    opportunity_payload,
+    win,
+)
 
 URL = f"{API}/opportunities"
 
@@ -70,7 +82,7 @@ async def test_opportunity_needs_requirement_and_value(seller, seeded_db):
     assert resp.status_code == 422 and _code(resp) == "QUALIFICATION_REQUIRED"
     assert resp.json()["detail"]["missing"] == ["estimated_value"]
     opp = await create_opportunity(seller, seeded_db, bant_need=None)
-    resp = await move(seller, opp["id"], seeded_db, "Proposal Preparation", expected_close_date="2027-01-31")
+    resp = await move(seller, opp["id"], seeded_db, "Proposal Preparation", expected_close_date="2027-01-31", change_reason="Test")
     assert resp.status_code == 422 and resp.json()["detail"]["missing"] == ["bant_need"]
     l2 = opportunity_payload(seeded_db, "Proposal Submission", bant_need=None, expected_close_date="2027-01-31")
     resp = await seller.post(URL, json=l2)
@@ -98,7 +110,7 @@ async def test_progression_skipping_stages_and_history(seller, seeded_db):
 async def test_history_days_in_stage_and_journey_totals(seller, seller2, seeded_db):
     opp = await create_opportunity(seller, seeded_db)
     close = (date.today() + timedelta(days=30)).isoformat()
-    await move(seller, opp["id"], seeded_db, "Proposal Submission", expected_close_date=close)
+    await move(seller, opp["id"], seeded_db, "Proposal Submission", expected_close_date=close, change_reason="Test")
     # Transitions can't be dated before the previous one, so back-date the rows directly.
     today = date.today()
     async with AsyncSessionLocal() as db:
@@ -195,7 +207,7 @@ async def test_close_date_mandatory_from_configured_substage(seller, seeded_db):
     resp = await seller.patch(f"{URL}/{opp['id']}", json={"expected_close_date": None})
     assert resp.status_code == 422 and _code(resp) == "EXPECTED_CLOSE_REQUIRED"
     close = (date.today() + timedelta(days=40)).isoformat()
-    resp = await move(seller, opp["id"], seeded_db, "Proposal Submission", expected_close_date=close)
+    resp = await move(seller, opp["id"], seeded_db, "Proposal Submission", expected_close_date=close, change_reason="Test")
     assert resp.status_code == 200 and resp.json()["funnel_code"] == "L2"
     assert (await seller.patch(f"{URL}/{opp['id']}", json={"expected_close_date": None})).status_code == 422
 
@@ -388,6 +400,9 @@ async def test_after_closed_lost_only_attachments_can_be_added(seller, seeded_db
     opp = await create_opportunity(seller, ids)
     files = f"{API}/attachments/opportunity/{opp['id']}"
     file_id = (await seller.post(files, files={"file": ("a.txt", b"x", "text/plain")})).json()["id"]
+    row = {"line_item_id": await first_line_id(seller, opp["id"]), "description": "Delivery", "revenue_date": fy_date(1),
+           "revenue_type_id": str(ids["REVENUE_STREAM:Hardware"]), "amount": 1_000}
+    assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=row)).status_code == 201
     await lose(seller, opp["id"], ids)
 
     assert (await seller.post(files, files={"file": ("b.txt", b"y", "text/plain")})).status_code == 201
@@ -483,8 +498,8 @@ async def test_split_moves_line_items_and_shares_pre_split_history(seller, seede
         line(seeded_db, 30_000, product="MAXIMO", description="Servers"),
         line(seeded_db, 20_000, product="SAPS4", description="Storage"),
     ])).json()
-    revenue = {"line_item_id": items[1]["id"], "description": "Delivery", "fy_id": str(seeded_db["fy"]),
-               "revenue_type_id": str(seeded_db["REVENUE_STREAM:Hardware"]), "period_type": "Month", "period": 10,
+    revenue = {"line_item_id": items[1]["id"], "description": "Delivery", "revenue_date": fy_date(10),
+               "revenue_type_id": str(seeded_db["REVENUE_STREAM:Hardware"]),
                "amount": 20_000}
     assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=revenue)).status_code == 201
     split_url = f"{URL}/{opp['id']}/split"
@@ -499,9 +514,9 @@ async def test_split_moves_line_items_and_shares_pre_split_history(seller, seede
     moved = (await seller.get(f"{URL}/{new['id']}/line-items")).json()
     assert moved[0]["line_number"] == 1 and moved[0]["scheduled_total"] == 20_000
     assert (await seller.get(f"{URL}/{new['id']}/revenue")).json()["total"] == 20_000
-    # The source keeps its system row (no longer synced: a second row was added before the split).
-    left = (await seller.get(f"{URL}/{opp['id']}/revenue")).json()["items"]
-    assert [r["system_generated"] for r in left] == [True]
+    # The source keeps only its own line's hidden row.
+    left = (await seller.get(f"{URL}/{opp['id']}/revenue")).json()
+    assert left["items"] == [] and left["auto_scheduled"] == 30_000
     assert (await seller.get(f"{URL}/{opp['id']}")).json()["estimated_value"] == 30_000
     await move(seller, new["id"], seeded_db, "Client Meeting / Scope Discussion")
     new_history = (await seller.get(f"{URL}/{new['id']}/history")).json()

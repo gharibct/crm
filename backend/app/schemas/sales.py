@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.enums import LineItemType, RevenuePeriod, RevenueStatus
+from app.schemas.enums import LineItemType, RevenueStatus
 
 NAME = Field(min_length=1, max_length=200)
 
@@ -97,27 +97,20 @@ class LineItemRead(BaseModel):
     drop_remarks: str | None = None
     scheduled_total: float = 0  # sum of the line's revenue schedule
     revenue_term_count: int = 0
+    system_total: float = 0  # the hidden system rows (what people left unscheduled); 0 = scheduled by hand in full
 
 
 class RevenueIn(BaseModel):
-    """One revenue projection row (Revenue tab): a line or the whole opportunity (`line_item_id` null = All), what it
-    is, its type (Revenue stream list), a financial-year month or quarter, the value, a status and remarks."""
+    """One revenue projection row (Revenue tab): its line (always one, decision 2026-12-16), what it is, its type
+    (Revenue stream list), the date it is expected on (decision 2026-12-16), the value and remarks. The status is not entered: the stage
+    sets it."""
 
-    line_item_id: UUID | None = None
+    line_item_id: UUID
     description: str = Field(min_length=1, max_length=300)
     revenue_type_id: UUID
-    fy_id: UUID
-    period_type: RevenuePeriod
-    period: int = Field(ge=1, le=12, description="Month 1-12 or quarter 1-4 of the financial year.")
+    revenue_date: date
     amount: float = Field(ge=0)
-    status: RevenueStatus = RevenueStatus.PROJECTED
     remarks: str | None = Field(default=None, max_length=1000)
-
-    @model_validator(mode="after")
-    def _quarter(self):
-        if self.period_type == RevenuePeriod.QUARTER and self.period > 4:
-            raise ValueError("A quarter is 1 to 4.")
-        return self
 
 
 class RevenueRead(BaseModel):
@@ -125,16 +118,11 @@ class RevenueRead(BaseModel):
     id: UUID
     sr_no: int
     line_item_id: UUID | None = None
-    line_number: int | None = None  # None = All
+    line_number: int | None = None  # None only on an older row not tied to a line
     description: str | None = None
     revenue_type_id: UUID | None = None
     revenue_type: str = ""
-    period_type: RevenuePeriod
-    revenue_date: date  # end of the period
-    fy_id: UUID | None = None  # None when no financial year covers the date (old Salesforce rows)
-    period: int | None = None
-    period_label: str = ""  # "Q2" or "Jun 2026"
-    fy_label: str = ""  # "FY26-27"; empty when no financial year covers the date
+    revenue_date: date
     amount: float
     amount_usd: float
     status: RevenueStatus
@@ -142,20 +130,76 @@ class RevenueRead(BaseModel):
     milestone: str | None = None
     payment_term: str = ""
     recognized_amount: float | None = None
-    system_generated: bool = False
-    auto_sync: bool = False  # still follows the opportunity's value and expected close
 
 
 class RevenueSummary(BaseModel):
-    """The Revenue tab: rows by date, their total and the gap to the estimated value (a warning, never blocked:
-    Salesforce schedules differ from the line value on about 1 line in 8)."""
+    """The Revenue tab: the rows people entered by date, their total and the gap to the estimated value.
+    `auto_scheduled` is what the hidden system rows hold; reports count it."""
 
     items: list[RevenueRead]
     total: float
     estimated_value: float
     unscheduled: float  # estimated value - total
+    auto_scheduled: float
     total_usd: float
     estimated_value_usd: float
+
+
+class RevenuePlanIn(BaseModel):
+    """Split revenue (decision 2026-12-17; the screen sends one line): the schedule of one or more lines in one go. The lines' projected rows are
+    replaced by `rows` (Recognized rows stay); each row must be on one of `line_item_ids`."""
+
+    line_item_ids: list[UUID] = Field(min_length=1)
+    rows: list[RevenueIn] = Field(min_length=1, max_length=1000)
+
+
+class RevenueAdjustIn(BaseModel):
+    """One revenue row as the user confirmed it in the Revenue impact step (decision 2026-12-17)."""
+
+    id: UUID
+    revenue_date: date
+    amount: float = Field(ge=0)
+
+
+class RevenueImpactRequest(BaseModel):
+    """What a change would do to the revenue rows: the proposed expected close date and / or the lines as the Edit
+    page would save them (a line sent with its `id` keeps its rows)."""
+
+    expected_close_date: date | None = None
+    line_items: list[LineItemIn] | None = None
+
+
+class RevenueImpactRow(BaseModel):
+    id: UUID
+    line_item_id: UUID
+    line_number: int
+    description: str | None = None
+    revenue_type: str = ""
+    status: RevenueStatus
+    editable: bool  # False: a Recognized row, shown for context only
+    old_date: date
+    new_date: date
+    old_amount: float
+    new_amount: float
+
+
+class RevenueImpactLine(BaseModel):
+    line_item_id: UUID
+    line_number: int
+    description: str
+    old_value: float
+    new_value: float
+    other_total: float  # the line's rows not listed (they don't change)
+
+
+class RevenueImpactRead(BaseModel):
+    """Empty `rows`: nothing to confirm. `stamp` goes back with the confirmed rows (409 REVENUE_CHANGED if the
+    revenue changed meanwhile)."""
+
+    stamp: str
+    months: int  # whole months the projected rows move
+    rows: list[RevenueImpactRow]
+    lines: list[RevenueImpactLine]
 
 
 class SaleItemIn(BaseModel):

@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronDown, KeyRound, LogOut } from "lucide-react";
+import { ChevronDown, KeyRound, LogOut, Plug } from "lucide-react";
 
 import {
   PASSWORD_MIN_LENGTH,
@@ -12,9 +12,11 @@ import {
   useChangePassword,
   useLogout,
 } from "@/lib/api/auth";
+import { useMcpAvailable } from "@/lib/api/mcp";
 import { roleDisplayName } from "@/lib/role-labels";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/stores/session";
+import { ConnectedAppsDialog } from "@/components/shell/connected-apps-dialog";
 import { Button } from "@/components/ui/button";
 import { ButtonSpinner } from "@/components/forms/form-primitives";
 import {
@@ -160,6 +162,8 @@ export function ProfileMenu({ trigger = "avatar", rail = false }: { trigger?: "r
   const logout = useLogout();
   const { data: authConfig } = useAuthConfig();
   const [changeOpen, setChangeOpen] = React.useState(false);
+  const mcpAvailable = useMcpAvailable();
+  const [appsOpen, setAppsOpen] = React.useState(false);
 
   if (!user) return null;
   // Under Work as the menu shows the person being worked as; the role line says who is really signed in.
@@ -235,6 +239,12 @@ export function ProfileMenu({ trigger = "avatar", rail = false }: { trigger?: "r
               Change Password
             </DropdownMenuItem>
           ) : null}
+          {mcpAvailable ? (
+            <DropdownMenuItem onSelect={() => setAppsOpen(true)}>
+              <Plug className="size-4" />
+              Connected apps
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem variant="destructive" onSelect={handleSignOut}>
             <LogOut className="size-4" />
             Sign out
@@ -243,6 +253,7 @@ export function ProfileMenu({ trigger = "avatar", rail = false }: { trigger?: "r
       </DropdownMenu>
 
       {changeOpen ? <ChangePasswordDialog onClose={() => setChangeOpen(false)} /> : null}
+      {appsOpen ? <ConnectedAppsDialog onClose={() => setAppsOpen(false)} /> : null}
     </>
   );
 }

@@ -1,7 +1,7 @@
 """Dropped opportunity lines and the per-line disposition on Closed Won (decision 2026-12-02): Won / Dropped /
 still in hunt (moved to a new open opportunity)."""
 
-from tests.helpers import API, create_opportunity, line, move
+from tests.helpers import API, create_opportunity, fy_date, line, move
 
 URL = f"{API}/opportunities"
 
@@ -80,8 +80,8 @@ async def test_drop_is_refused_when_closed_and_for_other_scope(seller, seller2, 
 
 async def test_closed_won_with_won_dropped_and_hunt_lines(seller, seeded_db):
     opp, items = await _three_lines(seller, seeded_db, "Solution Development")
-    revenue = {"line_item_id": items[2]["id"], "description": "Support run", "fy_id": str(seeded_db["fy"]),
-               "revenue_type_id": str(seeded_db["REVENUE_STREAM:Hardware"]), "period_type": "Month", "period": 10, "amount": 15_000}
+    revenue = {"line_item_id": items[2]["id"], "description": "Support run", "revenue_date": fy_date(10),
+               "revenue_type_id": str(seeded_db["REVENUE_STREAM:Hardware"]), "amount": 15_000}
     assert (await seller.post(f"{URL}/{opp['id']}/revenue", json=revenue)).status_code == 201
     resp = await _win(seller, opp["id"], seeded_db, line_dispositions=[
         {"line_id": items[1]["id"], "disposition": "dropped", "drop_reason_id": str(seeded_db["LOSS_REASON:No budget"])},

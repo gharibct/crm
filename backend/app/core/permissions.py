@@ -40,7 +40,13 @@ PERMISSION_GROUPS: tuple[PermissionGroup, ...] = (
     PermissionGroup("analysis", "Sales Insights", (_p("analysis.view", "View"),)),
     PermissionGroup("lead_analysis", "Lead Insights", (_p("lead_analysis.view", "View"),)),
     # Ask CRMpulse (docs/AI_ASSISTANT.md): each answer also needs the permission of the screen it comes from.
-    PermissionGroup("assistant", "Ask CRMpulse (AI)", (_p("assistant.ask", "Use"),)),
+    PermissionGroup("assistant", "Ask CRMpulse (AI)", (_p("assistant.ask", "Use"), _p("assistant.mcp", "Use from Claude"))),
+    # docs/AI_AGENTS.md: capture also needs the normal create / edit permission of each record it drafts.
+    PermissionGroup(
+        "agents",
+        "AI agents",
+        (_p("agent.capture", "Create and update records from text or email"), _p("agent.review", "Weekly review")),
+    ),
     PermissionGroup(
         "leads",
         "Leads",
@@ -188,8 +194,12 @@ _MANAGING = _SELLING_BASE | {
     "order.view", "order.create", "order.edit", "target.view", "target.plan",
 }  # fmt: skip
 
+# The Claude connector (docs/MCP_SERVER.md, switch 3) and the agents (docs/AI_AGENTS.md, section 3) send CRM data to a
+# model: no role has them until an administrator ticks them in Role Management.
+_NEVER_BY_DEFAULT = {"assistant.mcp", "agent.capture", "agent.review"}
+
 DEFAULT_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    "ADMIN": frozenset(PERMISSIONS),
+    "ADMIN": frozenset(PERMISSIONS - _NEVER_BY_DEFAULT),
     "SALES_HEAD": frozenset(_MANAGING | {"target.plan_all", "order.view_all", "attachment.delete_any", "account.edit_all",
                                          "sales_structure.view", "ownership.bulk_transfer"}),
     "SALES_MANAGER": frozenset(_MANAGING),

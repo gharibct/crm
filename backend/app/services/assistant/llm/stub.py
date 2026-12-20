@@ -178,12 +178,23 @@ def route_question(question: str, system: str) -> dict[str, Any]:
     return {"type": "unsupported", "params": {"reason": "not recognised"}}
 
 
+def intake(text: str) -> dict[str, Any]:
+    """Question, capture or other, by keywords (services/agents/intake.py)."""
+    q = re.sub(r"^subject:.*\n", "", text.lower()).strip()  # an email: the subject must not hide a question
+    question = re.match(r"\s*(how|what|who|which|show|when|where|is|are|did|do)\b", q) or q.rstrip().endswith("?")
+    capture = re.search(r"\b(met|called|spoke|create|add|log|update|new (lead|opportunity|deal|account|contact)|move|"
+                        r"remind|task|next step|forwarded)\b", text.lower())
+    return {"type": "question" if question else "capture" if capture else "other", "params": {}}
+
+
 class StubClient:
     provider = "stub"
     model = "keyword-rules"
 
     async def route(self, system: str, question: str, schema: RouteSchema, *, correction: str | None = None
                     ) -> RouteResult:
+        if any(t.name == "capture" for t in schema.tools):  # the agents' intake call
+            return RouteResult(raw=intake(question), provider=self.provider, model=self.model, ms=0)
         return RouteResult(raw=route_question(question, system), provider=self.provider, model=self.model, ms=0)
 
     async def health(self) -> Health:

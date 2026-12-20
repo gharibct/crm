@@ -8,7 +8,7 @@ from sqlalchemy import update
 
 from app.core.db import AsyncSessionLocal
 from app.models.opportunity import Opportunity
-from tests.helpers import API, create_opportunity, current_month, line, lose, move, win
+from tests.helpers import API, create_opportunity, current_month, fy_date, line, lose, move, win
 
 URL = f"{API}/opportunities"
 
@@ -29,80 +29,73 @@ async def _two_line_opportunity(client, ids, **overrides) -> dict:
     ], **overrides)
 
 
-def _revenue(ids, amount, *, period_type="Month", period=1, **extra) -> dict:
+def _revenue(ids, amount, *, month=1, **extra) -> dict:
     return {"description": "Implementation milestone", "revenue_type_id": str(ids["REVENUE_STREAM:Implementation Services"]),
-            "fy_id": str(ids["fy"]), "period_type": period_type, "period": period, "amount": amount, **extra}
+            "revenue_date": fy_date(month), "amount": amount, **extra}
 
 
 async def test_revenue_projection(seller, seller2, presales, seeded_db):
-    """Revenue tab (2026-11-29): rows for a line or the whole opportunity, a FY month or quarter stored as its end
-    date, status and remarks. The total always equals the value (decision 2026-12-03): the system row gives way to
-    rows people add, takes back what they remove, and a change that can't be absorbed is refused."""
+    """Revenue tab (2026-11-29): rows per line, a FY month or quarter stored as its end date, status and remarks. The
+    hidden system rows hold what isn't scheduled (decision 2026-12-16), and a change that can't be absorbed is refused."""
     ids = seeded_db
     opp = await _two_line_opportunity(seller, ids)
     lines = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()
+    first_line, second_line = lines[0]["id"], lines[1]["id"]
     url = f"{URL}/{opp['id']}/revenue"
-    [system] = (await seller.get(url)).json()["items"]
-    assert system["system_generated"] and system["amount"] == 100_000
+    empty = (await seller.get(url)).json()
+    assert empty["items"] == [] and empty["auto_scheduled"] == 100_000
 
-    q2 = await seller.post(url, json=_revenue(ids, 30_000, period_type="Quarter", period=2, line_item_id=lines[1]["id"]))
+    q2 = await seller.post(url, json=_revenue(ids, 30_000, month=6, line_item_id=second_line))
     assert q2.status_code == 201, q2.text
-    month = await seller.post(url, json=_revenue(ids, 50_000, period=1, status="Confirmed", remarks="PO received"))
+    month = await seller.post(url, json=_revenue(ids, 50_000, remarks="PO received",
+                                                 line_item_id=first_line))
     body = month.json()
-    mine = [r for r in body["items"] if not r["system_generated"]]
-    first, second = mine  # ordered by period; the quarter row is stored as the quarter's last day
-    assert (first["period_type"], first["period"], first["line_number"], first["status"]) == ("Month", 1, None, "Confirmed")
-    assert (second["period_type"], second["period"], second["line_number"]) == ("Quarter", 2, 2)
-    assert second["period_label"] == "Q2" and second["fy_label"] == "FY-current" and second["revenue_type"] == "Implementation Services"
-    assert next(r for r in body["items"] if r["system_generated"])["amount"] == 20_000
-    assert body["total"] == 100_000 and body["unscheduled"] == 0
+    first, second = body["items"]  # ordered by date
+    assert (first["revenue_date"], first["line_number"], first["status"]) == (fy_date(1), 1, "Projected")
+    assert (second["revenue_date"], second["line_number"], second["revenue_type"]) == (fy_date(6), 2, "Implementation Services")
+    assert (body["total"], body["unscheduled"], body["auto_scheduled"]) == (80_000, 20_000, 20_000)
 
-    # Raising a row takes from the system row, which stays (at 0); then there is nothing left to absorb more.
-    edited = await seller.put(f"{url}/{second['id']}", json=_revenue(ids, 50_000, period_type="Quarter", period=3))
-    assert edited.status_code == 200, edited.text
-    items = edited.json()["items"]
-    assert [r["amount"] for r in items if r["system_generated"]] == [0] and edited.json()["total"] == 100_000
-    assert next(r for r in items if r["id"] == second["id"])["line_number"] is None  # moved to All
-    over = await seller.post(url, json=_revenue(ids, 1))
-    assert over.status_code == 422 and _code(over) == "REVENUE_EXCEEDS_VALUE"
-
-    # Deleting a row puts its amount back on the system row; a line's rows can't exceed the line's value.
-    gone = await seller.delete(f"{url}/{first['id']}")
-    assert gone.status_code == 200 and gone.json()["total"] == 100_000
-    assert [r["amount"] for r in gone.json()["items"] if r["system_generated"]] == [50_000]
-    too_much = await seller.post(url, json=_revenue(ids, 45_000, line_item_id=lines[1]["id"]))
+    # A line's rows can't exceed the line's value; deleting a row leaves its amount unscheduled again.
+    too_much = await seller.post(url, json=_revenue(ids, 15_000, line_item_id=second_line))
     assert too_much.status_code == 422 and _code(too_much) == "REVENUE_EXCEEDS_LINE"
+    edited = await seller.put(f"{url}/{second['id']}", json=_revenue(ids, 40_000, month=9,
+                                                                    line_item_id=second_line))
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["total"], edited.json()["auto_scheduled"]) == (90_000, 10_000)
+    gone = await seller.delete(f"{url}/{first['id']}")
+    assert gone.status_code == 200 and (gone.json()["total"], gone.json()["auto_scheduled"]) == (40_000, 60_000)
 
     # Validation: a type from another list, a quarter 5, a negative value, a line of another opportunity.
-    assert (await seller.post(url, json=_revenue(ids, 1, revenue_type_id=str(ids["HOLD_REASON:Other"])))).status_code == 422
-    assert (await seller.post(url, json=_revenue(ids, 1, period_type="Quarter", period=5))).status_code == 422
-    assert (await seller.post(url, json=_revenue(ids, -1))).status_code == 422
+    on_line = {"line_item_id": first_line}
+    assert (await seller.post(url, json=_revenue(ids, 1, revenue_type_id=str(ids["HOLD_REASON:Other"]), **on_line))).status_code == 422
+    assert (await seller.post(url, json=_revenue(ids, 1, revenue_date="2026-02-30", **on_line))).status_code == 422
+    assert (await seller.post(url, json=_revenue(ids, -1, **on_line))).status_code == 422
+    assert (await seller.post(url, json=_revenue(ids, 1))).status_code == 422  # no line
     other = await create_opportunity(seller, ids)
     other_line = (await seller.get(f"{URL}/{other['id']}/line-items")).json()[0]["id"]
     assert (await seller.post(url, json=_revenue(ids, 1, line_item_id=other_line))).status_code == 422
 
     # Scope: out of scope is 404; contributors get no visibility.
     assert (await seller2.get(url)).status_code == 404
-    assert (await seller2.post(url, json=_revenue(ids, 1))).status_code == 404
+    assert (await seller2.post(url, json=_revenue(ids, 1, **on_line))).status_code == 404
     assert (await presales.get(url)).status_code == 404
 
-    # Removing a line deletes its own rows; the 50,000 entered on All still fits the new 60,000, so it stays as
-    # entered and the system row takes the rest.
-    row = (await seller.post(url, json=_revenue(ids, 10_000, line_item_id=lines[1]["id"]))).json()["items"]
-    assert any(r["line_number"] == 2 for r in row)
-    keep_first = [{**line(ids, 60_000), "id": lines[0]["id"]}]
+    # Removing a line deletes its own rows.
+    keep_first = [{**line(ids, 60_000), "id": first_line}]
     assert (await seller.put(f"{URL}/{opp['id']}/line-items", json=keep_first)).status_code == 200
     after = (await seller.get(url)).json()
-    assert all(r["line_number"] is None for r in after["items"]) and after["total"] == 60_000
-    assert sorted((r["amount"], r["system_generated"]) for r in after["items"]) == [(10_000, True), (50_000, False)]
+    assert after["items"] == [] and after["auto_scheduled"] == 60_000
 
     # Still editable after Closed Won (delivery data), not after Lost.
     await win(seller, opp["id"], ids)
-    recognized = await seller.post(url, json=_revenue(ids, 5_000, status="Recognized"))
-    assert recognized.status_code == 201 and recognized.json()["total"] == 60_000
+    recognized = await seller.post(url, json=_revenue(ids, 5_000, status="Recognized", **on_line))
+    assert recognized.status_code == 201 and recognized.json()["total"] == 5_000
+    assert [r["status"] for r in recognized.json()["items"]] == ["Confirmed"]  # set by the stage, whatever is sent
+    assert recognized.json()["auto_scheduled"] == 55_000
     lost = await create_opportunity(seller, ids)
     await lose(seller, lost["id"], ids)
-    resp = await seller.post(f"{URL}/{lost['id']}/revenue", json=_revenue(ids, 1))
+    lost_line = (await seller.get(f"{URL}/{lost['id']}/line-items")).json()[0]["id"]
+    resp = await seller.post(f"{URL}/{lost['id']}/revenue", json=_revenue(ids, 1, line_item_id=lost_line))
     assert resp.status_code == 422 and _code(resp) == "OPPORTUNITY_CLOSED"
 
 
@@ -113,7 +106,7 @@ async def test_edit_saves_lines_with_the_form(seller, seller2, seeded_db):
     opp = await _two_line_opportunity(seller, ids)
     lines = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()
     items = [{**line(ids, 70_000), "id": lines[0]["id"]}, line(ids, 5_000, sbu="INFRA", product="MAXIMO", description="Support")]
-    resp = await seller.patch(f"{URL}/{opp['id']}", json={"next_step": "Send proposal", "line_items": items})
+    resp = await seller.patch(f"{URL}/{opp['id']}", json={"next_step": "Send proposal", "line_items": items, "change_reason": "Test"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["estimated_value"] == 75_000 and body["line_item_count"] == 2 and body["next_step"] == "Send proposal"
@@ -143,7 +136,7 @@ async def test_sale_items_apply_from_l1(seller, seller2, seeded_db):
     resp = await seller.post(url, json=_sale(ids, 1_000))
     assert resp.status_code == 422 and _code(resp) == "SALE_ITEMS_NOT_YET"
 
-    assert (await move(seller, opp["id"], ids, "Proposal Preparation", expected_close_date="2027-01-31")).status_code == 200
+    assert (await move(seller, opp["id"], ids, "Proposal Preparation", expected_close_date="2027-01-31", change_reason="Test")).status_code == 200
     assert (await move(seller, opp["id"], ids, "Commercial Negotiation")).status_code == 200
     lines = (await seller.get(f"{URL}/{opp['id']}/line-items")).json()
     added = await seller.post(url, json=_sale(ids, 40_000, quantity=4, unit_price=10_000, line_item_id=lines[1]["id"],

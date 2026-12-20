@@ -447,11 +447,11 @@ async def test_opportunity_funnel_reached_from_stage_history(seller, seller2, se
     close = (date.today() + timedelta(days=40)).isoformat()
     await create_opportunity(seller, seeded_db)  # L3
     l2 = await create_opportunity(seller, seeded_db)
-    assert (await move(seller, l2["id"], seeded_db, "Proposal Submission", expected_close_date=close)).status_code == 200
+    assert (await move(seller, l2["id"], seeded_db, "Proposal Submission", expected_close_date=close, change_reason="Test")).status_code == 200
     won = await create_opportunity(seller, seeded_db)
     await win(seller, won["id"], seeded_db)  # L3 straight to won: L2 and L1 count as reached
     lost = await create_opportunity(seller, seeded_db)
-    assert (await move(seller, lost["id"], seeded_db, "Commercial Negotiation", expected_close_date=close)).status_code == 200
+    assert (await move(seller, lost["id"], seeded_db, "Commercial Negotiation", expected_close_date=close, change_reason="Test")).status_code == 200
     await lose(seller, lost["id"], seeded_db)  # got to L1, then lost
     held = await create_opportunity(seller, seeded_db)
     await seller.post(f"{API}/opportunities/{held['id']}/hold", json={"reason_id": str(seeded_db["HOLD_REASON:Other"]), "remarks": "x"})

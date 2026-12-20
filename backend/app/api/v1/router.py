@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     access_admin,
     access_history,
     accounts,
+    agents,
     analysis,
     analytics,
     assistant,
@@ -15,6 +16,7 @@ from app.api.v1.endpoints import (
     home,
     lead_analysis,
     leads,
+    mcp,
     notifications,
     opportunities,
     orders,
@@ -50,3 +52,5 @@ api_router.include_router(home.router)
 api_router.include_router(attachments.router)
 api_router.include_router(exports.router)
 api_router.include_router(assistant.router)
+api_router.include_router(mcp.router)
+api_router.include_router(agents.router)

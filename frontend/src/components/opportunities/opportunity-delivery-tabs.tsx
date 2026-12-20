@@ -1,10 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarRange, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { ExportButton } from "@/components/forms/export-button";
-import { ChoiceChips } from "@/components/forms/choice-chips";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
 import { EmptyState } from "@/components/forms/empty-state";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
@@ -18,10 +17,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError } from "@/lib/api/client";
-import { currentFy, fyMonths, fyQuarters, lookupsOf, useConfig, type ConfigBundle } from "@/lib/api/config";
+import { lookupsOf, useConfig } from "@/lib/api/config";
+import { formatDayMonYear } from "@/lib/format-date";
 import {
   LINE_ITEM_TYPE_LABEL,
-  REVENUE_STATUSES,
   SYSTEM_REVENUE_TYPE,
   useLineItems,
   useRevenue,
@@ -30,19 +29,19 @@ import {
   useSaveSaleItem,
   type LineItem,
   type Opportunity,
-  type RevenuePeriod,
   type RevenueRow,
-  type RevenueStatus,
   type SaleItem,
 } from "@/lib/api/opportunities";
 import { REPORTING_CURRENCY, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 
+import { RevenuePlanDrawer } from "./revenue-plan-drawer";
+
 // The opportunity's Revenue and Sale Items tabs (decision 2026-11-29, docs/REQUIREMENTS.md "Opportunities"):
-// - Revenue: the revenue projection (line or All, description, revenue type, FY month or quarter, value, status,
-//   remarks). Its total always equals the estimated value (decision 2026-12-03): the API moves system generated rows
-//   to take up any difference and refuses a change it can't absorb (REVENUE_EXCEEDS_VALUE / _LINE).
+// - Revenue: the revenue projection people enter (line, milestone description and type, revenue date, milestone
+//   amount). The status follows the stage and Remarks are hidden for now (both decisions 2026-12-16). What they haven't scheduled sits on hidden system rows, one per line, which reports count but this tab
+//   never lists (decision 2026-12-16). The API refuses rows above the value (REVENUE_EXCEEDS_VALUE / _LINE).
 // - Sale Items: what is actually delivered as per the order, from L1 (line or All, item type, optional quantity and
 //   price, value, remarks).
 // Revenue stays editable after Closed Won; Sale Items lock then (decision 2026-12-03). Closed Lost and an Inactive
@@ -57,11 +56,14 @@ function lineLabel(lines: LineItem[], id: string | null): string {
   return l ? `${l.line_number} · ${l.item_type === "Product" ? l.product : l.offering}` : "All";
 }
 
-/** "All" plus each line, for the Opportunity line number picker. */
-function LinePicker({ id, lines, value, onChange }: { id: string; lines: LineItem[]; value: string; onChange: (v: string) => void }) {
+/** Each line, for the Opportunity line number picker. `emptyLabel`: "All" for Sale Items, a prompt where a line is
+ * required. */
+function LinePicker({ id, lines, value, emptyLabel, invalid, onChange }: {
+  id: string; lines: LineItem[]; value: string; emptyLabel: string; invalid?: boolean; onChange: (v: string) => void;
+}) {
   return (
-    <NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">All (whole opportunity)</option>
+    <NativeSelect id={id} aria-invalid={invalid ? true : undefined} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{emptyLabel}</option>
       {lines.map((l) => (
         <option key={l.id} value={l.id}>
           Line {l.line_number} · {LINE_ITEM_TYPE_LABEL[l.item_type]} · {l.item_type === "Product" ? l.product : l.offering}
@@ -86,8 +88,6 @@ function TabCard({ title, note, action, children }: { title: string; note: strin
   );
 }
 
-const SYSTEM_ROW_REASON = "System generated: updated automatically as revenue is added, so it can't be edited or removed.";
-
 function EditButton({ label, reason, onClick }: { label: string; reason: string | null; onClick: () => void }) {
   return (
     <GatedButton reason={reason} variant="ghost" size="icon-sm" aria-label={label} title={reason ? undefined : label} onClick={onClick}>
@@ -96,8 +96,11 @@ function EditButton({ label, reason, onClick }: { label: string; reason: string 
   );
 }
 
-/** The footer total and how it compares with the estimated value. */
-function Totals({ total, value, currency, label, usd }: { total: number; value: number; currency: string; label: string; usd?: { total: number; value: number } }) {
+/** The footer total and how it compares with the estimated value. `shortfall` words the part not covered, when being
+ * below the value is normal (revenue). */
+function Totals({ total, value, currency, label, usd, shortfall }: {
+  total: number; value: number; currency: string; label: string; usd?: { total: number; value: number }; shortfall?: (amount: string) => string;
+}) {
   const gap = value - total;
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-1 border-t border-line px-6 py-3.5 text-sm tabular-nums">
@@ -109,9 +112,13 @@ function Totals({ total, value, currency, label, usd }: { total: number; value: 
         {label} <b className="text-ink">{formatMoney(total, currency, false)}</b>
         {usd ? ` · ${formatMoney(usd.total)}` : ""}
       </span>
-      <span className={cn(Math.abs(gap) >= 0.01 ? "font-semibold text-warning" : "text-success")}>
-        {Math.abs(gap) < 0.01 ? "Matches the estimated value" : `${formatMoney(Math.abs(gap), currency, false)} ${gap > 0 ? "below" : "above"} the estimated value`}
-      </span>
+      {shortfall && gap >= 0.01 ? (
+        <span className="text-ink-muted">{shortfall(formatMoney(gap, currency, false))}</span>
+      ) : (
+        <span className={cn(Math.abs(gap) >= 0.01 ? "font-semibold text-warning" : "text-success")}>
+          {Math.abs(gap) < 0.01 ? "Matches the estimated value" : `${formatMoney(Math.abs(gap), currency, false)} ${gap > 0 ? "below" : "above"} the estimated value`}
+        </span>
+      )}
     </div>
   );
 }
@@ -122,6 +129,7 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
   const revenue = useRevenue(si.id);
   const lines = useLineItems(si.id);
   const [editing, setEditing] = React.useState<RevenueRow | "new" | null>(null);
+  const [planning, setPlanning] = React.useState(false);
 
   if (revenue.isLoading || lines.isLoading) return <LoadingState />;
   if (revenue.isError) return <QueryErrorState error={revenue.error} onRetry={() => revenue.refetch()} />;
@@ -129,30 +137,35 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
   const r = revenue.data!;
   const money = (v: number) => formatMoney(v, si.currency, false);
   const foreign = si.currency !== REPORTING_CURRENCY;
+  // Only claim where reports put the rest when the hidden rows really hold all of it (not on a lost deal, nor on a
+  // migrated schedule that is short of its value).
+  const inReports = si.stage_type !== "lost" && Math.abs(r.auto_scheduled - r.unscheduled) < 0.01;
+  const shortfall = (amount: string) => `${amount} not yet scheduled${inReports ? " (reports count it in the expected close quarter)" : ""}`;
 
   return (
     <TabCard
       title="Revenue"
-      note="Revenue projection by financial-year month or quarter, for a line or the whole opportunity. The total always equals the estimated value: the system generated row takes up what your rows don't cover."
+      note="Revenue projection by date, for each opportunity line. Until a value is scheduled, reports count it in the expected close quarter."
       action={
         <div className="flex gap-2">
           <ExportButton
             size="sm"
             title={`${si.code} revenue`}
             columns={[
-              { header: "Line", value: (x: RevenueRow) => x.line_number ?? "All" },
-              { header: "Revenue", value: (x) => x.description },
-              { header: "Type", value: (x) => x.revenue_type },
-              { header: "Period", value: (x) => x.period_label },
-              { header: "Financial year", value: (x) => x.fy_label },
+              { header: "Line", value: (x: RevenueRow) => x.line_number },
+              { header: "Milestone description", value: (x) => x.description },
+              { header: "Milestone type", value: (x) => x.revenue_type },
+              { header: "Revenue date", value: (x) => formatDayMonYear(x.revenue_date) },
               { header: "Status", value: (x) => x.status },
-              { header: `Value (${si.currency})`, value: (x) => x.amount, money: true },
-              ...(foreign ? [{ header: `Value (${REPORTING_CURRENCY})`, value: (x: RevenueRow) => x.amount_usd, money: true }] : []),
-              { header: "Remarks", value: (x) => x.remarks },
+              { header: `Milestone amount (${si.currency})`, value: (x) => x.amount, money: true },
+              ...(foreign ? [{ header: `Milestone amount (${REPORTING_CURRENCY})`, value: (x: RevenueRow) => x.amount_usd, money: true }] : []),
             ]}
             rows={() => r.items}
             disabled={!r.items.length}
           />
+          <GatedButton reason={lockReason} variant="outline" className="h-8" onClick={() => setPlanning(true)}>
+            {lockReason ? <Lock className="size-3.5" /> : <CalendarRange className="size-3.5" />} Split revenue
+          </GatedButton>
           <GatedButton reason={lockReason} variant="outline" className="h-8" onClick={() => setEditing("new")}>
             {lockReason ? <Lock className="size-3.5" /> : <Plus className="size-3.5" />} Add revenue
           </GatedButton>
@@ -161,7 +174,7 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
     >
       {r.items.length === 0 ? (
         <div className="px-5 pb-5 sm:px-6">
-          <EmptyState>No revenue projected yet. Add when this opportunity&apos;s revenue is expected.</EmptyState>
+          <EmptyState>No revenue scheduled yet. Add when this opportunity&apos;s revenue is expected.</EmptyState>
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -181,40 +194,30 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
                 {/* Lock / edit first (user decision 2026-12-03), so a row's state is seen before its figures. */}
                 <th className="px-2.5 py-2.5 first:pl-6"><span className="sr-only">Actions</span></th>
                 <SortTh label="Line" />
-                <SortTh label="Revenue" />
-                <SortTh label="Type" />
-                <SortTh label="Period" />
+                <SortTh label="Milestone description" />
+                <SortTh label="Milestone type" />
+                <SortTh label="Revenue date" />
                 <SortTh label="Status" />
-                <SortTh label={foreign ? `Value (${si.currency})` : "Value"} right />
-                {foreign ? <SortTh label={`Value (${REPORTING_CURRENCY})`} right /> : null}
+                <SortTh label={foreign ? `Milestone amount (${si.currency})` : "Milestone amount"} right />
+                {foreign ? <SortTh label={`Milestone amount (${REPORTING_CURRENCY})`} right /> : null}
               </tr>
             </thead>
             <tbody>
-              {/* The system row first, always shown (decision 2026-12-03); then people's rows by period. */}
-              {[...r.items.filter((x) => x.system_generated), ...r.items.filter((x) => !x.system_generated)].map((row) => (
+              {r.items.map((row) => (
                 <tr key={row.id} className="border-b border-line-soft last:border-b-0">
                   <td className={TD}>
                     <EditButton
                       label={`Edit revenue row ${row.sr_no}`}
-                      reason={lockReason ?? (row.system_generated ? SYSTEM_ROW_REASON : null)}
+                      reason={lockReason}
                       onClick={() => setEditing(row)}
                     />
                   </td>
-                  <td className={cn(TD, "text-ink-muted tabular-nums")}>{row.line_number ?? "All"}</td>
+                  <td className={cn(TD, "text-ink-muted tabular-nums")}>{row.line_number ?? "—"}</td>
                   <td className={TD}>
                     <div className="truncate font-medium text-ink" title={row.description ?? ""}>{row.description || "—"}</div>
-                    {row.system_generated ? (
-                      <div className="mt-0.5" title="Updated by the system as revenue is added, so the total stays the estimated value. Follows the expected close quarter.">
-                        <StatusBadge value="System generated" />
-                      </div>
-                    ) : null}
-                    {row.remarks ? <div className="mt-0.5 truncate text-xs text-ink-muted" title={row.remarks}>{row.remarks}</div> : null}
                   </td>
                   <td className={cn(TD, "truncate text-ink-body")}>{row.revenue_type || "—"}</td>
-                  <td className={cn(TD, "truncate tabular-nums")} title={[row.period_label, row.fy_label].filter(Boolean).join(" · ")}>
-                    {row.period_label}
-                    <span className="block text-xs text-ink-muted">{[row.period_type, row.fy_label].filter(Boolean).join(" · ")}</span>
-                  </td>
+                  <td className={cn(TD, "truncate tabular-nums")}>{formatDayMonYear(row.revenue_date)}</td>
                   <td className={TD}><StatusBadge value={row.status} /></td>
                   <td className={cn(TD, "text-right font-semibold text-ink tabular-nums")}>{money(row.amount)}</td>
                   {foreign ? <td className={cn(TD, "text-right text-ink-body tabular-nums")}>{formatMoney(row.amount_usd, REPORTING_CURRENCY, false)}</td> : null}
@@ -224,8 +227,9 @@ export function RevenueTab({ si, lockReason }: { si: Opportunity; lockReason: st
           </table>
         </div>
       )}
-      <Totals total={r.total} value={r.estimated_value} currency={si.currency} label="Projected revenue" usd={foreign ? { total: r.total_usd, value: r.estimated_value_usd } : undefined} />
+      <Totals total={r.total} value={r.estimated_value} currency={si.currency} label="Scheduled revenue" shortfall={shortfall} usd={foreign ? { total: r.total_usd, value: r.estimated_value_usd } : undefined} />
       {editing ? <RevenueDialog si={si} lines={(lines.data ?? []).filter((l) => l.status !== "Dropped")} row={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
+      {planning ? <RevenuePlanDrawer si={si} lines={(lines.data ?? []).filter((l) => l.status !== "Dropped")} rows={r.items} onClose={() => setPlanning(false)} /> : null}
     </TabCard>
   );
 }
@@ -234,35 +238,29 @@ type RevenueDraft = {
   line_item_id: string;
   description: string;
   revenue_type_id: string;
-  fy_id: string;
-  period_type: RevenuePeriod;
-  period: string;
+  revenue_date: string;
   amount: string;
-  status: RevenueStatus;
-  remarks: string;
+  remarks: string; // no field for now; sent back as stored so an edit doesn't wipe it
 };
 
-function revenueDraft(cfg: ConfigBundle | undefined, row: RevenueRow | null): RevenueDraft {
+function revenueDraft(row: RevenueRow | null, lines: LineItem[]): RevenueDraft {
   return {
-    line_item_id: row?.line_item_id ?? "",
+    line_item_id: row?.line_item_id ?? (lines.length === 1 ? lines[0].id : ""),
     description: row?.description ?? "",
     revenue_type_id: row?.revenue_type_id ?? "",
-    fy_id: row?.fy_id ?? currentFy(cfg)?.id ?? "",
-    period_type: row?.period_type ?? "Month",
-    period: row?.period ? String(row.period) : "",
+    revenue_date: row?.revenue_date ?? "",
     amount: row ? String(row.amount) : "",
-    status: row?.status ?? "Projected",
     remarks: row?.remarks ?? "",
   };
 }
 
 function revenueErrors(d: RevenueDraft): Partial<Record<keyof RevenueDraft, string>> {
   const e: Partial<Record<keyof RevenueDraft, string>> = {};
-  if (!d.description.trim()) e.description = "Describe the revenue.";
-  if (!d.revenue_type_id) e.revenue_type_id = "Select the revenue type.";
-  if (!d.fy_id) e.fy_id = "Select the year.";
-  if (!d.period) e.period = d.period_type === "Quarter" ? "Select the quarter." : "Select the month.";
-  if (d.amount.trim() === "" || Number(d.amount) < 0) e.amount = "Enter the value (0 or more).";
+  if (!d.line_item_id) e.line_item_id = "Select the line.";
+  if (!d.description.trim()) e.description = "Describe the milestone.";
+  if (!d.revenue_type_id) e.revenue_type_id = "Select the milestone type.";
+  if (!d.revenue_date) e.revenue_date = "Select the revenue date.";
+  if (d.amount.trim() === "" || Number(d.amount) < 0) e.amount = "Enter the milestone amount (0 or more).";
   return e;
 }
 
@@ -270,13 +268,11 @@ function RevenueDialog({ si, lines, row, onClose }: { si: Opportunity; lines: Li
   const cfg = useConfig().data;
   const save = useSaveRevenue();
   const banner = usePageBanner();
-  const [d, setD] = React.useState<RevenueDraft>(() => revenueDraft(cfg, row));
+  const [d, setD] = React.useState<RevenueDraft>(() => revenueDraft(row, lines));
   const [invalid, setInvalid] = React.useState(false);
   const [confirmRemove, setConfirmRemove] = React.useState(false);
   const set = (p: Partial<RevenueDraft>) => setD((x) => ({ ...x, ...p }));
   const errors = invalid ? revenueErrors(d) : {};
-  const fy = cfg?.financial_years.find((f) => f.id === d.fy_id);
-  const periods = fy ? (d.period_type === "Quarter" ? fyQuarters(fy) : fyMonths(fy)) : [];
   // System Generated belongs to the system row only (the API refuses it on people's rows).
   const types = lookupsOf(cfg, "REVENUE_STREAM", true).filter(
     (l) => (l.is_active || l.id === row?.revenue_type_id) && l.label !== SYSTEM_REVENUE_TYPE,
@@ -298,8 +294,8 @@ function RevenueDialog({ si, lines, row, onClose }: { si: Opportunity; lines: Li
       return;
     }
     const body = {
-      line_item_id: d.line_item_id || null, description: d.description.trim(), revenue_type_id: d.revenue_type_id, fy_id: d.fy_id,
-      period_type: d.period_type, period: Number(d.period), amount: Number(d.amount), status: d.status, remarks: d.remarks.trim() || null,
+      line_item_id: d.line_item_id, description: d.description.trim(), revenue_type_id: d.revenue_type_id,
+      revenue_date: d.revenue_date, amount: Number(d.amount), remarks: d.remarks.trim() || null,
     };
     save.mutate({ id: si.id, rowId: row?.id, body }, done(row ? "Revenue row saved." : "Revenue added."));
   };
@@ -310,20 +306,14 @@ function RevenueDialog({ si, lines, row, onClose }: { si: Opportunity; lines: Li
         <DialogHeader>
           <DialogTitle>{row ? "Edit revenue" : "Add revenue"}</DialogTitle>
           <DialogDescription>
-            A projected revenue amount for a financial-year month or quarter. The total always stays the estimated value: the
-            system generated row gives way or takes up the difference.
+            A projected revenue amount of one line on a date. A line&apos;s revenue can&apos;t exceed its value.
           </DialogDescription>
         </DialogHeader>
-        {row && !row.fy_id ? (
-          <p className="rounded-control border border-warning-border bg-warning-wash px-3 py-2 text-xs text-attention-fg">
-            This row is dated {row.period_label}, outside the configured financial years. Pick a year and period to move it.
-          </p>
-        ) : null}
         <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-          <Field label="Opportunity line" htmlFor="rv-line">
-            <LinePicker id="rv-line" lines={lines} value={d.line_item_id} onChange={(v) => set({ line_item_id: v })} />
+          <Field label="Opportunity line" htmlFor="rv-line" required error={errors.line_item_id}>
+            <LinePicker id="rv-line" lines={lines} value={d.line_item_id} emptyLabel="Select…" invalid={!!errors.line_item_id} onChange={(v) => set({ line_item_id: v })} />
           </Field>
-          <Field label="Revenue type" htmlFor="rv-type" required error={errors.revenue_type_id}>
+          <Field label="Milestone type" htmlFor="rv-type" required error={errors.revenue_type_id}>
             <NativeSelect id="rv-type" aria-invalid={errors.revenue_type_id ? true : undefined} value={d.revenue_type_id} onChange={(e) => set({ revenue_type_id: e.target.value })}>
               <option value="">Select…</option>
               {types.map((t) => (
@@ -331,45 +321,17 @@ function RevenueDialog({ si, lines, row, onClose }: { si: Opportunity; lines: Li
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Revenue description" htmlFor="rv-desc" required error={errors.description} className="sm:col-span-2">
+          <Field label="Milestone description" htmlFor="rv-desc" required error={errors.description} className="sm:col-span-2">
             <Input id="rv-desc" aria-invalid={errors.description ? true : undefined} className="h-10" maxLength={300} value={d.description} placeholder="e.g. Implementation milestone 1" onChange={(e) => set({ description: e.target.value })} />
           </Field>
-          <Field label="Year" htmlFor="rv-fy" required error={errors.fy_id}>
-            <NativeSelect id="rv-fy" aria-invalid={errors.fy_id ? true : undefined} value={d.fy_id} onChange={(e) => set({ fy_id: e.target.value, period: "" })}>
-              <option value="">Select…</option>
-              {(cfg?.financial_years ?? []).filter((f) => f.is_active || f.id === d.fy_id).map((f) => (
-                <option key={f.id} value={f.id}>{f.label}</option>
-              ))}
-            </NativeSelect>
+          <Field label="Revenue date" htmlFor="rv-date" required error={errors.revenue_date}>
+            <Input id="rv-date" type="date" aria-invalid={errors.revenue_date ? true : undefined} className="h-10" value={d.revenue_date} onChange={(e) => set({ revenue_date: e.target.value })} />
           </Field>
-          <Field label="Quarter or month" required error={errors.period}>
-            <div className="flex flex-col gap-2">
-              <ChoiceChips
-                ariaLabel="Period type"
-                options={[{ value: "Month", label: "Month" }, { value: "Quarter", label: "Quarter" }]}
-                value={d.period_type}
-                onChange={(v) => v && set({ period_type: v as RevenuePeriod, period: "" })}
-              />
-              <NativeSelect aria-label={d.period_type === "Quarter" ? "Quarter" : "Month"} aria-invalid={errors.period ? true : undefined} value={d.period} disabled={!fy} onChange={(e) => set({ period: e.target.value })}>
-                <option value="">{fy ? "Select…" : "Select the year first"}</option>
-                {periods.map((p, i) => (
-                  <option key={p.key} value={String(i + 1)}>{p.label}</option>
-                ))}
-              </NativeSelect>
-            </div>
-          </Field>
-          <Field label="Value" htmlFor="rv-amount" required error={errors.amount} hint={si.currency}>
+          <Field label="Milestone amount" htmlFor="rv-amount" required error={errors.amount} hint={si.currency}>
             <Input id="rv-amount" aria-invalid={errors.amount ? true : undefined} className="h-10" type="number" min={0} value={d.amount} onChange={(e) => set({ amount: e.target.value })} />
           </Field>
-          <Field label="Status" htmlFor="rv-status" required>
-            <NativeSelect id="rv-status" value={d.status} onChange={(e) => set({ status: e.target.value as RevenueStatus })}>
-              {REVENUE_STATUSES.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field label="Remarks" htmlFor="rv-remarks" className="sm:col-span-2">
-            <Input id="rv-remarks" className="h-10" maxLength={1000} value={d.remarks} onChange={(e) => set({ remarks: e.target.value })} />
+          <Field label="Status" htmlFor="rv-status" hint="Set by the stage">
+            <Input id="rv-status" className="h-10" readOnly value={row?.status === "Recognized" ? row.status : si.stage_type === "won" ? "Confirmed" : "Projected"} />
           </Field>
           {row?.milestone || row?.payment_term ? (
             <p className="text-xs text-ink-muted sm:col-span-2">
@@ -391,7 +353,7 @@ function RevenueDialog({ si, lines, row, onClose }: { si: Opportunity; lines: Li
             open={confirmRemove}
             onOpenChange={setConfirmRemove}
             title="Remove this revenue row?"
-            message={`${row.description || "The row"} (${[row.period_label, row.fy_label].filter(Boolean).join(" ")}) is removed from the projection.`}
+            message={`${row.description || "The row"} (${formatDayMonYear(row.revenue_date)}) is removed from the projection.`}
             confirmLabel="Remove"
             onConfirm={() => {
               setConfirmRemove(false);
@@ -552,7 +514,7 @@ function SaleItemDialog({ si, lines, row, onClose }: { si: Opportunity; lines: L
         </DialogHeader>
         <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
           <Field label="Opportunity line" htmlFor="sa-line">
-            <LinePicker id="sa-line" lines={lines} value={d.line_item_id} onChange={(v) => set({ line_item_id: v })} />
+            <LinePicker id="sa-line" lines={lines} value={d.line_item_id} emptyLabel="All (whole opportunity)" onChange={(v) => set({ line_item_id: v })} />
           </Field>
           <Field label="Item type" htmlFor="sa-type" required error={errors.item_type_id}>
             <NativeSelect id="sa-type" aria-invalid={errors.item_type_id ? true : undefined} value={d.item_type_id} onChange={(e) => set({ item_type_id: e.target.value })}>

@@ -36,6 +36,19 @@ const nextConfig: NextConfig = {
       { source: "/revenue/achievement", destination: "/revenue/performance", permanent: false },
     ];
   },
+  // The Claude consent page must not be framed: another site could trick a signed-in user into pressing Allow.
+  async headers() {
+    return [
+      {
+        source: "/oauth/consent",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

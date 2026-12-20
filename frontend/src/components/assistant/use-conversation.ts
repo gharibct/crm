@@ -3,11 +3,14 @@
 import * as React from "react";
 
 import { ApiError } from "@/lib/api/client";
-import { useAsk, useAssistantStatus, useRun, type AssistantAnswer, type RunInput } from "@/lib/api/assistant";
+import { useAsk, useAssistantStatus, useRun, type AssistantAnswer, type AssistantStatus, type RunInput } from "@/lib/api/assistant";
 import { usePageBanner } from "@/stores/page-banner";
 
 export const UNAVAILABLE = "Assistant is temporarily unavailable. Try again shortly.";
 const RATE_LIMITED = "Too many questions in a minute. Try again shortly.";
+
+/** How long the text in the box may be: a question, or a longer text to record. */
+export const boxLimit = (s: AssistantStatus | undefined) => (s?.can_capture ? Math.max(s.max_capture_chars, s.max_question_chars) : (s?.max_question_chars ?? 500));
 
 /** One answer in the stream, with the clarification answers given so far (sent again on the next /run). */
 export type Entry = { key: string; answer: AssistantAnswer; choices: Record<string, string> };
@@ -28,12 +31,12 @@ export function useConversation() {
   const onError = React.useCallback(
     (err: unknown) => {
       if (err instanceof ApiError) {
-        if (err.status === 429) return banner.showWarning(RATE_LIMITED);
+        if (err.status === 429) return banner.showWarning(err.code === "CAPTURE_RATE_LIMIT" ? err.message : RATE_LIMITED);
         if (err.status === 503) {
           if (err.code === "ASSISTANT_OFF") void status.refetch();
           return banner.showWarning(err.code === "ASSISTANT_OFF" ? err.message : UNAVAILABLE);
         }
-        if (err.status === 422 && err.code?.startsWith("QUESTION_")) {
+        if (err.status === 422 && /^(QUESTION|TEXT)_/.test(err.code ?? "")) {
           setFieldError(err.message);
           return banner.showWarning(err.message);
         }

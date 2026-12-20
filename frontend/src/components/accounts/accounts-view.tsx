@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 
+import { CreateFromTextButton } from "@/components/agents/create-from-text";
 import { ExportButton, GRID_EXPORT_BAR_PX, GridExportBar } from "@/components/forms/export-button";
 import { GatedButton } from "@/components/forms/gated-button";
 import { Empty, Pager } from "@/components/shared/glass-kit";
@@ -86,6 +87,7 @@ export function AccountsView() {
           actions={
             <>
               <ExportButton title="Accounts" columns={EXPORT_COLUMNS} rows={() => fetchAllAccounts(query)} disabled={!list.data?.total} />
+              <CreateFromTextButton />
               <GatedButton reason={canSell ? null : "Your role doesn't create accounts"} onClick={() => router.push("/accounts/new")}>
                 <Plus className="size-4" /> New account
               </GatedButton>

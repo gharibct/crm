@@ -90,5 +90,9 @@ CREATE TABLE IF NOT EXISTS app_settings (
     account_stale_days          INTEGER NOT NULL,  -- "Need attention": no interaction for more than this
     l0x_mode                    TEXT NOT NULL DEFAULT 'later_year_and_extension',  -- L0xMode: L0-X under the revenue measure
     assistant_enabled           BOOLEAN NOT NULL DEFAULT FALSE,  -- Ask CRMpulse on for users (Administration -> AI assistant)
+    mcp_enabled                 BOOLEAN NOT NULL DEFAULT FALSE,  -- Claude connector on (Administration -> AI assistant)
+    capture_agent_enabled       BOOLEAN NOT NULL DEFAULT FALSE,  -- AI agents (docs/AI_AGENTS.md), same screen
+    review_agent_enabled        BOOLEAN NOT NULL DEFAULT FALSE,
+    email_channel_enabled       BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at                  TIMESTAMPTZ NOT NULL
 );

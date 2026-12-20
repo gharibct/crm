@@ -1,0 +1,65 @@
+# Short notes about what happened, the way people type them after a visit. The writer is Ravi Kumar, a salesperson
+# (the world is tests/agent_eval/world.py; every name is made up).
+#
+# text      {+3} = the date in 3 days, written out; {-1} yesterday; {friday} the next Friday; {eom} the end of this month
+# expect    the draft items: {<entity>: {field: value}}, only what the text clearly says
+#           "~words" = the value must contain these words; a list = any of them is right
+#   missing the fields the agent must ask for    absent  fields the text does not give, so they must stay empty
+#
+# python -m scripts.agent_eval --gold   checks these files themselves (no model)
+
+- id: visit-next-step
+  text: "Met Asha Rao at ABC Bank today about the core banking upgrade. She liked the proposal. Next step: send the revised price by {+3}."
+  expect:
+    - activity: {opportunity: Core banking upgrade, type: Customer / Prospect Visit, contacts: Asha Rao, date: "{+0}", next_step: ~revised price, next_follow_up_date: "{+3}"}
+
+- id: call-yesterday
+  text: "Called Salim Harthy from Gulf Energy yesterday on plant asset management. He needs two more weeks to get the budget approved."
+  expect:
+    - activity: {opportunity: Plant asset management, type: Phone Call, contacts: Salim Harthy, date: "{-1}", notes: ~budget}
+      absent: [next_follow_up_date]
+
+- id: teams-call-account
+  text: "Had a Teams call with Delta Logistics this morning, just an introduction of our company. John Mathew attended."
+  expect:
+    - activity: {account: Delta Logistics, type: Virtual Meeting, purpose: Introduction, contacts: John Mathew, date: "{+0}"}
+      absent: [next_step, next_follow_up_date]
+
+- id: task-tomorrow
+  text: "Remind me to send the company profile to Sunrise Hospitals tomorrow."
+  expect:
+    - task: {title: ~profile, due_date: "{+1}", account: Sunrise Hospitals}
+
+- id: task-no-date
+  text: "Task for me: prepare the BoQ for the patient portal."
+  expect:
+    - task: {title: ~boq, opportunity: Patient portal}
+      missing: [due_date]
+
+- id: task-friday
+  text: "Add a task to arrange the reference call for Core banking upgrade by Friday"
+  expect:
+    - task: {title: ~reference call, opportunity: Core banking upgrade, due_date: "{friday}"}
+
+- id: email-sent
+  text: "Emailed Priya Menon (Sunrise Hospitals) the patient portal brochure on {-2}."
+  expect:
+    - activity: {opportunity: Patient portal, type: Email, contacts: Priya Menon, date: "{-2}"}
+
+- id: lead-activity
+  text: "Spoke to John on the phone about route planning. He will share the truck data next week."
+  expect:
+    - activity: {lead: Route planning, type: Phone Call, notes: ~truck}
+
+- id: unknown-person
+  text: "Met Karim Aziz at ABC Bank today, he is the new head of procurement. Discussed the core banking upgrade."
+  expect:
+    - contact: {account: ABC Bank, first_name: Karim, last_name: Aziz, designation: ~procurement}
+      absent: [email, mobile]
+    - activity: {opportunity: Core banking upgrade, type: Customer / Prospect Visit}
+
+- id: vague-note
+  text: "Good meeting with Gulf Energy."
+  expect:
+    - activity: {account: Gulf Energy, type: [Customer / Prospect Visit, Virtual Meeting]}
+      absent: [next_step, contacts, next_follow_up_date]

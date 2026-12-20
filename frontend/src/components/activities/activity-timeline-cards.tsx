@@ -14,7 +14,9 @@ import { lookupLabel, useConfig } from "@/lib/api/config";
 import { useActivities, useActivityTypeCounts, useDeleteActivity, type Activity } from "@/lib/api/engagement";
 import { formatDayMon, formatTime } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
+import type { CaptureContext } from "@/lib/api/agents";
 import { usePageBanner } from "@/stores/page-banner";
+import { CreateFromTextButton } from "@/components/agents/create-from-text";
 import { ActivityFormDrawer, type ActivityPreset } from "./activity-form-drawer";
 import { LogActivitySplitButton } from "./log-activity-split-button";
 
@@ -57,12 +59,15 @@ export function ActivityTimelineCards({
   preset,
   logReason = null,
   description,
+  capture,
 }: {
   filter: UrlFilter;
   preset?: ActivityPreset;
   // Why logging is unavailable (null = available).
   logReason?: string | null;
   description?: string;
+  /** The record "Create from text" starts from (accounts and opportunities). */
+  capture?: { context: CaptureContext; label: string };
 }) {
   const cfg = useConfig().data;
   const [typeId, setTypeId] = React.useState("");
@@ -90,7 +95,8 @@ export function ActivityTimelineCards({
           <h2 className="text-md font-semibold text-ink">Activity timeline</h2>
           {description ? <p className="mt-1 text-xs text-ink-muted">{description}</p> : null}
         </div>
-        <div className="ml-auto">
+        <div className="ml-auto flex flex-wrap gap-2">
+          {capture ? <CreateFromTextButton {...capture} /> : null}
           <LogActivitySplitButton reason={logReason} onLog={(t) => setDrawer({ activity: null, typeId: t })} />
         </div>
       </div>

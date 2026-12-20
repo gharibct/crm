@@ -4,6 +4,7 @@ import {
   ChartColumnBig,
   ChartPie,
   CalendarCheck,
+  ClipboardCheck,
   ClipboardList,
   Contact,
   Eye,
@@ -61,6 +62,15 @@ export const MENU: readonly MenuEntry[] = [
     icon: Sparkles,
     group: "Dashboards",
     permission: "assistant.ask",
+  },
+  {
+    // Weekly review (docs/AI_AGENTS.md): the sidebar also hides it unless useReviewAvailable().
+    id: "weekly-review",
+    label: "Weekly review",
+    href: "/weekly-review",
+    icon: ClipboardCheck,
+    group: "Dashboards",
+    permission: "agent.review",
   },
   // Two analysis groups (decision 2026-12-11): the same three pages, by whole deal value (Sales) or by revenue rows
   // (Revenue). Labels carry the measure (Sales Pipeline, Revenue Performance, ...) so a page reads unambiguously out of

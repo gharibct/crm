@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ChevronLeft, Lock } from "lucide-react";
 
+import { draftContacts, fillForm, type DraftPrefill } from "@/components/agents/draft-prefill";
 import { AccountCombo } from "@/components/forms/account-combo";
 import { ConfirmationDialog } from "@/components/forms/confirmation-dialog";
+import { FormDrawer } from "@/components/forms/form-drawer";
 import { ButtonSpinner, Field } from "@/components/forms/form-primitives";
 import { OwnerEffectiveDate } from "@/components/forms/owner-effective-date";
 import { GatedButton } from "@/components/forms/gated-button";
@@ -36,7 +38,14 @@ import {
   type ConfigBundle,
   type MainStatus,
 } from "@/lib/api/config";
-import { useCreateOpportunity, useOpportunities, useUpdateOpportunity, type LineItem, type Opportunity } from "@/lib/api/opportunities";
+import {
+  useCreateOpportunity,
+  useOpportunities,
+  useUpdateOpportunity,
+  type LineItem,
+  type Opportunity,
+  type RevenueAdjust,
+} from "@/lib/api/opportunities";
 import { useUsersByIds } from "@/lib/api/users";
 import { formatDayMonYear } from "@/lib/format-date";
 import { REPORTING_CURRENCY, formatMoney, formatRate } from "@/lib/money";
@@ -45,12 +54,14 @@ import { headerClassifications, selectableValues, type SalesStructure } from "@/
 import { cn } from "@/lib/utils";
 import { usePageBanner } from "@/stores/page-banner";
 import { useCan, useSession } from "@/stores/session";
-import { draftTotal, draftUsdTotal, hasBant, initialDraft, isEarlyStage, isOverriding, newOpportunityBack, recalculated, requirements, toPayload, validateDraft, type Draft, type OpportunityPreset } from "./opportunity-form-model";
+import { draftFromCapture, draftTotal, draftUsdTotal, hasBant, initialDraft, isEarlyStage, isOverriding, newOpportunityBack, recalculated, requirements, toPayload, validateDraft, type Draft, type OpportunityPreset } from "./opportunity-form-model";
 import { ContributorDraftList } from "./contributors-editor";
-import { LineDraftList, soldName } from "./line-items-editor";
+import { LineDraftList, lineDraftFrom, soldName } from "./line-items-editor";
 import { EditChanges, NewSummaryRail, changeNote, readinessFor } from "./opportunity-form-rail";
 import { EditLayout, EditNextSteps, LockedField } from "./opportunity-edit-layout";
-import { buildPatch, changedFields, displayValue, rawValue, type DisplayContext } from "./opportunity-form-tracking";
+import { buildPatch, changedFields, displayValue, rawValue, type DisplayContext, type OpportunityPatch } from "./opportunity-form-tracking";
+import { ChangeReasonDialog } from "./change-reason-dialog";
+import { LiveImpactSection, useLiveImpact } from "./revenue-impact";
 
 // The full-page Opportunity form (decision 2026-11-03, redesign): New
 // (/opportunities/new) and Edit (/opportunities/[id]/edit) share it.
@@ -94,6 +105,7 @@ export function OpportunityPageForm({
   savedLines = [],
   preset,
   section,
+  prefill,
 }: {
   cfg: ConfigBundle;
   structure: SalesStructure;
@@ -101,6 +113,7 @@ export function OpportunityPageForm({
   savedLines?: LineItem[]; // Edit: the record's lines, edited and saved with the form
   preset?: OpportunityPreset;
   section?: SectionMode; // inline: only this Overview card's fields
+  prefill?: DraftPrefill; // New: from an assistant draft. Edit: a weekly review suggestion
 }) {
   const editing = !!si;
   const router = useRouter();
@@ -109,17 +122,26 @@ export function OpportunityPageForm({
   const create = useCreateOpportunity();
   const update = useUpdateOpportunity();
 
+  // A saved record's lines are saved from their own drawer at once (user decision 2026-12-17), so the form follows
+  // the saved lines rather than editing them: when they change, the draft takes them (adjusting state on a prop
+  // change, without an effect).
+  const savedKey = JSON.stringify(savedLines);
   const firstOpen = (status: MainStatus) => stagesOf(cfg, status, { openOnly: true, flowId: null })[0];
   const original = React.useMemo(() => {
     const s = firstOpen("Opportunity");
     return initialDraft(si, preset, user?.id, s?.id ?? "", s?.probability ?? 0, "Opportunity", savedLines);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the saved record is the baseline for this visit
-  }, [si?.id, si?.updated_at]);
-  const [d, setD] = React.useState<Draft>(original);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the saved record (and its lines) is the baseline
+  }, [si?.id, si?.updated_at, savedKey]);
+  const [d, setD] = React.useState<Draft>(() => (si ? fillForm(original, prefill?.values) : draftFromCapture(original, prefill?.values, cfg)));
   // New only: the stage flow, the default one unless picked (decision 2026-12-11); an edit keeps the record's.
-  const [flowId, setFlowId] = React.useState<string | null>(() => si?.flow_id ?? defaultFlowId(cfg, "Opportunity"));
+  const [flowId, setFlowId] = React.useState<string | null>(() => si?.flow_id ?? (prefill?.values.flow_id as string | undefined) ?? defaultFlowId(cfg, "Opportunity"));
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
-  const [nameTouched, setNameTouched] = React.useState(editing || !!preset?.name);
+  const [linesSeen, setLinesSeen] = React.useState(savedKey);
+  if (si && linesSeen !== savedKey) {
+    setLinesSeen(savedKey);
+    setD((x) => ({ ...x, lines: savedLines.map(lineDraftFrom) }));
+  }
+  const [nameTouched, setNameTouched] = React.useState(editing || !!preset?.name || !!prefill?.values.name);
   const [rawErrors, setErrors] = React.useState<Record<string, string>>({});
   const [ownerReason, setOwnerReason] = React.useState("");
   const [ownerFrom, setOwnerFrom] = React.useState("");
@@ -147,7 +169,7 @@ export function OpportunityPageForm({
   const suggested = acct && offeringName ? `${acct.short_name || acct.name} – ${offeringName}` : "";
   const name = nameTouched ? d.name : suggested || d.name;
   // New: the currency follows the account's until one is picked. A saved record keeps its currency and rate.
-  const [currencyPicked, setCurrencyPicked] = React.useState(editing);
+  const [currencyPicked, setCurrencyPicked] = React.useState(editing || !!prefill?.values.currency);
   const currency = currencyPicked ? d.currency : acct?.currency || d.currency;
   const rate = si ? si.exchange_rate : currency === REPORTING_CURRENCY ? 1 : (cfg.currencies.find((c) => c.code === currency)?.rate_to_usd ?? 1);
   const draft: Draft = { ...d, name, currency };
@@ -204,6 +226,14 @@ export function OpportunityPageForm({
   // Redesign: missing required fields never disable Save / Create. Pressing it shows a warning, marks each
   // missing field and scrolls to the first. Only "nothing to save" gates the button.
   const primaryReason = editing && !changes.length ? "No changes to save." : null;
+  // What Save would send, and the revenue a new close date moves (shown live, decision 2026-12-17). Lines are saved
+  // from their drawer, so only the close date reaches here (`line_items` would, from older callers).
+  const patch = si ? buildPatch(draft, changes, cfg, classes, ownerReason, ownerFrom) : null;
+  const impactRequest =
+    patch && ((patch.expected_close_date && "expected_close_date" in patch) || "line_items" in patch)
+      ? { expected_close_date: patch.expected_close_date, line_items: patch.line_items }
+      : null;
+  const live = useLiveImpact(si?.id ?? "", impactRequest);
   // A field's mark clears as soon as it is filled.
   const errors = Object.fromEntries(Object.entries(rawErrors).filter(([k]) => reqs.find((q) => q.key === k)?.met !== true));
 
@@ -235,6 +265,44 @@ export function OpportunityPageForm({
     banner.showError(err instanceof ApiError ? err.message : fallback);
   };
 
+  const save = (id: string, patch: OpportunityPatch, revenue?: { rows: RevenueAdjust[]; stamp: string }) =>
+    update.mutate(
+      { id, ...patch, ...(revenue ? { revenue_rows: revenue.rows, revenue_stamp: revenue.stamp } : {}) },
+      {
+        onSuccess: (saved) => {
+          prefill?.onSaved(saved.id);
+          const message = `${saved.code} saved: ${changes.length} change${changes.length === 1 ? "" : "s"}.`;
+          if (section) {
+            banner.showSuccess(message);
+            section.onDone();
+            return;
+          }
+          banner.showSuccess(message, { persistThroughNavigation: true });
+          router.push(`/opportunities/${saved.id}`);
+        },
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === "REVENUE_CHANGED") {
+            // Someone changed the revenue meanwhile: show the proposal again from what is saved now.
+            banner.showWarning(err.message);
+            live.refetch();
+            return;
+          }
+          apiError(err, "Could not save the changes.");
+        },
+      }
+    );
+  const [confirming, setConfirming] = React.useState<{ revenue?: { rows: RevenueAdjust[]; stamp: string }; from: string | null; to: string } | null>(null);
+  const reasonDialog =
+    confirming && si && patch ? (
+      <ChangeReasonDialog
+        changes={[{ label: "Expected close date", from: confirming.from ? formatDayMonYear(confirming.from) : "Not set", to: formatDayMonYear(confirming.to) }]}
+        onCancel={() => setConfirming(null)}
+        onConfirm={(reason) => {
+          setConfirming(null);
+          save(si.id, { ...patch, change_reason: reason }, confirming.revenue);
+        }}
+      />
+    ) : null;
   const submit = () => {
     const unmet = reqs.filter((q) => !q.met);
     const ownerReasonMissing = editing && ownerChanged && !ownerReason.trim();
@@ -245,29 +313,24 @@ export function OpportunityPageForm({
       if (firstKey) goTo(firstKey);
       return;
     }
-    if (si) {
-      update.mutate(
-        { id: si.id, ...buildPatch(draft, changes, cfg, classes, ownerReason, ownerFrom) },
-        {
-          onSuccess: (saved) => {
-            const message = `${saved.code} saved: ${changes.length} change${changes.length === 1 ? "" : "s"}.`;
-            if (section) {
-              banner.showSuccess(message);
-              section.onDone();
-              return;
-            }
-            banner.showSuccess(message, { persistThroughNavigation: true });
-            router.push(`/opportunities/${saved.id}`);
-          },
-          onError: (err) => apiError(err, "Could not save the changes."),
-        }
-      );
+    if (si && patch) {
+      // A new close date may move the revenue people entered: it is shown live below and saved with it (decisions
+      // 2026-12-17).
+      const revenue = live.confirm();
+      if (revenue === false) return;
+      // A new expected close date is confirmed in a popup that records why (decision 2026-12-18).
+      if (patch.expected_close_date && patch.expected_close_date !== si.expected_close_date) {
+        setConfirming({ revenue: revenue ?? undefined, from: si.expected_close_date, to: patch.expected_close_date });
+        return;
+      }
+      save(si.id, patch, revenue ?? undefined);
       return;
     }
     create.mutate(
-      { ...toPayload(draft, cfg, classes), flow_id: flowId, follow_on_of_id: preset?.follow_on_of_id ?? null },
+      { ...toPayload(draft, cfg, classes), flow_id: flowId, follow_on_of_id: preset?.follow_on_of_id ?? null, ...draftContacts(prefill) },
       {
         onSuccess: (saved) => {
+          prefill?.onSaved(saved.id);
           banner.showSuccess(`${saved.code} created.`, { persistThroughNavigation: true });
           router.push(`/opportunities/${saved.id}`);
         },
@@ -414,6 +477,7 @@ export function OpportunityPageForm({
         invalid={!!errors.line_items}
         saved={savedLines}
         lockReason={track.lock("line_items")}
+        record={si ?? undefined}
       />
       {errors.line_items ? <p className="mt-2 text-xs font-medium text-danger">{errors.line_items}</p> : null}
     </div>
@@ -612,6 +676,31 @@ export function OpportunityPageForm({
         </div>
       ),
     };
+    if (section.key === "value") {
+      // Value & forecast opens in a right drawer: the fields, then the revenue a new close date moves, saved by one
+      // Save (user decision 2026-12-17: no confirmation popup).
+      return (
+        <>
+          <FormDrawer
+            title={`Edit ${section.title}`}
+            description="A new expected close date moves the projected revenue; review it below before saving."
+            onClose={section.onDone}
+            onSubmit={() => (primaryReason ? banner.showWarning(primaryReason) : submit())}
+            pending={pending}
+            wide
+          >
+            <div className="flex min-w-0 flex-col gap-4">
+              <FormSection n={1} idPrefix="vf" title={section.title}>
+                {body.value}
+              </FormSection>
+              <LiveImpactSection live={live} currency={si.currency} n={2} idPrefix="vf" />
+            </div>
+          </FormDrawer>
+          {leaveGuard.dialog}
+{reasonDialog}
+        </>
+      );
+    }
     return (
       <>
         <InlineSectionForm
@@ -626,6 +715,7 @@ export function OpportunityPageForm({
           {body[section.key]}
         </InlineSectionForm>
         {leaveGuard.dialog}
+{reasonDialog}
       </>
     );
   }
@@ -738,7 +828,7 @@ export function OpportunityPageForm({
                     {fName}
                   </FormSection>
 
-                  <FormSection n={2} idPrefix="ed" collapsible title="Opportunity Lines - What we are selling?" note="One line per product or service, each with its SBU and value; saved with your other changes. A line kept keeps its revenue rows and sale items.">
+                  <FormSection n={2} idPrefix="ed" collapsible title="Opportunity Lines - What we are selling?" note="One line per product or service, each with its SBU and value. A line is saved from its drawer at once, with the revenue it moves.">
                     {fSelling}
                   </FormSection>
 
@@ -759,6 +849,8 @@ export function OpportunityPageForm({
                     </div>
                     {fProbReason}
                   </FormSection>
+
+                  <LiveImpactSection live={live} currency={si.currency} idPrefix="ed" />
 
                   <FormSection n={4} idPrefix="ed" collapsible title="Next step">
                     <div className="grid gap-x-6 gap-y-[18px] sm:grid-cols-2">
@@ -857,6 +949,7 @@ export function OpportunityPageForm({
         </form>
 
         {leaveGuard.dialog}
+{reasonDialog}
         <ConfirmationDialog
           open={discarding}
           onOpenChange={setDiscarding}

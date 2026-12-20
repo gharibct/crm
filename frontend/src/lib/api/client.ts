@@ -1,3 +1,4 @@
+import { rememberReturnPath } from "@/lib/return-path";
 import { useSession } from "@/stores/session";
 
 // Relative — proxied to the backend by next.config.ts's rewrite so the
@@ -59,6 +60,7 @@ function handleUnauthorized() {
   if (typeof window === "undefined") return;
   useSession.getState().signOut();
   if (window.location.pathname !== "/login") {
+    rememberReturnPath();
     window.location.href = "/login";
   }
 }

@@ -3,7 +3,7 @@ uvicorn[standard]==0.34.0
 sqlalchemy==2.0.36
 asyncpg==0.30.0
 aiosqlite==0.20.0
-pydantic==2.10.4
+pydantic==2.12.5
 pydantic-settings==2.7.1
 python-dotenv==1.0.1
 python-multipart==0.0.20
@@ -16,3 +16,6 @@ pytest-asyncio==0.25.0
 openpyxl==3.1.5
 PyYAML==6.0.3
 APScheduler==3.10.4
+mcp==1.30.0
+pydantic-ai-slim[openai,anthropic]==2.81.0
+pillow==13.0.0

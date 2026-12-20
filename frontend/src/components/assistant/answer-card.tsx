@@ -12,6 +12,7 @@ import { usePageBanner } from "@/stores/page-banner";
 import { AnswerChart } from "./answer-chart";
 import { AnswerTable } from "./answer-table";
 import { AnswerTiles } from "./answer-tiles";
+import { CaptureCard } from "@/components/agents/draft-card";
 import { ClarifyCard } from "./clarify-card";
 import { StatusMessage } from "./status-message";
 
@@ -32,6 +33,7 @@ export function AnswerCard({
 }) {
   const a = answer;
   const currency = a.reporting_currency;
+  if (a.status === "capture" && a.capture) return <CaptureCard draft={a.capture} />;
   const type = a.title ?? (a.question_type ? QUESTION_TYPE_LABELS[a.question_type] : null);
   return (
     <article className={cn(CARD, "space-y-4")} aria-label={a.question ? `Answer to: ${a.question}` : "Answer"}>
@@ -179,12 +181,12 @@ function AnswerFooter({ answer }: { answer: AssistantAnswer }) {
 }
 
 /** Shown while a question is being answered (typically 1–5 s). */
-export function AnswerSkeleton() {
+export function AnswerSkeleton({ label = "Working out your question…" }: { label?: string }) {
   return (
     <div className={cn(CARD, "space-y-4")} aria-live="polite" aria-busy="true">
       <div className="flex items-center gap-2 text-sm text-ink-muted">
         <Sparkles className="size-4 animate-pulse text-forecast-commit" aria-hidden />
-        Working out your question…
+        {label}
       </div>
       <div className="h-4 w-2/3 animate-pulse rounded-pill bg-brand-wash" />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

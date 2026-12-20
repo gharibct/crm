@@ -1,4 +1,4 @@
-"""Gives every open opportunity without revenue rows its system revenue row (decision 2026-12-02: the pipeline counts
+"""Gives every open opportunity without revenue rows its system revenue rows (one per line, decision 2026-12-16) (decision 2026-12-02: the pipeline counts
 revenue rows, so a deal without any shows only as "Not scheduled").
 
     python -m scripts.backfill_system_revenue            # dry run: prints what would change

@@ -11,6 +11,7 @@ export default async function NewContactPage({ searchParams }: { searchParams: P
   const one = (k: string) => (typeof q[k] === "string" ? (q[k] as string) : undefined);
   return (
     <NewContactView
+      draft={{ draft: one("draft"), item: one("item") }}
       preset={{
         account_id: one("account"),
         account_name: one("account_name"),

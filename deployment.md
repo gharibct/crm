@@ -163,6 +163,12 @@ Salesforce data is loaded as in `docs/SALESFORCE_IMPORT.md`.
   `db/add_assistant_settings.sql` (adds `app_settings.assistant_enabled`, off, and grants `assistant.ask` to
   Administrator, Sales Head, Sales Manager and Salesperson). **Run both before starting this release**: the settings
   row is read on every request that loads the configuration.
+- Claude connector (2026-12-14): `db/add_mcp.sql`, run from the `db/` folder (adds `app_settings.mcp_enabled`, off, and the
+  three `mcp_oauth_*` tables). **Run it before starting this release even where the connector stays off**, for the same
+  reason. Also `pip install -r requirements.txt` (new `mcp`, newer `pydantic`).
+- AI agents (2026-12-14): `db/add_agents.sql`, run from the `db/` folder after `add_mcp.sql` (adds three switches to
+  `app_settings`, off, and the `agent_*` tables). **Run it before starting this release even where the agents stay off**,
+  for the same reason. Also `pip install -r requirements.txt` (new `pydantic-ai-slim`, `pillow`; newer `pydantic`).
 
 ## 4. App user and code
 
@@ -214,6 +220,9 @@ ATTACHMENT_MAX_MB=20
 ENABLE_SCHEDULER=true                             # on exactly ONE instance
 NOTIFICATION_SCAN_HOUR=7
 ANALYSIS_CACHE_MINUTES=240                        # Sales / Lead Insights cache; restart the API after an import or SQL change
+MCP_ENABLED=false                                 # Claude connector (section 8a): test server only
+AGENTS_ENABLED=false                              # AI agents (section 8b)
+MAIL_ENABLED=false                                # the agents' mailbox (section 8b)
 AI_ENABLED=false                                  # Ask CRMpulse (section 5a); true once a model server answers
 AI_PROVIDER=openai_compat                         # openai_compat (vLLM, Ollama, OpenAI) | anthropic
 AI_BASE_URL=http://<model host>:8000/v1           # private network / SSH tunnel only
@@ -366,6 +375,81 @@ Then confirm `SESSION_COOKIE_SECURE=true` in `backend/.env` and `sudo systemctl 
 sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable    # skip OpenSSH if you use SSM only
 ```
 
+## 8a. Claude connector (MCP), test only
+
+docs/MCP_SERVER.md. It **sends CRM data to Claude**: only on a server with non-real data until management approves.
+
+1. Database: `db/add_mcp.sql` (section 3). `.env`: `MCP_ENABLED=true`, `MCP_PUBLIC_BASE_URL=https://<test host>` (exactly what
+   Claude uses, no port and no trailing slash), `MCP_ENVIRONMENT_LABEL=TEST`, `SESSION_COOKIE_SECURE=true`,
+   `FRONTEND_BASE_URL=https://<test host>`. Restart the API.
+2. A DNS name with a valid certificate on **443**. Firewall: 443 also open to **160.79.104.0/21** (Anthropic); 22, 3100, 8100
+   and 5432 stay closed.
+3. nginx, in the HTTPS `server` block, next to `location /`:
+
+```nginx
+    # The consent page is a Next page although it is under /oauth/: the exact match wins over the prefix below.
+    location = /oauth/consent {
+        proxy_pass http://127.0.0.1:3100;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location ~ ^/(mcp$|oauth/|\.well-known/oauth-) {
+        proxy_pass http://127.0.0.1:8100;
+        proxy_set_header Host $host;       # /mcp refuses any other host name
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+    }
+```
+
+4. Administration → AI assistant → Allow Claude connector; Role Management → Ask CRMpulse › Use from Claude for the test
+   roles.
+5. Check: `curl https://<test host>/.well-known/oauth-protected-resource/mcp` returns JSON, and
+   `curl -i -X POST https://<test host>/mcp` returns 401 with a `WWW-Authenticate` header.
+6. Claude: an Owner adds a custom connector with `https://<test host>/mcp` (no client id or secret). Each tester chooses
+   Connect, signs in to CRMpulse and allows it.
+
+Stop it at once: the Administration switch, or `MCP_ENABLED=false` and a restart. "Revoke all" ends every connection.
+
+## 8b. AI agents, test first
+
+docs/AI_AGENTS.md. They **send CRM text to the model**: with real data only after management approval, or when the model runs on
+our own server.
+
+1. Database: `db/add_agents.sql` (section 3). `.env`: `AGENTS_ENABLED=true` and `AGENT_PROVIDER`, `AGENT_BASE_URL`,
+   `AGENT_API_KEY`, `AGENT_MODEL`. Capture from the Ask box or by email also needs the Ask CRMpulse model (section 5a): it
+   decides whether a message is a question or a capture request. "Create from text" doesn't. A vLLM server needs tool calling switched on
+   (`--enable-auto-tool-choice --tool-call-parser <parser of the model>`).
+2. Choose the model by its numbers: `python -m scripts.agent_eval --show-failures` (invented data, its own temporary database;
+   costs tokens). Record them in docs/AI_AGENTS.md, section 17.
+3. Restart the API. Administration → AI assistant: switch on capture and / or weekly review. Role Management → AI agents: give
+   the permissions to the pilot roles.
+4. The weekly review runs on `REVIEW_DAY` at `REVIEW_HOUR` (server time) and needs `ENABLE_SCHEDULER=true`. Try it first with
+   "Run now" for one person.
+
+**Mailbox** (optional), done by a Microsoft 365 administrator:
+
+1. A mailbox only for this, for example `crm-assistant@<domain>`.
+2. An app registration of its own (not the sign-in one) with the **application** permissions `Mail.ReadWrite` and `Mail.Send`
+   and admin consent. These cover **every** mailbox until the next step is done.
+3. Restrict it to that mailbox, in Exchange Online PowerShell:
+
+```powershell
+New-ApplicationAccessPolicy -AppId <client id> -PolicyScopeGroupId crm-assistant@<domain> -AccessRight RestrictAccess -Description "CRMpulse assistant"
+Test-ApplicationAccessPolicy -AppId <client id> -Identity crm-assistant@<domain>    # Granted
+Test-ApplicationAccessPolicy -AppId <client id> -Identity <any other mailbox>       # must be Denied
+```
+
+4. `.env`: `MAIL_ENABLED=true`, `MAIL_TENANT_ID`, `MAIL_CLIENT_ID`, `MAIL_CLIENT_SECRET`, `MAIL_MAILBOX`, `MAIL_ALLOWED_DOMAINS`. Only
+   on the one instance with `ENABLE_SCHEDULER=true`; a test server needs its own mailbox. Restart, then switch on email in
+   Administration, which also shows the last check and the last problem.
+5. Send a mail from a colleague's mailbox first. If it is refused for its sender check, see "Open decision" in
+   docs/AI_AGENTS.md, section 17.
+
+Stop it at once: the Administration switches (email stays unread), or `AGENTS_ENABLED=false` and a restart.
+
 ## 9. Microsoft Entra (once HTTPS works)
 
 In the Entra app registration add a **Web** redirect URI exactly equal to `ENTRA_REDIRECT_URI`. In `backend/.env`:
@@ -434,6 +518,17 @@ sudo systemctl restart crmpulse-api crmpulse-web
 Rollback: check out the previous tag, rebuild the frontend, restart both services. Restore the database from the dump
 only if a schema change must be undone.
 
+**One-time data patch: revenue rows per line (release of 2026-12-16).** No schema change. After the new code is
+deployed and restarted, back up the database (section 11), then from `backend/`:
+
+```bash
+.venv/bin/python -m scripts.patch_line_system_revenue           # dry run: check the database name and the counts
+.venv/bin/python -m scripts.patch_line_system_revenue --apply   # saves the old rows to a CSV, then applies
+```
+
+It moves each "All lines" system revenue row onto the opportunity's lines with the same total, date and USD, and
+commits only if those totals are unchanged. Running it again finds nothing.
+
 ## 13. Troubleshooting
 
 | Symptom | Likely cause |
@@ -449,19 +544,7 @@ only if a schema change must be undone.
 | Duplicate notifications | `ENABLE_SCHEDULER=true` on more than one instance |
 | Port already in use after a manual start | a leftover process: `ps aux \| grep -E "next\|uvicorn"`, then `sudo systemctl restart crmpulse-api crmpulse-web` (stop manual runs first) |
 
-Without systemd (emergency only), as the `crmpulse` user:
 
-```bash
-cd /opt/crmpulse/backend
-nohup .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8100 > /tmp/crmpulse-api.log 2>&1 &
-disown
-
-cd /opt/crmpulse/frontend
-nohup npm run start -- -H 0.0.0.0 -p 3100 > /tmp/crmpulse-web.log 2>&1 &
-disown
-```
-
-Go back to the services afterwards.
 
 ## 14. Checklist
 
@@ -474,3 +557,55 @@ Go back to the services afterwards.
 - [ ] `DOCUMENT_STORAGE_DIR` on persistent storage and in the backups
 - [ ] Both systemd services enabled and running; one scheduler instance only
 - [ ] Sign-in and data verified (section 10)
+
+
+***************
+River47Cloud
+Stone82Moon
+*************DB Backup and Restore******************************************
+# 1. Back up the current DB, then check that the backup is readable
+pg_dump -h 13.126.15.148 -U postgres -d crmpulse_live -Fc -f crmpulse_live_before_restore.dump
+
+# 2. Drop and recreate, owned by crm_app (connect to "postgres", not the target DB)
+psql -h 13.126.15.148 -U postgres -d postgres -c "DROP DATABASE crmpulse_live WITH (FORCE);"
+psql -h 13.126.15.148 -U postgres -d postgres -c "CREATE DATABASE crmpulse_live OWNER crm_app TEMPLATE template0 ENCODING 'UTF8';"
+psql -h 13.126.15.148 -U postgres -d crmpulse_live -c "ALTER SCHEMA public OWNER TO crm_app;"
+
+# 3. Restore with crm_app as the owner
+pg_restore -h 13.126.15.148 -U postgres -d crmpulse_live --no-owner --no-privileges -v crmpulse_live.dump
+
+# 3. Verify ownership: this should return only crm_app, apart from any objects that belong to extensions.
+
+psql -h 13.126.15.148 -U postgres -d crmpulse_live -c "SELECT tableowner, count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema') GROUP BY 1;"
+
+***********stop the service*******************************************
+sudo -iu crmpulse
+To see all:
+ps aux | grep -E "next|uvicorn" 
+To see crmpulse:
+pgrep -u crmpulse -af "next|uvicorn" 
+
+pkill -u crmpulse -f "next"
+pkill -u crmpulse -f "uvicorn"
+
+
+************git update******************************************
+cd /opt/crmpulse/
+git fetch origin
+git branch -vv  
+git checkout live-rel-ai-0.3
+git pull
+************compile frontend***********************************
+cd /opt/crmpulse/frontend
+npm run build
+
+***********deployment*******************************************
+```bash
+cd /opt/crmpulse/backend
+nohup .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8100 > /tmp/crmpulse-api.log 2>&1 &
+disown
+
+cd /opt/crmpulse/frontend
+nohup npm run start -- -H 0.0.0.0 -p 3100 > /tmp/crmpulse-web.log 2>&1 &
+disown
+```

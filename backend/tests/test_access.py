@@ -291,4 +291,6 @@ def test_permission_catalog_is_consistent():
     assert len({g.key for g in PERMISSION_GROUPS}) == len(PERMISSION_GROUPS)
     for role, granted in DEFAULT_ROLE_PERMISSIONS.items():
         assert not unknown_permissions(granted), role
-    assert DEFAULT_ROLE_PERMISSIONS["ADMIN"] == PERMISSIONS
+    # Everything except the Claude connector, which sends CRM data to Claude: nobody gets it without a decision.
+    assert DEFAULT_ROLE_PERMISSIONS["ADMIN"] == PERMISSIONS - {"assistant.mcp", "agent.capture", "agent.review"}
+    assert not any("assistant.mcp" in granted for granted in DEFAULT_ROLE_PERMISSIONS.values())
